@@ -885,7 +885,7 @@ fun KeywordManagerScreen(
                                 value = keywordInput,
                                 onValueChange = { keywordInput = it },
                                 modifier = Modifier.weight(1f),
-                                placeholder = { Text("예: 아이폰 -케이스 / 제로콜라 :15000", fontSize = 13.sp) },
+                                placeholder = { Text("예: 아이폰 -케이스 >=500000 :1500000 +인기", fontSize = 12.5.sp) },
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -918,10 +918,15 @@ fun KeywordManagerScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Row(
+                        val hasHotTokenInInput = keywordInput.trim().split(Regex("\\s+")).any {
+                            val low = it.lowercase()
+                            low == "+인기" || low == "+hot" || low == "*hot" || low == "#인기"
+                        }
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier
@@ -949,6 +954,25 @@ fun KeywordManagerScreen(
                                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
                                     .clickable {
                                         val base = keywordInput.trimEnd()
+                                        keywordInput = if (base.isEmpty()) ">=" else "$base >="
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "+ 최소금액 (>=가격)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+                                    .clickable {
+                                        val base = keywordInput.trimEnd()
                                         keywordInput = if (base.isEmpty()) ":" else "$base :"
                                     }
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -961,10 +985,48 @@ fun KeywordManagerScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (hasHotTokenInInput) {
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                        } else {
+                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                        }
+                                    )
+                                    .border(
+                                        width = if (hasHotTokenInInput) 1.dp else 0.dp,
+                                        color = if (hasHotTokenInInput) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent,
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable {
+                                        val tokens = keywordInput.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+                                        keywordInput = if (hasHotTokenInInput) {
+                                            tokens.filterNot {
+                                                val low = it.lowercase()
+                                                low == "+인기" || low == "+hot" || low == "*hot" || low == "#인기"
+                                            }.joinToString(" ")
+                                        } else {
+                                            val base = keywordInput.trimEnd()
+                                            if (base.isEmpty()) "+인기" else "$base +인기"
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "🔥 인기만 (+인기)",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (hasHotTokenInInput) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "제외할 단어 앞에 -를 붙이거나(예: 아이폰 -케이스), 상한 금액 앞에 :를 붙이면(예: 삼다수 :12000) 원하는 조건의 핫딜만 알림을 받을 수 있어요.",
+                            text = "-제외어, >=최소금액, :최대금액, +인기(인기 딜만) 조건을 조합해 알림을 정교하게 받을 수 있어요.",
                             fontSize = 11.5.sp,
                             lineHeight = 16.sp,
                             color = LocalInsightDealColors.current.textMuted
@@ -1070,8 +1132,19 @@ fun KeywordManagerScreen(
                                             viewModel.toggleKeyword(keyword)
                                         },
                                         label = {
+                                            val formattedChipLabel = remember(keyword.keyword, keyword.isActive) {
+                                                val parsedBadges = parseSmartKeywordBadges(keyword.keyword)
+                                                val baseWords = parsedBadges.filter { it.kind == "base" }.joinToString(" ") { it.label }
+                                                val condWords = parsedBadges.filter { it.kind != "base" }.joinToString(" · ") { it.label }
+                                                val summary = when {
+                                                    baseWords.isNotEmpty() && condWords.isNotEmpty() -> "$baseWords ($condWords)"
+                                                    condWords.isNotEmpty() -> condWords
+                                                    else -> keyword.keyword
+                                                }
+                                                if (keyword.isActive) summary else "$summary (일시정지)"
+                                            }
                                             Text(
-                                                text = if (keyword.isActive) keyword.keyword else "${keyword.keyword} (일시정지)",
+                                                text = formattedChipLabel,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 13.sp
                                             )
@@ -1195,6 +1268,57 @@ fun KeywordItem(keyword: String, onDelete: () -> Unit, isEnabled: Boolean) {
 }
 
 // 헬퍼 유틸리티 함수들 정의
+internal data class SmartKeywordBadge(
+    val label: String,
+    val kind: String
+)
+
+internal fun parseSmartKeywordBadges(rawKeyword: String): List<SmartKeywordBadge> {
+    val tokens = rawKeyword.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.isEmpty()) return emptyList()
+    val numFmt = java.text.NumberFormat.getNumberInstance(java.util.Locale.KOREA)
+    val badges = mutableListOf<SmartKeywordBadge>()
+    for (tok in tokens) {
+        val low = tok.lowercase()
+        when {
+            low == "+인기" || low == "+hot" || low == "*hot" || low == "#인기" -> {
+                badges.add(SmartKeywordBadge(label = "인기만", kind = "hot_only"))
+            }
+            tok.startsWith(">=") -> {
+                val n = tok.removePrefix(">=").replace(",", "").toLongOrNull()
+                if (n != null && n > 0L) {
+                    badges.add(SmartKeywordBadge(label = "${numFmt.format(n)}원 이상", kind = "min_price"))
+                } else {
+                    badges.add(SmartKeywordBadge(label = tok, kind = "base"))
+                }
+            }
+            low.startsWith("min:") -> {
+                val n = tok.substring(4).replace(",", "").toLongOrNull()
+                if (n != null && n > 0L) {
+                    badges.add(SmartKeywordBadge(label = "${numFmt.format(n)}원 이상", kind = "min_price"))
+                } else {
+                    badges.add(SmartKeywordBadge(label = tok, kind = "base"))
+                }
+            }
+            tok.startsWith(":") -> {
+                val n = tok.removePrefix(":").replace(",", "").toLongOrNull()
+                if (n != null && n > 0L) {
+                    badges.add(SmartKeywordBadge(label = "${numFmt.format(n)}원 이하", kind = "max_price"))
+                } else {
+                    badges.add(SmartKeywordBadge(label = tok, kind = "base"))
+                }
+            }
+            tok.startsWith("-") && tok.length > 1 -> {
+                badges.add(SmartKeywordBadge(label = "제외: ${tok.substring(1)}", kind = "exclude"))
+            }
+            else -> {
+                badges.add(SmartKeywordBadge(label = tok, kind = "base"))
+            }
+        }
+    }
+    return badges
+}
+
 private fun getDaySetting(
     settings: KeywordManagerViewModel.WeekDndSettings,
     dayKey: String

@@ -94,6 +94,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.ddaeany0919.insightdeal.models.AiSummaryItem
 import com.ddaeany0919.insightdeal.models.DealItem
 import com.ddaeany0919.insightdeal.models.DealSource
 import com.ddaeany0919.insightdeal.models.MallPrice
@@ -172,6 +173,47 @@ internal fun parseEditableTargetInput(input: String, isSubunitCurrency: Boolean)
         trimmed.toIntOrNull()?.coerceAtLeast(0) ?: 0
     }
 }
+
+private val AI_SUMMARY_STUB_BADGE_REGEX = Regex("\\[(?:커뮤니티\\s*인증\\s*핫딜|커뮤니티\\s*인기)\\]")
+private val AI_SUMMARY_KV_LINE_REGEX = Regex("^[✅•\\-*▪]?\\s*([^:\\n]{1,12})\\s*:\\s*(.+)$")
+
+internal fun resolveEffectiveAiSummaryItems(deal: DealItem): List<AiSummaryItem> {
+    val safeItems = (deal.aiSummaryItems as List<AiSummaryItem>?) ?: emptyList()
+    val structured = safeItems.mapNotNull { item ->
+        val k = item.k.trim()
+        val v = item.v.trim()
+        if (k.isNotEmpty() && v.isNotEmpty()) AiSummaryItem(k = k, v = v) else null
+    }
+    if (structured.isNotEmpty()) return structured
+
+    val raw = deal.aiSummary?.trim().orEmpty()
+    if (raw.isEmpty()) return emptyList()
+    val cleaned = raw
+        .replace(Regex("[🔥✨🤖💡⚡🎉📦]+"), "")
+        .replace(AI_SUMMARY_STUB_BADGE_REGEX, "")
+        .trim()
+    if (cleaned.isEmpty() || cleaned.contains("[구성 상품")) return emptyList()
+
+    val parsed = mutableListOf<AiSummaryItem>()
+    for (line in cleaned.lines()) {
+        val m = AI_SUMMARY_KV_LINE_REGEX.find(line.trim()) ?: continue
+        val k = m.groupValues[1].trim()
+        val v = m.groupValues[2].trim()
+        if (k.isNotEmpty() && v.isNotEmpty()) {
+            parsed.add(AiSummaryItem(k = k, v = v))
+        }
+    }
+    if (parsed.isNotEmpty()) return parsed
+    if (cleaned.length >= 6) {
+        return listOf(AiSummaryItem(k = "핵심", v = cleaned))
+    }
+    return emptyList()
+}
+
+internal fun shouldShowFallbackSummary(
+    cleanedBodyText: String,
+    effectiveAiItems: List<AiSummaryItem>
+): Boolean = cleanedBodyText.trim().length < 15 && effectiveAiItems.isEmpty()
 
 // [현안 4] 핫딜 본문/제목 내 할인 프로모션 코드 추출 헬퍼
 private val PROMO_BLACKLIST = setOf(
@@ -3611,7 +3653,101 @@ fun DealHeader(
                 }
             }
 
+            val effectiveAiItems = remember(deal.id, deal.aiSummary, deal.aiSummaryItems) {
+                resolveEffectiveAiSummaryItems(deal)
+            }
+            val showStructuredAiSummary = effectiveAiItems.isNotEmpty() &&
+                !(multiOptions.size > 1 && deal.aiSummary?.contains("[구성 상품") == true)
+            val isCertifiedHotBadge = deal.isHotAiCertified ||
+                (deal.aiSummary?.contains("커뮤니티 인증 핫딜") == true) ||
+                (deal.aiSummary?.contains("커뮤니티 인기") == true)
+
+            if (showStructuredAiSummary) {
+                Spacer(modifier = Modifier.height(16.dp))
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(0.75.dp, semantic.cardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = "AI 구매 요약",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                            }
+                            if (isCertifiedHotBadge) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "커뮤니티 인기",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                        HorizontalDivider(thickness = 0.75.dp, color = semantic.cardBorder)
+                        effectiveAiItems.forEach { summaryItem ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f),
+                                    modifier = Modifier.widthIn(min = 58.dp)
+                                ) {
+                                    Text(
+                                        text = summaryItem.k,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
+                                Text(
+                                    text = summaryItem.v,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    lineHeight = 20.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             if (cleanedBodyText.isNotEmpty() || promoCodes.isNotEmpty()) {
+                var isBodyExpanded by remember(deal.id) { mutableStateOf(!showStructuredAiSummary) }
                 Spacer(modifier = Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3619,7 +3755,7 @@ fun DealHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "상품 상세 본문",
+                        text = if (showStructuredAiSummary) "상세 본문 원문" else "상품 상세 본문",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -3697,20 +3833,38 @@ fun DealHeader(
                         elevation = CardDefaults.cardElevation(0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = cleanedBodyText,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                lineHeight = 22.sp,
-                                letterSpacing = (-0.1).sp
-                            ),
-                            modifier = Modifier.padding(16.dp)
-                        )
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                text = cleanedBodyText,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    lineHeight = 22.sp,
+                                    letterSpacing = (-0.1).sp
+                                ),
+                                maxLines = if (showStructuredAiSummary && !isBodyExpanded) 2 else Int.MAX_VALUE,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            if (showStructuredAiSummary) {
+                                TextButton(
+                                    onClick = { isBodyExpanded = !isBodyExpanded },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .padding(top = 4.dp),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = if (isBodyExpanded) "원문 접기 ▴" else "원문 전체 보기 ▾",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
 
-            if (cleanedBodyText.length < 40) {
+            if (shouldShowFallbackSummary(cleanedBodyText, effectiveAiItems)) {
                 Spacer(modifier = Modifier.height(14.dp))
                 val summaryPrice = formatDetailPriceText(
                     price = effectivePrice,
@@ -4024,46 +4178,6 @@ fun DealHeader(
                                 }
                             }
                         }
-                    }
-                }
-            }
-
-            val cleanAiSummary = remember(deal.aiSummary) {
-                deal.aiSummary
-                    ?.replace(Regex("[🔥✨🤖💡⚡🎉📦]+"), "")
-                    ?.replace("[커뮤니티 인증 핫딜]", "")
-                    ?.replace("[커뮤니티 인기]", "")
-                    ?.replace(Regex("^\\s*(AI\\s*요약\\s*[:\\-]?\\s*)"), "")
-                    ?.replace(Regex("\\s{2,}"), " ")
-                    ?.trim()
-                    .orEmpty()
-            }
-            if (cleanAiSummary.isNotEmpty() && !(multiOptions.size > 1 && cleanAiSummary.contains("[구성 상품"))) {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    color = MaterialTheme.colorScheme.surface,
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(0.75.dp, semantic.cardBorder),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "핵심 3줄 체크",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        HorizontalDivider(thickness = 0.75.dp, color = semantic.cardBorder)
-                        Text(
-                            text = cleanAiSummary,
-                            style = MaterialTheme.typography.bodyMedium,
-                            lineHeight = 21.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            letterSpacing = (-0.2).sp
-                        )
                     }
                 }
             }

@@ -25,6 +25,15 @@ data class DealOptionItem(
 )
 
 /**
+ * Option B 구조화 AI 구매 요약 Key-Value 항목 (웹 AiSummaryItem 패리티)
+ */
+@Stable
+data class AiSummaryItem(
+    @SerializedName("k") val k: String = "",
+    @SerializedName("v") val v: String = ""
+)
+
+/**
  * 백엔드가 options_data를 JSON 문자열(String) 또는 JSON 배열(Array) 형태로 내려줄 때 모두 안전하게 파싱
  */
 class OptionsDataDeserializer : JsonDeserializer<List<DealOptionItem>> {
@@ -144,6 +153,12 @@ data class DealItem(
 
     @SerializedName("ai_summary")
     val aiSummary: String? = null,
+
+    @SerializedName(value = "ai_summary_items", alternate = ["aiSummaryItems"])
+    val aiSummaryItems: List<AiSummaryItem> = emptyList(),
+
+    @SerializedName(value = "is_hot_ai_certified", alternate = ["isHotAiCertified"])
+    val isHotAiCertified: Boolean = false,
 
     @SerializedName("content_html")
     val contentHtml: String? = null,
@@ -306,6 +321,8 @@ data class DealItem(
         tags = (tags as List<String>?) ?: emptyList(),
         honeyScore = honeyScore,
         aiSummary = aiSummary,
+        aiSummaryItems = (aiSummaryItems as List<AiSummaryItem>?) ?: emptyList(),
+        isHotAiCertified = isHotAiCertified,
         contentHtml = contentHtml,
         isClosed = closed,
         hasOptions = hasOptions,
