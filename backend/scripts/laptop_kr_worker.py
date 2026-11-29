@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 노트북(한국 가정/유선 랜 IP)용 상시 보조 워커:
-1. IS_CLOUD=false 모드로 cloud_feeder.py --one-shot 주기 실행 (한국 IP 직접 크롤링 + 실시간 종료 감지)
+1. IS_CLOUD=false 모드로 cloud_feeder.scrape_and_push_once() 주기 실행 (한국 IP 직접 크롤링 + 실시간 종료 감지)
 2. 3사이클마다 GCP 최신 딜 중 이미지가 누락/저화질(small_)인 딜을 한국 IP로 OG 이미지 업그레이드 후 ingest-batch 전송
 3. 외부 포트 오픈(ngrok 등) 없이 outbound HTTPS(34.59.208.14.sslip.io)로만 안전하게 통신
 """
@@ -198,7 +198,7 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
 
 
 async def run_forever() -> None:
-    from backend.scripts.cloud_feeder import main as run_feeder_once
+    from backend.scripts.cloud_feeder import scrape_and_push_once
 
     interval_sec = max(60, int(os.environ.get("LAPTOP_INTERVAL_SEC", "180") or "180"))
     cycle = 0
@@ -212,7 +212,7 @@ async def run_forever() -> None:
         cycle += 1
         started = time.monotonic()
         try:
-            await run_feeder_once(one_shot=True)
+            await scrape_and_push_once()
         except Exception as exc:
             logger.warning("피더 사이클 오류(자동 재시도): %s", exc)
 
