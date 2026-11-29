@@ -827,9 +827,9 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
         <ImageLightboxModal
           isOpen={true}
           images={[
-            "https://cdn.ppomppu.co.kr/img/main.jpg",
+            "https://seorincomputer.co.kr/img/main.jpg",
             "https://cdn.example.com/next-1.jpg",
-            "https://cdn.ppomppu.co.kr/img/prev-1.jpg",
+            "https://seorincomputer.co.kr/img/prev-1.jpg",
           ]}
           initialIndex={0}
           title="라이트박스 테스트"
@@ -841,15 +841,13 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
       expect(screen.getByText("이미지 불러오는 중...")).toBeInTheDocument();
       const mainImg = screen.getByAltText("라이트박스 테스트 상세 이미지 1") as HTMLImageElement;
       expect(mainImg.getAttribute("src")).toBe(
-        `/api/proxy-image?url=${encodeURIComponent("https://cdn.ppomppu.co.kr/img/main.jpg")}&w=1200`
+        `/api/proxy-image?url=${encodeURIComponent("https://seorincomputer.co.kr/img/main.jpg")}&w=1200`
       );
 
       // 인접 이미지(index 1, index 2) 백그라운드 프리로드 확인
+      expect(preloadedSrcs).toContain("https://cdn.example.com/next-1.jpg");
       expect(preloadedSrcs).toContain(
-        `https://wsrv.nl/?url=${encodeURIComponent("https://cdn.example.com/next-1.jpg")}&output=webp&w=1200&we=1`
-      );
-      expect(preloadedSrcs).toContain(
-        `/api/proxy-image?url=${encodeURIComponent("https://cdn.ppomppu.co.kr/img/prev-1.jpg")}&w=1200`
+        `/api/proxy-image?url=${encodeURIComponent("https://seorincomputer.co.kr/img/prev-1.jpg")}&w=1200`
       );
 
       // 이미지 로드 완료 시 스피너 제거
@@ -895,7 +893,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
       title: "[쿠팡] 코카콜라 제로 355ml x 24캔",
       price: "16900",
       category: "음식",
-      image_url: "https://cdn.ppomppu.co.kr/zboard/expired_901.jpg",
+      image_url: "https://seorincomputer.co.kr/zboard/expired_901.jpg",
     });
     render(
       <DealCard

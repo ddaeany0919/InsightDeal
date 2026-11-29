@@ -122,9 +122,9 @@ describe("Home 페이지 P0 카드 구조, 503 장애 UI 및 이미지 전 구�
       expect(article.querySelector("a.deal-card-buy-link")).not.toBeNull();
     });
 
-    // 이미지 URL이 wsrv.nl 프록시로 변환되고 <a> 안에 중첩되지 않으며 onError 시 /api/proxy-image로 폴백
+    // 이미지 URL이 직접 HTTPS로 로드되고 <a> 안에 중첩되지 않으며 onError 시 /api/proxy-image로 폴백
     const cardImg = screen.getByAltText("테스트 핫딜 상품 101") as HTMLImageElement;
-    expect(cardImg.getAttribute("src")).toContain("https://wsrv.nl/?url=");
+    expect(cardImg.getAttribute("src")).toBe("https://cdn.example.com/item-101.jpg");
     expect(cardImg.closest("a")).toBeNull();
 
     fireEvent.error(cardImg);

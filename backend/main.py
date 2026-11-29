@@ -184,7 +184,8 @@ _MAX_IMAGE_BYTES = 10 * 1024 * 1024
 _MAX_IMAGE_REDIRECTS = 3
 _IMAGE_WIDTH_BUCKETS = (120, 240, 400, 600, 800, 1200)
 _AUTO_WEBP_MAX_WIDTH = 800
-_AUTO_WEBP_SIZE_THRESHOLD = 40 * 1024
+_AUTO_WEBP_SIZE_THRESHOLD = 300 * 1024
+_PILLOW_ENCODE_LOCK = threading.Semaphore(1)
 
 _IMAGE_MEM_LRU: OrderedDict[str, tuple[bytes, str, str, int, int]] = OrderedDict()
 _IMAGE_MEM_LRU_BYTES = 0
@@ -535,32 +536,33 @@ def _transform_image_to_webp_sync(
     try:
         from PIL import Image, ImageOps
 
-        with Image.open(io.BytesIO(orig)) as raw_img:
-            is_animated = bool(
-                getattr(raw_img, "is_animated", False) or getattr(raw_img, "n_frames", 1) > 1
-            )
-            if is_animated:
-                return orig, detected_mime, False
-            if target_w is None and detected_mime == "image/webp" and raw_img.width <= _AUTO_WEBP_MAX_WIDTH:
-                return orig, detected_mime, False
+        with _PILLOW_ENCODE_LOCK:
+            with Image.open(io.BytesIO(orig)) as raw_img:
+                is_animated = bool(
+                    getattr(raw_img, "is_animated", False) or getattr(raw_img, "n_frames", 1) > 1
+                )
+                if is_animated:
+                    return orig, detected_mime, False
+                if target_w is None and detected_mime == "image/webp" and raw_img.width <= _AUTO_WEBP_MAX_WIDTH:
+                    return orig, detected_mime, False
 
-            img = ImageOps.exif_transpose(raw_img)
-            max_w = target_w if target_w is not None else _AUTO_WEBP_MAX_WIDTH
-            if max_w > 0 and img.width > max_w and img.height > 0:
-                new_h = max(1, round(img.height * (max_w / img.width)))
-                resample = getattr(Image, "Resampling", Image).BILINEAR
-                img = img.resize((max_w, new_h), resample)
+                img = ImageOps.exif_transpose(raw_img)
+                max_w = target_w if target_w is not None else _AUTO_WEBP_MAX_WIDTH
+                if max_w > 0 and img.width > max_w and img.height > 0:
+                    new_h = max(1, round(img.height * (max_w / img.width)))
+                    resample = getattr(Image, "Resampling", Image).BILINEAR
+                    img = img.resize((max_w, new_h), resample)
 
-            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-                img = img.convert("RGBA")
-            elif img.mode not in ("RGB", "RGBA"):
-                img = img.convert("RGB")
+                if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                    img = img.convert("RGBA")
+                elif img.mode not in ("RGB", "RGBA"):
+                    img = img.convert("RGB")
 
-            out_buf = io.BytesIO()
-            img.save(out_buf, format="WEBP", quality=80, method=1)
-            webp_bytes = out_buf.getvalue()
-            if webp_bytes:
-                return webp_bytes, "image/webp", True
+                out_buf = io.BytesIO()
+                img.save(out_buf, format="WEBP", quality=80, method=1)
+                webp_bytes = out_buf.getvalue()
+                if webp_bytes:
+                    return webp_bytes, "image/webp", True
     except Exception as exc:
         logger.debug("이미지 WebP 변환 스킵 -> 원본 폴백 (%s): %s", detected_mime, exc)
     return orig, detected_mime, False
@@ -925,7 +927,7 @@ def schedule_thumbnail_prewarm(urls: Optional[list[str]] = None) -> None:
         if urls is None:
             loop.create_task(_prewarm_hot_feeds_and_thumbs())
         else:
-            loop.create_task(prewarm_recent_deal_thumbnails(urls=urls, limit=36))
+            loop.create_task(prewarm_recent_deal_thumbnails(urls=urls, limit=12))
     except RuntimeError:
         pass
 

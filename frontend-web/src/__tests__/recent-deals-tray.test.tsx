@@ -148,11 +148,9 @@ describe("RecentDealsTray 컴포넌트 및 최근 본 핫딜 E2E 상태 동기�
       />
     );
 
-    // 101: wsrv.nl -> /api/proxy-image -> BrandImagePlaceholder
+    // 101: 직접 HTTPS -> /api/proxy-image 폴백 -> BrandImagePlaceholder
     const img101 = screen.getByAltText("폴백 테스트 상품") as HTMLImageElement;
-    expect(img101.getAttribute("src")).toBe(
-      `https://wsrv.nl/?url=${encodeURIComponent("https://cdn.example.com/item-101.jpg")}&output=webp&w=120&we=1`
-    );
+    expect(img101.getAttribute("src")).toBe("https://cdn.example.com/item-101.jpg");
     fireEvent.error(img101);
     expect(img101.dataset.fallbackTried).toBe("1");
     expect(img101.getAttribute("src")).toBe(

@@ -24,6 +24,7 @@ import logging
 import os
 import re
 import requests
+import tempfile
 import threading
 import time
 import weakref
@@ -633,6 +634,9 @@ def _get_scraper_stats_paths() -> tuple[str, str]:
     return runtime_path, seed_path
 
 
+_SCRAPER_STATS_LOCK = threading.Lock()
+
+
 def _load_merged_scraper_stats() -> dict:
     runtime_path, seed_path = _get_scraper_stats_paths()
     merged: dict = {}
@@ -643,7 +647,7 @@ def _load_merged_scraper_stats() -> dict:
                     data = json.load(f)
                 if isinstance(data, dict):
                     merged.update(data)
-            except (OSError, json.JSONDecodeError) as exc:
+            except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
                 logger.warning(f"Failed to load scraper_stats ({path}): {exc}")
     return merged
 
@@ -658,26 +662,37 @@ def _update_runtime_scraper_stats(
 ) -> None:
     runtime_path, _ = _get_scraper_stats_paths()
     try:
-        stats = _load_merged_scraper_stats()
-        kst_tz = timezone(timedelta(hours=9))
-        now_kst_str = datetime.now(kst_tz).strftime("%Y-%m-%d %H:%M:%S")
-        prev = stats.get(display_name) if isinstance(stats.get(display_name), dict) else {}
-        entry = dict(prev)
-        entry["last_attempt_at"] = now_kst_str
-        entry["status"] = status
-        entry["fetched_count"] = int(fetched_count or 0)
-        entry["last_count"] = int(inserted_count or 0)
-        entry["updated_count"] = int(inserted_count or 0)
-        if status in ("Success", "SUCCESS", "OK_EMPTY"):
-            entry["last_run"] = now_kst_str
-            entry.pop("error_detail", None)
-        elif error_detail:
-            entry["error_detail"] = str(error_detail)[:200]
-        stats[display_name] = entry
-        os.makedirs(os.path.dirname(runtime_path), exist_ok=True)
-        with open(runtime_path, "w", encoding="utf-8") as f:
-            json.dump(stats, f, ensure_ascii=False, indent=2)
-    except (OSError, json.JSONDecodeError) as exc:
+        with _SCRAPER_STATS_LOCK:
+            stats = _load_merged_scraper_stats()
+            kst_tz = timezone(timedelta(hours=9))
+            now_kst_str = datetime.now(kst_tz).strftime("%Y-%m-%d %H:%M:%S")
+            prev = stats.get(display_name) if isinstance(stats.get(display_name), dict) else {}
+            entry = dict(prev)
+            entry["last_attempt_at"] = now_kst_str
+            entry["status"] = status
+            entry["fetched_count"] = int(fetched_count or 0)
+            entry["last_count"] = int(inserted_count or 0)
+            entry["updated_count"] = int(inserted_count or 0)
+            if status in ("Success", "SUCCESS", "OK_EMPTY"):
+                entry["last_run"] = now_kst_str
+                entry.pop("error_detail", None)
+            elif error_detail:
+                entry["error_detail"] = str(error_detail)[:200]
+            stats[display_name] = entry
+            runtime_dir = os.path.dirname(os.path.abspath(runtime_path))
+            os.makedirs(runtime_dir, exist_ok=True)
+            fd, tmp_path = tempfile.mkstemp(prefix=".stats_tmp_", suffix=".json", dir=runtime_dir)
+            try:
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
+                    json.dump(stats, f, ensure_ascii=False, indent=2)
+                os.replace(tmp_path, runtime_path)
+            finally:
+                if os.path.exists(tmp_path):
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         logger.warning(f"[scraper_stats] failed to update runtime stats: {exc}")
 
 

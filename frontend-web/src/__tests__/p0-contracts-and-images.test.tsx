@@ -72,12 +72,12 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
       price: "85900",
       currency: "KRW",
     });
-    // 차단 커뮤니티 -> 백엔드 프록시 직행
+    // 실제 핫링크 차단 도메인/http -> 백엔드 프록시 직행, 일반 HTTPS 커뮤니티·CDN -> 직접 로드
     expect(getProxyImageUrl("https://cdn.ppomppu.co.kr/img/a.jpg")).toBe(
-      `/api/proxy-image?url=${encodeURIComponent("https://cdn.ppomppu.co.kr/img/a.jpg")}`
+      "https://cdn.ppomppu.co.kr/img/a.jpg"
     );
     expect(getProxyImageUrl("https://img.fmkorea.com/b.png")).toBe(
-      `/api/proxy-image?url=${encodeURIComponent("https://img.fmkorea.com/b.png")}`
+      "https://img.fmkorea.com/b.png"
     );
     expect(
       getProxyImageUrl("https://seorincomputer.co.kr/data/pimg/163/163082_600.jpg", {
@@ -95,9 +95,9 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(getProxyImageUrl("http://shop.example.com/item.jpg")).toBe(
       `/api/proxy-image?url=${encodeURIComponent("http://shop.example.com/item.jpg")}`
     );
-    // 일반 https:// -> wsrv.nl
+    // 일반 https:// -> 직접 HTTPS 로드 (onError 시에만 /api/proxy-image 폴백)
     expect(getProxyImageUrl("https://cdn.example.com/ok.png", { width: 400 })).toBe(
-      `https://wsrv.nl/?url=${encodeURIComponent("https://cdn.example.com/ok.png")}&output=webp&w=400&we=1`
+      "https://cdn.example.com/ok.png"
     );
     expect(getFallbackProxyImageUrl("https://cdn.example.com/ok.png")).toBe(
       `/api/proxy-image?url=${encodeURIComponent("https://cdn.example.com/ok.png")}`
@@ -237,21 +237,18 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(screen.getByText("깨끗한 본문")).toBeInTheDocument();
     expect(screen.queryByText(/\[상품이미지/)).not.toBeInTheDocument();
 
-    // 메인 썸네일 & 옵션 썸네일 프록시 + onError 폴백 확인
+    // 메인 썸네일 직접 HTTPS & onError 폴백 + 뽐뿌 직접 HTTPS 확인
     const optionImgs = screen.getAllByAltText("옵션1") as HTMLImageElement[];
     expect(optionImgs.length).toBeGreaterThanOrEqual(2);
     const mainImg = optionImgs[0];
-    expect(mainImg.getAttribute("src")).toContain("https://wsrv.nl/?url=");
-    expect(mainImg.getAttribute("src")).toContain("w=400");
+    expect(mainImg.getAttribute("src")).toBe("https://cdn.example.com/opt-1.jpg");
     fireEvent.error(mainImg);
     expect(mainImg.getAttribute("src")).toBe(
       `/api/proxy-image?url=${encodeURIComponent("https://cdn.example.com/opt-1.jpg")}`
     );
 
     const opt2Img = screen.getByAltText("옵션2") as HTMLImageElement;
-    expect(opt2Img.getAttribute("src")).toBe(
-      `/api/proxy-image?url=${encodeURIComponent("https://cdn.ppomppu.co.kr/opt-2.jpg")}`
-    );
+    expect(opt2Img.getAttribute("src")).toBe("https://cdn.ppomppu.co.kr/opt-2.jpg");
 
     // 의견 아코디언 펼침 -> Lazy-fetch로 /comments 호출
     const commentToggleBtn = screen.getByRole("button", { name: /한줄 의견/ });

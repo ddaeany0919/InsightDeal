@@ -910,16 +910,8 @@ export const apiUrl = (path: string): string => {
   return API_BASE_URL ? `${API_BASE_URL}${normalized}` : normalized;
 };
 
-// 차단 커뮤니티 도메인 목록
+// 핫링크/인증서 문제로 브라우저 직접 로드가 불가한 도메인만 백엔드 프록시 직행 (나머지 HTTPS는 referrerPolicy="no-referrer" 직접 로드)
 export const BLOCKED_COMMUNITY_DOMAINS = [
-  "ppomppu.co.kr",
-  "fmkorea.com",
-  "fmkorea.org",
-  "quasarzone.com",
-  "ruliweb.com",
-  "bbasak.com",
-  "clien.net",
-  "coolenjoy.net",
   "damoang.net",
   "seorincomputer.co.kr",
 ];
@@ -944,6 +936,7 @@ export const getProxyImageUrl = (
   url: string | null | undefined,
   options?: { width?: number; quality?: number }
 ): string => {
+  void options;
   if (!url) return "";
   const trimmed = upgradeLowresImageUrl(url.trim());
   if (!trimmed) return "";
@@ -965,11 +958,7 @@ export const getProxyImageUrl = (
   }
 
   if (trimmed.startsWith("https://")) {
-    const widthParam = options?.width ? `&w=${options.width}` : "";
-    const qualityParam = options?.quality ? `&q=${options.quality}` : "";
-    return `https://wsrv.nl/?url=${encodeURIComponent(
-      trimmed
-    )}&output=webp${widthParam}${qualityParam}&we=1`;
+    return trimmed;
   }
 
   return trimmed;

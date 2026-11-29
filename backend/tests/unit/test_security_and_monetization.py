@@ -534,3 +534,24 @@ async def test_ingest_batch_semaphore_limits_concurrency(monkeypatch):
 
     await asyncio.gather(*(worker() for _ in range(5)))
     assert max_active <= 2
+
+
+def test_scraper_stats_recovers_from_corrupt_utf8_file(tmp_path, monkeypatch):
+    from backend.routers import community as community_router
+
+    runtime_path = tmp_path / "logs" / "scraper_stats.json"
+    seed_path = tmp_path / "seed_scraper_stats.json"
+    runtime_path.parent.mkdir(parents=True, exist_ok=True)
+    runtime_path.write_bytes(b"\x82\xff\xfe{corrupt")
+    seed_path.write_text('{"뽐뿌": {"status": "Success"}}', encoding="utf-8")
+
+    monkeypatch.setattr(
+        community_router,
+        "_get_scraper_stats_paths",
+        lambda: (str(runtime_path), str(seed_path)),
+    )
+
+    community_router._update_runtime_scraper_stats("펨코", status="Success", fetched_count=10, inserted_count=2)
+    merged = community_router._load_merged_scraper_stats()
+    assert merged["펨코"]["fetched_count"] == 10
+    assert merged["뽐뿌"]["status"] == "Success"
