@@ -512,3 +512,25 @@ async def test_scraper_row_fault_isolation():
     cl_deals = await cl_scraper.parse_list(clien_html)
     assert len(cl_deals) == 1
     assert "첫번째 딜" in cl_deals[0]["title"]
+
+
+@pytest.mark.asyncio
+async def test_ingest_batch_semaphore_limits_concurrency(monkeypatch):
+    import asyncio
+    from backend.routers import community as community_router
+
+    monkeypatch.setenv("INGEST_BATCH_MAX_CONCURRENCY", "2")
+    active = 0
+    max_active = 0
+
+    async def worker():
+        nonlocal active, max_active
+        sem = community_router._get_ingest_batch_semaphore()
+        async with sem:
+            active += 1
+            max_active = max(max_active, active)
+            await asyncio.sleep(0.03)
+            active -= 1
+
+    await asyncio.gather(*(worker() for _ in range(5)))
+    assert max_active <= 2

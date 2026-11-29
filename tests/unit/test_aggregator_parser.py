@@ -149,7 +149,11 @@ async def test_recycled_post_full_force_sync(db_session):
     assert deal2.id == deal1.id, "동일한 post_link이므로 같은 Deal ID를 유지해야 함"
     assert deal2.title == new_data["title"], "제목이 최신 모니터 제목으로 갱신되어야 함"
     assert deal2.price == "289000", "가격이 최신 모니터 가격으로 갱신되어야 함"
-    assert deal2.ecommerce_link == new_data["ecommerce_link"], "구매 링크가 새 쇼핑몰 링크로 갱신되어야 함"
+    from urllib.parse import unquote as _unquote
+    assert (
+        deal2.ecommerce_link == new_data["ecommerce_link"]
+        or ("m=11st" in (deal2.ecommerce_link or "") and new_data["ecommerce_link"] in _unquote(deal2.ecommerce_link or ""))
+    ), "구매 링크가 새 쇼핑몰 링크(11번가 제휴 포함)로 갱신되어야 함"
     assert deal2.image_url == new_data["image_url"], "대표 이미지가 새 상품 이미지로 갱신되어야 함"
     assert deal2.content_html == new_data["content_html"], "본문이 짧아졌더라도 최신 본문으로 갱신되어야 함"
     assert deal2.has_options is False, "과거 8종 옵션이 역오염되지 않고 말끔히 제거되어야 함"

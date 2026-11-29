@@ -4,7 +4,7 @@ from sqlalchemy import func, inspect as sa_inspect, or_
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, defer, joinedload
 from sqlalchemy.orm.attributes import set_committed_value
-from backend.database.session import get_db_session
+from backend.database.session import SessionLocal, get_db_session
 from fastapi.responses import StreamingResponse
 import asyncio
 import copy
@@ -26,6 +26,7 @@ import re
 import requests
 import threading
 import time
+import weakref
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from urllib.parse import unquote as _unquote, urlsplit as _urlsplit, urlunsplit as _urlunsplit
@@ -5963,12 +5964,47 @@ class IngestBatchPayload(BaseModel):
     deals: List[dict]
 
 
+_INGEST_BATCH_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, tuple[int, asyncio.Semaphore]]" = weakref.WeakKeyDictionary()
+
+
+def _get_ingest_batch_semaphore() -> asyncio.Semaphore:
+    """동시 ingest-batch 처리 상한을 제한해 DB 커넥션 풀 고갈과 이벤트 루프 기아를 방지합니다."""
+    limit = max(1, int(os.getenv("INGEST_BATCH_MAX_CONCURRENCY", "2") or "2"))
+    loop = asyncio.get_running_loop()
+    entry = _INGEST_BATCH_SEMAPHORES.get(loop)
+    if entry is None or entry[0] != limit:
+        sem = asyncio.Semaphore(limit)
+        _INGEST_BATCH_SEMAPHORES[loop] = (limit, sem)
+        return sem
+    return entry[1]
+
+
+def _open_ingest_db_session(request: Optional[Request]):
+    """세마포어 진입 후에만 DB 세션을 지연 할당합니다 (테스트 dependency_overrides 호환)."""
+    app = getattr(request, "app", None) if request is not None else None
+    overrides = getattr(app, "dependency_overrides", None)
+    override_fn = overrides.get(get_db_session) if isinstance(overrides, dict) else None
+    if callable(override_fn):
+        gen = override_fn()
+        db = next(gen)
+
+        def _close_override() -> None:
+            try:
+                next(gen, None)
+            except Exception:
+                pass
+
+        return db, _close_override
+
+    db = SessionLocal()
+    return db, db.close
+
+
 @router.post("/ingest-batch")
 async def ingest_scraped_deals_batch(
     payload: IngestBatchPayload,
     request: Request,
     x_feeder_token: Optional[str] = Header(default=None, alias="X-Feeder-Token"),
-    db: Session = Depends(get_db_session),
 ):
     """한국 리전 릴레이/피더로부터 수집된 핫딜 배치를 서버 DB에 병합하고 통계를 갱신합니다."""
     expected_token = os.getenv("FEEDER_API_TOKEN", "").strip()
@@ -5992,87 +6028,93 @@ async def ingest_scraped_deals_batch(
 
     from backend.services.aggregator_service import AggregatorService
 
-    community = db.query(models.Community).filter(models.Community.name == payload.community_name).first()
-    if not community:
-        community = models.Community(
-            name=payload.community_name,
-            display_name=payload.display_name,
-            base_url=payload.base_url,
-        )
-        db.add(community)
-        db.commit()
-        db.refresh(community)
-
-    def _fetch_ingest_snapshot() -> tuple[int, dict[int, tuple]]:
-        prev_max = int(db.query(func.max(models.Deal.id)).scalar() or 0)
-        cand_post_urls: set[str] = set()
-        cand_ecom_urls: set[str] = set()
-        for raw_item in payload.deals:
-            if not isinstance(raw_item, dict):
-                continue
-            for key_name, bucket in (("url", cand_post_urls), ("ecommerce_link", cand_ecom_urls)):
-                val = str(raw_item.get(key_name) or "").strip()
-                if not val or len(val) > 512:
-                    continue
-                bucket.add(val)
-                if val.startswith("http://"):
-                    bucket.add("https://" + val[len("http://"):])
-                elif val.startswith("https://"):
-                    bucket.add("http://" + val[len("https://"):])
-        clauses = []
-        if cand_post_urls:
-            clauses.append(models.Deal.post_link.in_(list(cand_post_urls)[:200]))
-        if cand_ecom_urls:
-            clauses.append(models.Deal.ecommerce_link.in_(list(cand_ecom_urls)[:200]))
-        snap: dict[int, tuple] = {}
-        if clauses:
-            rows = (
-                db.query(
-                    models.Deal.id,
-                    models.Deal.price,
-                    models.Deal.is_closed,
-                    models.Deal.is_super_hotdeal,
-                )
-                .filter(or_(*clauses))
-                .all()
-            )
-            for r_id, r_price, r_closed, r_hot in rows:
-                snap[int(r_id)] = (r_price, bool(r_closed), bool(r_hot))
-        return prev_max, snap
-
-    prev_max_id, prev_snap_by_id = await run_in_threadpool(_fetch_ingest_snapshot)
-
-    aggregator = AggregatorService(db)
     inserted = 0
     has_feed_change = False
     new_inserted_images: list[str] = []
     new_inserted_ids: list[int] = []
-    for item in payload.deals:
-        await asyncio.sleep(0.01)
+
+    async with _get_ingest_batch_semaphore():
+        db, close_db = _open_ingest_db_session(request)
         try:
-            deal = await aggregator.process_scraped_deal(community.id, item)
-            if deal:
-                inserted += 1
-                img_u = getattr(deal, "image_url", None)
-                d_id = getattr(deal, "id", None)
-                if d_id is not None and d_id > prev_max_id:
-                    has_feed_change = True
-                    new_inserted_ids.append(int(d_id))
-                    if img_u:
-                        new_inserted_images.append(img_u)
-                elif d_id is not None:
-                    curr_snap = (
-                        getattr(deal, "price", None),
-                        bool(getattr(deal, "is_closed", False)),
-                        bool(getattr(deal, "is_super_hotdeal", False)),
+            community = db.query(models.Community).filter(models.Community.name == payload.community_name).first()
+            if not community:
+                community = models.Community(
+                    name=payload.community_name,
+                    display_name=payload.display_name,
+                    base_url=payload.base_url,
+                )
+                db.add(community)
+                db.commit()
+                db.refresh(community)
+
+            def _fetch_ingest_snapshot() -> tuple[int, dict[int, tuple]]:
+                prev_max = int(db.query(func.max(models.Deal.id)).scalar() or 0)
+                cand_post_urls: set[str] = set()
+                cand_ecom_urls: set[str] = set()
+                for raw_item in payload.deals:
+                    if not isinstance(raw_item, dict):
+                        continue
+                    for key_name, bucket in (("url", cand_post_urls), ("ecommerce_link", cand_ecom_urls)):
+                        val = str(raw_item.get(key_name) or "").strip()
+                        if not val or len(val) > 512:
+                            continue
+                        bucket.add(val)
+                        if val.startswith("http://"):
+                            bucket.add("https://" + val[len("http://"):])
+                        elif val.startswith("https://"):
+                            bucket.add("http://" + val[len("https://"):])
+                clauses = []
+                if cand_post_urls:
+                    clauses.append(models.Deal.post_link.in_(list(cand_post_urls)[:200]))
+                if cand_ecom_urls:
+                    clauses.append(models.Deal.ecommerce_link.in_(list(cand_ecom_urls)[:200]))
+                snap: dict[int, tuple] = {}
+                if clauses:
+                    rows = (
+                        db.query(
+                            models.Deal.id,
+                            models.Deal.price,
+                            models.Deal.is_closed,
+                            models.Deal.is_super_hotdeal,
+                        )
+                        .filter(or_(*clauses))
+                        .all()
                     )
-                    prev_snap = prev_snap_by_id.get(d_id)
-                    if prev_snap is None or prev_snap != curr_snap:
-                        has_feed_change = True
-                    _evict_deal_detail_cache(d_id)
-        except Exception as e:
-            db.rollback()
-            logger.warning(f"[ingest-batch] item error ({payload.community_name}): {e}")
+                    for r_id, r_price, r_closed, r_hot in rows:
+                        snap[int(r_id)] = (r_price, bool(r_closed), bool(r_hot))
+                return prev_max, snap
+
+            prev_max_id, prev_snap_by_id = await run_in_threadpool(_fetch_ingest_snapshot)
+
+            aggregator = AggregatorService(db)
+            for item in payload.deals:
+                await asyncio.sleep(0.02)
+                try:
+                    deal = await aggregator.process_scraped_deal(community.id, item)
+                    if deal:
+                        inserted += 1
+                        img_u = getattr(deal, "image_url", None)
+                        d_id = getattr(deal, "id", None)
+                        if d_id is not None and d_id > prev_max_id:
+                            has_feed_change = True
+                            new_inserted_ids.append(int(d_id))
+                            if img_u:
+                                new_inserted_images.append(img_u)
+                        elif d_id is not None:
+                            curr_snap = (
+                                getattr(deal, "price", None),
+                                bool(getattr(deal, "is_closed", False)),
+                                bool(getattr(deal, "is_super_hotdeal", False)),
+                            )
+                            prev_snap = prev_snap_by_id.get(d_id)
+                            if prev_snap is None or prev_snap != curr_snap:
+                                has_feed_change = True
+                            _evict_deal_detail_cache(d_id)
+                except Exception as e:
+                    db.rollback()
+                    logger.warning(f"[ingest-batch] item error ({payload.community_name}): {e}")
+        finally:
+            close_db()
 
     # Update runtime scraper_stats.json (실제 수집 아이템이 있을 때만 통계 파일 갱신; 빈 사이클은 /feeder-heartbeat가 갱신)
     if payload.deals:
