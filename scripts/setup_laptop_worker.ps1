@@ -33,7 +33,23 @@ $VenvPip = Join-Path $VenvDir "Scripts\pip.exe"
 
 Write-Host "[2/3] 필수 크롤링/네트워크 패키지 설치 중..." -ForegroundColor Yellow
 & $VenvPip install --upgrade pip --quiet
-& $VenvPip install httpx beautifulsoup4 python-dotenv curl_cffi lxml sqlalchemy pydantic --quiet
+$PinnedPackages = @(
+    "fastapi==0.104.1",
+    "sqlalchemy==1.4.53",
+    "pydantic>=1.10.13,<2.0.0",
+    "httpx>=0.25.2,<0.28.0",
+    "aiohttp>=3.9.5",
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.2",
+    "lxml>=5.2.1",
+    "curl_cffi>=0.7.4",
+    "python-dotenv>=1.0.0",
+    "chardet>=5.2.0",
+    "tenacity>=8.2.0",
+    "pillow>=10.3.0",
+    "google-generativeai>=0.3.1"
+)
+& $VenvPip install @PinnedPackages --quiet
 
 # 3. .env.laptop 생성 (FEEDER_API_TOKEN 입력 또는 기존 .env에서 복사)
 $EnvLaptop = Join-Path $RepoRoot ".env.laptop"
@@ -49,12 +65,14 @@ if (-not (Test-Path $EnvLaptop)) {
     if (-not $tokenVal) {
         $tokenVal = Read-Host "GCP FEEDER_API_TOKEN 값을 붙여넣으세요 (없으면 Enter로 나중에 직접 입력)"
     }
+    $LogFile = Join-Path $RepoRoot "logs\laptop_kr_worker.log"
     $lines = @(
         "IS_CLOUD=false",
         "CLOUD_API_URL=$CloudApiUrl",
         "CLOUD_DEALS_API_URL=https://34.59.208.14.sslip.io/api/community/hot-deals",
         "FEEDER_API_TOKEN=$tokenVal",
-        "LAPTOP_INTERVAL_SEC=$IntervalSec"
+        "LAPTOP_INTERVAL_SEC=$IntervalSec",
+        "LAPTOP_LOG_FILE=$LogFile"
     )
     [System.IO.File]::WriteAllLines($EnvLaptop, $lines, [System.Text.UTF8Encoding]::new($false))
     Write-Host "[완료] .env.laptop 생성 완료 (Git 추적 제외됨)" -ForegroundColor Green

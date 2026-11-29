@@ -8,10 +8,12 @@
 
 import asyncio
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import sys
 import time
 import urllib.parse
+from typing import List, Optional
 
 import httpx
 from dotenv import load_dotenv
@@ -37,14 +39,46 @@ os.environ["IS_CLOUD"] = "false"
 os.environ.setdefault("CLOUD_API_URL", "https://34.59.208.14.sslip.io/api/community/ingest-batch")
 os.environ.setdefault("CLOUD_DEALS_API_URL", "https://34.59.208.14.sslip.io/api/community/hot-deals")
 
+for _stream in (sys.stdout, sys.stderr):
+    if _stream and hasattr(_stream, "reconfigure"):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+_LOG_FILE = (os.environ.get("LAPTOP_LOG_FILE") or "").strip() or os.path.join(
+    _PROJECT_ROOT, "logs", "laptop_kr_worker.log"
+)
+os.makedirs(os.path.dirname(os.path.abspath(_LOG_FILE)), exist_ok=True)
+
+_log_handlers: list[logging.Handler] = [
+    RotatingFileHandler(_LOG_FILE, maxBytes=3 * 1024 * 1024, backupCount=2, encoding="utf-8")
+]
+if sys.stdout is not None:
+    _log_handlers.append(logging.StreamHandler(sys.stdout))
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [KR-Laptop-Worker] [%(levelname)s] %(message)s",
+    handlers=_log_handlers,
 )
 logger = logging.getLogger("LaptopKrWorker")
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
+
+from backend.scrapers.base_scraper import AsyncBaseScraper
+
+
+class _LaptopOgScraper(AsyncBaseScraper):
+    """노트북 한국 IP 환경에서 쇼핑몰 og:image만 추출하기 위한 경량 AsyncBaseScraper."""
+
+    async def parse_list(self, html: str) -> List[dict]:
+        return []
+
+    async def get_detail(self, url: str) -> Optional[dict]:
+        return None
 
 
 def _is_low_quality_or_missing_image(img_url: str | None) -> bool:
@@ -54,6 +88,30 @@ def _is_low_quality_or_missing_image(img_url: str | None) -> bool:
     if "small_" in u or "noimg" in u or "no_image" in u or "placeholder" in u:
         return True
     return False
+
+
+def _resolve_community_name(site_name: str, post_url: str) -> str:
+    """hot-deals 응답의 site_name/post_url에서 정확한 community_name 키를 복원."""
+    url_low = (post_url or "").strip().lower()
+    site_low = (site_name or "").strip().lower()
+
+    if "fmkorea.com" in url_low or "에펨" in site_low or "펨코" in site_low:
+        return "fmkorea"
+    if "ruliweb.com" in url_low or "루리웹" in site_low:
+        return "ruliweb"
+    if "quasarzone.com" in url_low or "퀘이사" in site_low:
+        return "quasarzone"
+    if "clien.net" in url_low or "클리앙" in site_low:
+        return "clien"
+    if "bbasak.com" in url_low or "빠삭" in site_low:
+        return "bbasak"
+    if "ppomppu.co.kr" in url_low or "뽐뿌" in site_low or "알리" in site_low:
+        if "알리" in site_low:
+            return "alippomppu"
+        if "id=ppomppu4" in url_low or "해외뽐뿌" in site_low:
+            return "ppomppu_overseas"
+        return "ppomppu"
+    return "ppomppu"
 
 
 async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
@@ -79,50 +137,49 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
     if not isinstance(deals, list):
         return 0
 
-    from backend.scrapers.base_scraper import BaseScraper
-
-    scraper = BaseScraper()
     upgrades: list[dict] = []
 
-    for item in deals:
-        if len(upgrades) >= max_deals:
-            break
-        if not isinstance(item, dict) or item.get("is_closed"):
-            continue
-        if not _is_low_quality_or_missing_image(item.get("image_url")):
-            continue
+    async with _LaptopOgScraper("laptop_og", max_concurrent_requests=3) as scraper:
+        for item in deals:
+            if len(upgrades) >= max_deals:
+                break
+            if not isinstance(item, dict) or item.get("is_closed"):
+                continue
+            if not _is_low_quality_or_missing_image(item.get("image_url")):
+                continue
 
-        post_url = (item.get("post_url") or "").strip()
-        ecom_url = (item.get("ecommerce_url") or "").strip()
-        site_name = (item.get("site_name") or "뽐뿌").split(",")[0].strip()
-        title = (item.get("title") or "").strip()
-        if not post_url or not ecom_url or not title:
-            continue
+            post_url = (item.get("post_url") or "").strip()
+            ecom_url = (item.get("ecommerce_url") or "").strip()
+            site_name = (item.get("site_name") or "뽐뿌").split(",")[0].strip()
+            title = (item.get("title") or "").strip()
+            if not post_url or not ecom_url or not title:
+                continue
 
-        try:
-            new_img = await scraper.fetch_og_image(ecom_url)
-        except Exception:
-            new_img = None
+            try:
+                new_img = await scraper.fetch_og_image(ecom_url)
+            except Exception:
+                new_img = None
 
-        if new_img and not _is_low_quality_or_missing_image(new_img) and new_img != item.get("image_url"):
-            upgrades.append(
-                {
-                    "community_name": item.get("community_name") or "ppomppu",
-                    "display_name": site_name,
-                    "base_url": f"https://{urllib.parse.urlparse(post_url).netloc}",
-                    "deals": [
-                        {
-                            "title": title,
-                            "price": int(item.get("price") or 0),
-                            "currency": item.get("currency") or "KRW",
-                            "url": post_url,
-                            "ecommerce_link": ecom_url,
-                            "image_url": new_img,
-                            "is_closed": False,
-                        }
-                    ],
-                }
-            )
+            if new_img and not _is_low_quality_or_missing_image(new_img) and new_img != item.get("image_url"):
+                community_name = _resolve_community_name(site_name, post_url)
+                upgrades.append(
+                    {
+                        "community_name": community_name,
+                        "display_name": site_name,
+                        "base_url": f"https://{urllib.parse.urlparse(post_url).netloc}",
+                        "deals": [
+                            {
+                                "title": title,
+                                "price": int(item.get("price") or 0),
+                                "currency": item.get("currency") or "KRW",
+                                "url": post_url,
+                                "ecommerce_link": ecom_url,
+                                "image_url": new_img,
+                                "is_closed": False,
+                            }
+                        ],
+                    }
+                )
 
     pushed = 0
     if upgrades:
