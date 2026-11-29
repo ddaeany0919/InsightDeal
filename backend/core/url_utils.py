@@ -209,7 +209,7 @@ def is_linkprice_merchant_approved(m_id: str, lp_aff_id: str, ttl_sec: int = 360
 DEFAULT_LINKPRICE_AFFILIATE_ID = "A100709825"
 DEFAULT_COUPANG_LPTAG = "AF4452088"
 
-# Linkprice_DetailMerchantList_20261111.xlsx 기준 즉시 승인 완료된 80개 머천트 ID (0ms 즉시 변환)
+# Linkprice_DetailMerchantList_20261111.xlsx + 2026-11-29 실프로브 기준 즉시 승인 완료된 86개 머천트 ID (0ms 즉시 변환)
 _PREAPPROVED_LINKPRICE_MERCHANTS = {
     "yanolja", "lenovo", "klook", "dswellife", "agoda", "gmarket", "yes24", "soomgo",
     "himart", "lotteon", "kbbook", "hmall", "myrealtrip", "auction", "wconcept", "iherb",
@@ -222,6 +222,7 @@ _PREAPPROVED_LINKPRICE_MERCHANTS = {
     "ypbooks", "lensbank", "marshall", "barobill", "charlesnk", "woot", "allcredit",
     "finishline", "60saju", "naturerep", "re4akor", "babybjorn", "antonioli", "fanatical",
     "gocity", "operandi", "qtoon", "socar", "stockx",
+    "11st", "gseshop", "hotelskr", "expedia", "traveloka", "macys",
 }
 
 # Linkprice_DetailMerchantList_20261111.xlsx 전체 머천트 도메인 매핑 (승인 80개 + 승인대기 28개)
@@ -308,11 +309,16 @@ LINKPRICE_MERCHANTS = {
     "qtoon.co.kr": ("qtoon", "큐툰"),
     "socar.kr": ("socar", "쏘카"),
     "stockx.com": ("stockx", "스탁엑스"),
-    # 2. 승인대기 중 (Pending — 승인되는 즉시 5분 내 자동 활성화)
+    # 1-1. 2026-11-29 실프로브 신규 승인 확인 머천트 (6개)
     "11st.co.kr": ("11st", "11번가"),
+    "gsshop.com": ("gseshop", "GS샵"),
+    "hotels.com": ("hotelskr", "호텔스닷컴"),
+    "expedia.co.kr": ("expedia", "익스피디아"),
+    "traveloka.com": ("traveloka", "트래블로카"),
+    "macys.com": ("macys", "메이시스"),
+    # 2. 승인대기 중 (Pending — 승인되는 즉시 1시간 내 백그라운드 프로브 자동 활성화)
     "aliexpress.com": ("aliexpress", "알리익스프레스"),
     "coupang.com": ("coupang", "쿠팡"),
-    "gsshop.com": ("gseshop", "GS샵"),
     "lge.co.kr": ("lgecom", "LGE.COM"),
     "apple.com": ("applecom", "Apple"),
     "adidas.co.kr": ("adidas", "아디다스"),
@@ -322,20 +328,16 @@ LINKPRICE_MERCHANTS = {
     "lfmall.co.kr": ("lfmall", "LFmall"),
     "shinsegaetvshopping.com": ("ssglive", "신세계라이브쇼핑"),
     "crocs.co.kr": ("crocskr", "크록스코리아"),
-    "hotels.com": ("hotelskr", "호텔스닷컴"),
     "trip.com": ("ctrip", "트립닷컴"),
-    "expedia.co.kr": ("expedia", "익스피디아"),
     "mytheresa.com": ("mytheresa", "마이테레사"),
     "jomashop.com": ("jomashop", "조마샵"),
     "swarovski.com": ("swarovski", "스와로브스키"),
     "fwrd.com": ("fwrd", "FWRD"),
-    "traveloka.com": ("traveloka", "트래블로카"),
     "slamjam.com": ("slamjam", "슬램잼"),
     "yoox.com": ("yoox", "육스"),
     "mrporter.com": ("mrporter", "미스터포터"),
     "shutterstock.com": ("shutter", "셔터스톡"),
     "ihg.com": ("ihghotel", "IHG"),
-    "macys.com": ("macys", "메이시스"),
     "net-a-porter.com": ("netaporter", "네타포르테"),
     "ssg.com": ("ssg", "SSG"),
     "cjonstyle.com": ("cjonstyle", "CJ온스타일"),
