@@ -1321,16 +1321,28 @@ export default function DealDetailModal({
 
   const handleShare = async () => {
     const cleanShareTitle = decodeHtmlEntities(deal.title);
-    const shareUrl =
-      typeof window !== "undefined"
-        ? `${window.location.origin}/s/${deal.id}`
-        : `https://eolmande.pages.dev/s/${deal.id}`;
+    const shareOrigin =
+      typeof window !== "undefined" &&
+      !/(?:tossmini\.com|toss\.im|localhost|127\.0\.0\.1)/i.test(window.location.origin)
+        ? window.location.origin
+        : "https://eolmande.pages.dev";
+    const shareUrl = `${shareOrigin}/s/${deal.id}`;
     const sharePrice = showZeroWonPrice
       ? "0원 (무료)"
       : formatPrice(deal.price, deal.currency, cleanShareTitle);
     const cleanShip = decodeHtmlEntities(deal.shipping_fee || "");
-    const shipSuffix = cleanShip ? ` (${cleanShip})` : "";
-    const shareText = `🔥 ${cleanShareTitle} — ${sharePrice}${shipSuffix}\n얼만데에서 가격 추이·품절 여부 바로 보기 👇`;
+    const shareUnitBadge =
+      !isClosedState && !showZeroWonPrice
+        ? (computeUnitPriceBadge(
+            activeOptionTitle || cleanShareTitle,
+            activePrice,
+            activeCurrency,
+            deal.category
+          )?.label ?? null)
+        : null;
+    const metaParts = [shareUnitBadge, cleanShip].filter(Boolean);
+    const metaSuffix = metaParts.length > 0 ? ` (${metaParts.join(" · ")})` : "";
+    const shareText = `🔥 ${cleanShareTitle} — ${sharePrice}${metaSuffix}\n얼만데에서 단가·가격 추이 바로 보기 👇`;
 
     const rawProxyImg = isSafeHttpUrl(deal.image_url) ? getProxyImageUrl(deal.image_url) : "";
     const ogImageUrl =
@@ -1344,6 +1356,7 @@ export default function DealDetailModal({
       dealId: deal.id,
       title: cleanShareTitle,
       priceText: sharePrice,
+      unitPriceText: shareUnitBadge,
       shippingFee: cleanShip,
       shopName: shopBadge,
       ogImageUrl,
@@ -3309,7 +3322,7 @@ export default function DealDetailModal({
               lineHeight: 1.35,
             }}
           >
-            일부 쇼핑몰 이동 링크는 제휴 마케팅의 일환으로 일정액의 수수료를 제공받을 수 있습니다.
+            쿠팡 파트너스 및 제휴 마케팅 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받을 수 있습니다.
           </p>
         </div>
       </div>

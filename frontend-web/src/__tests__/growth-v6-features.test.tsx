@@ -4,6 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PopularKeywordPresets, {
   POPULAR_KEYWORD_PRESETS,
 } from "@/app/components/PopularKeywordPresets";
+import HomeKeywordOnboardingBanner, {
+  HOME_KEYWORD_ONBOARDING_DISMISSED_KEY,
+} from "@/app/components/HomeKeywordOnboardingBanner";
 import TossAdBanner from "@/app/components/TossAdBanner";
 import {
   resetTossAdsInitState,
@@ -249,5 +252,65 @@ describe("v6 유입·리텐션·광고 노출 개선 기능", () => {
       fireEvent.click(activeBtn);
     });
     expect(onToggle).toHaveBeenCalledWith("생수", false);
+  });
+
+  it("shareDealInToss는 unitPriceText가 전달되면 공유 메시지에 단가를 포함한다", async () => {
+    (window as unknown as { __appsInTossConstants?: Record<string, unknown> }).__appsInTossConstants = {
+      appName: "insightdeal",
+    };
+    sdkMocks.createLink.mockResolvedValue("https://toss.im/_m/unitshare");
+    sdkMocks.sendMessage.mockResolvedValue(undefined);
+    sdkMocks.analyticsClick.mockResolvedValue(undefined);
+
+    const outcome = await shareDealInToss({
+      dealId: 28801,
+      title: "신라면 120g 40개 1박스",
+      priceText: "24,315원",
+      unitPriceText: "개당 607원",
+      shippingFee: "무료배송",
+      shopName: "농심몰",
+    });
+
+    expect(outcome).toBe("shared");
+    expect(sdkMocks.sendMessage).toHaveBeenCalledWith({
+      message: expect.stringContaining("24,315원 · 개당 607원 · 무료배송 · 농심몰"),
+    });
+  });
+
+  it("HomeKeywordOnboardingBanner는 신규 방문자에게만 표시되고 닫기 클릭 시 localStorage에 저장되어 숨겨진다", async () => {
+    localStorage.removeItem(HOME_KEYWORD_ONBOARDING_DISMISSED_KEY);
+    const onToggle = vi.fn().mockResolvedValue(true);
+
+    // 1. 이미 구독 키워드가 있는 기존 사용자는 렌더링되지 않음
+    const { unmount } = render(
+      <HomeKeywordOnboardingBanner
+        activeKeywords={["생수"]}
+        onToggleKeyword={onToggle}
+      />
+    );
+    expect(screen.queryByTestId("home-keyword-onboarding-banner")).toBeNull();
+    unmount();
+
+    // 2. 키워드가 0개인 신규 방문자에게는 렌더링되며 원탭 구독 및 닫기가 동작함
+    render(
+      <HomeKeywordOnboardingBanner
+        activeKeywords={[]}
+        onToggleKeyword={onToggle}
+        isTossMiniApp
+      />
+    );
+    expect(screen.getByTestId("home-keyword-onboarding-banner")).toBeInTheDocument();
+    expect(screen.getByText("토스 알림으로 바로 보내드려요")).toBeInTheDocument();
+
+    const chip = screen.getByRole("button", { name: "SSD·저장장치" });
+    await act(async () => {
+      fireEvent.click(chip);
+    });
+    expect(onToggle).toHaveBeenCalledWith("SSD", true);
+
+    const closeBtn = screen.getByRole("button", { name: "키워드 알림 추천 닫기" });
+    fireEvent.click(closeBtn);
+    expect(localStorage.getItem(HOME_KEYWORD_ONBOARDING_DISMISSED_KEY)).toBe("1");
+    expect(screen.queryByTestId("home-keyword-onboarding-banner")).toBeNull();
   });
 });

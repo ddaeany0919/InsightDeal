@@ -186,7 +186,11 @@ def search_coupang_products(
 
 
 def _is_network_monetized(network: str) -> bool:
-    from backend.core.url_utils import DEFAULT_LINKPRICE_AFFILIATE_ID, DEFAULT_COUPANG_LPTAG
+    from backend.core.url_utils import (
+        DEFAULT_LINKPRICE_AFFILIATE_ID,
+        DEFAULT_COUPANG_LPTAG,
+        is_linkprice_merchant_approved,
+    )
     lp_id = (
         os.getenv("AFFILIATE_LINKPRICE_ID", "").strip()
         or os.getenv("LINKPRICE_AFFILIATE_ID", "").strip()
@@ -204,7 +208,7 @@ def _is_network_monetized(network: str) -> bool:
             os.getenv("AFFILIATE_ALIEXPRESS_ID", "").strip()
             or os.getenv("ALIEXPRESS_TRACKING_ID", "").strip()
             or os.getenv("ALIEXPRESS_APP_KEY", "").strip()
-            or lp_id
+            or (lp_id and is_linkprice_merchant_approved("aliexpress", lp_id))
         )
     if network == "linkprice":
         return bool(lp_id)
@@ -403,6 +407,35 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
     total_deals_sampled = max(1, len(recent_deals))
     monetizable_count = network_counts["linkprice"] + network_counts["aliexpress"] + network_counts["coupang"]
 
+    active_network_flags = {
+        net: _is_network_monetized(net)
+        for net in ("linkprice", "aliexpress", "coupang")
+    }
+    active_monetized_deals = sum(
+        network_counts.get(net, 0)
+        for net, is_active in active_network_flags.items()
+        if is_active
+    )
+    unmonetized_gaps = []
+    if not active_network_flags["aliexpress"] and network_counts.get("aliexpress", 0) > 0:
+        unmonetized_gaps.append({
+            "network": "aliexpress",
+            "deals": network_counts["aliexpress"],
+            "reason": "AFFILIATE_ALIEXPRESS_ID 미설정 및 링크프라이스 aliexpress 미승인",
+        })
+    if not active_network_flags["coupang"] and network_counts.get("coupang", 0) > 0:
+        unmonetized_gaps.append({
+            "network": "coupang",
+            "deals": network_counts["coupang"],
+            "reason": "AFFILIATE_COUPANG_LPTAG 및 쿠팡 API 키 미설정",
+        })
+    if not active_network_flags["linkprice"] and network_counts.get("linkprice", 0) > 0:
+        unmonetized_gaps.append({
+            "network": "linkprice",
+            "deals": network_counts["linkprice"],
+            "reason": "AFFILIATE_LINKPRICE_ID 미설정",
+        })
+
     # 누적 클릭 및 예상 수익 집계
     total_clicks = db.query(func.count(models.OutboundClick.id)).scalar() or 0
     total_est_comm = db.query(func.sum(models.OutboundClick.estimated_commission_krw)).scalar() or 0.0
@@ -425,6 +458,9 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
             "sampled_deals": len(recent_deals),
             "monetizable_deals": monetizable_count,
             "monetizable_ratio_pct": round(monetizable_count * 100.0 / total_deals_sampled, 1),
+            "active_monetized_deals": active_monetized_deals,
+            "active_monetized_ratio_pct": round(active_monetized_deals * 100.0 / total_deals_sampled, 1),
+            "unmonetized_gaps": unmonetized_gaps,
             "by_network": network_counts,
             "top_malls_in_db": sorted(mall_counts.items(), key=lambda x: x[1], reverse=True)[:10],
         },

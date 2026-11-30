@@ -317,6 +317,7 @@ export interface ShareDealInTossParams {
   dealId: number | string;
   title: string;
   priceText: string;
+  unitPriceText?: string | null;
   shippingFee?: string | null;
   shopName?: string | null;
   ogImageUrl?: string | null;
@@ -337,6 +338,7 @@ export async function shareDealInToss({
   dealId,
   title,
   priceText,
+  unitPriceText,
   shippingFee,
   shopName,
   ogImageUrl,
@@ -363,7 +365,12 @@ export async function shareDealInToss({
     const tossShareUrl = await createLinkFn(deepLink, validOgImg);
     if (!tossShareUrl) return "fallback";
 
-    const metaParts = [priceText, shippingFee?.trim(), shopName?.trim()].filter(Boolean);
+    const metaParts = [
+      priceText,
+      unitPriceText?.trim(),
+      shippingFee?.trim(),
+      shopName?.trim(),
+    ].filter(Boolean);
     const metaLine = metaParts.join(" · ");
     const message = [
       `🔥 ${title}`,

@@ -555,3 +555,93 @@ def test_scraper_stats_recovers_from_corrupt_utf8_file(tmp_path, monkeypatch):
     merged = community_router._load_merged_scraper_stats()
     assert merged["펨코"]["fetched_count"] == 10
     assert merged["뽐뿌"]["status"] == "Success"
+
+
+def test_is_network_monetized_aliexpress_checks_real_approval(monkeypatch):
+    monkeypatch.delenv("AFFILIATE_ALIEXPRESS_ID", raising=False)
+    monkeypatch.delenv("ALIEXPRESS_TRACKING_ID", raising=False)
+    monkeypatch.delenv("ALIEXPRESS_APP_KEY", raising=False)
+    monkeypatch.setattr(url_utils, "is_linkprice_merchant_approved", lambda _m, _a: False)
+
+    assert coupang._is_network_monetized("aliexpress") is False
+
+    monkeypatch.setenv("AFFILIATE_ALIEXPRESS_ID", "ali_track_123")
+    assert coupang._is_network_monetized("aliexpress") is True
+
+
+def test_monetization_stats_reports_active_coverage_and_unmonetized_gaps(isolated_app_and_db, monkeypatch):
+    test_app, SessionLocal = isolated_app_and_db
+    monkeypatch.delenv("AFFILIATE_ALIEXPRESS_ID", raising=False)
+    monkeypatch.delenv("ALIEXPRESS_TRACKING_ID", raising=False)
+    monkeypatch.delenv("ALIEXPRESS_APP_KEY", raising=False)
+    monkeypatch.setattr(url_utils, "is_linkprice_merchant_approved", lambda m, _a: m == "gmarket")
+
+    db = SessionLocal()
+    try:
+        comm = Community(name="뽐뿌", base_url="https://ppomppu.co.kr")
+        db.add(comm)
+        db.commit()
+        db.refresh(comm)
+
+        deals = [
+            Deal(
+                source_community_id=comm.id,
+                title="알리 특가",
+                price="10000",
+                post_link="https://ppomppu.co.kr/1",
+                ecommerce_link="https://ko.aliexpress.com/item/1005001.html",
+                shop_name="알리익스프레스",
+                category="PC/하드웨어",
+            ),
+            Deal(
+                source_community_id=comm.id,
+                title="알리 특가 2",
+                price="20000",
+                post_link="https://ppomppu.co.kr/2",
+                ecommerce_link="https://ko.aliexpress.com/item/1005002.html",
+                shop_name="알리익스프레스",
+                category="생활용품",
+            ),
+            Deal(
+                source_community_id=comm.id,
+                title="쿠팡 특가",
+                price="15000",
+                post_link="https://ppomppu.co.kr/3",
+                ecommerce_link="https://link.coupang.com/re/AFFSDP?lptag=AF4452088&pageKey=12345",
+                shop_name="쿠팡",
+                category="식품",
+            ),
+            Deal(
+                source_community_id=comm.id,
+                title="G마켓 특가",
+                price="12000",
+                post_link="https://ppomppu.co.kr/4",
+                ecommerce_link="https://newtip.net/click.php?m=gmarket&a=A100709825&tu=https%3A%2F%2Fitem.gmarket.co.kr%2FItem%3Fgoodscode%3D12345",
+                shop_name="G마켓",
+                category="생활용품",
+            ),
+        ]
+        db.add_all(deals)
+        db.commit()
+    finally:
+        db.close()
+
+    client = TestClient(test_app)
+    res = client.get("/api/coupang/stats")
+    assert res.status_code == 200
+    body = res.json()
+
+    assert body["networks"]["aliexpress"]["configured"] is False
+    cov = body["db_coverage"]
+    assert cov["sampled_deals"] == 4
+    assert cov["monetizable_deals"] == 4
+    assert cov["monetizable_ratio_pct"] == 100.0
+    assert cov["active_monetized_deals"] == 2
+    assert cov["active_monetized_ratio_pct"] == 50.0
+    assert cov["unmonetized_gaps"] == [
+        {
+            "network": "aliexpress",
+            "deals": 2,
+            "reason": "AFFILIATE_ALIEXPRESS_ID 미설정 및 링크프라이스 aliexpress 미승인",
+        }
+    ]
