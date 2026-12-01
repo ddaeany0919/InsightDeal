@@ -1189,7 +1189,8 @@ export const polishDealBodyText = (
 
   text = text
     .replace(/\[상품이미지\s*:\s*https?:\/\/[^\]]+\]/gi, "")
-    .replace(/\[첨부된\s*이미지[^\]]*\]/gi, "");
+    .replace(/\[첨부된\s*이미지[^\]]*\]/gi, "")
+    .replace(/장비구니/g, "장바구니");
 
   text = text
     .replace(/\s+(?=[📱📶💰📦🎁⚠️✅🎟️🔥👉ⒶⒷ①②③④⑤])/g, "\n")
@@ -1201,7 +1202,9 @@ export const polishDealBodyText = (
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, " ").trim())
     .map((l) =>
-      l.replace(/^(?:보기|바로가기|제품\s*바로가기|상품\s*바로가기)\s*>{1,}\s*/i, "▪ ")
+      l
+        .replace(/^(?:보기|바로가기|제품\s*바로가기|상품\s*바로가기)\s*>{1,}\s*/i, "▪ ")
+        .replace(/^\[옵션\]\s*/i, "• 옵션: ")
     )
     .map((l) => l.replace(/\s+최근\s*본\s*상품\s*>\s*$/i, ""))
     .filter((l, idx) => {
@@ -1264,28 +1267,116 @@ export const polishDealBodyText = (
         continue;
       }
     }
+
+    const isStandaloneCardLine =
+      /^(?:(?:Lotte|Shinhan|Samsung|Hyundai|Woori|Hana|KB|NH|BC|IBK|Amex|Visa|Master|Mastercard|UnionPay)(?:\s+(?:Visa|Master|Mastercard|UnionPay|Card|Pay))*|(?:우리|국민|신한|삼성|현대|롯데|하나|농협|비씨)\s*카드)$/i.test(
+        curr
+      );
+    if (isStandaloneCardLine && mergedLines.length > 0) {
+      const prev = mergedLines[mergedLines.length - 1];
+      if (/(?:결제\s*할인|카드\s*할인|청구\s*할인|즉시\s*할인)/i.test(prev) && !prev.endsWith(")")) {
+        mergedLines[mergedLines.length - 1] = `${prev} (${curr})`;
+        continue;
+      }
+    }
     mergedLines.push(curr);
   }
 
+  const START_PRICE_RE =
+    /^(앱\s*사용가|앱\s*기본가|앱\s*판매가|기본가|판매가)\s*[:\-]?\s*([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$))?)$/i;
+  const DISCOUNT_STEP_RE =
+    /^(코인\s*할인|쿠폰\s*할인|결제\s*할인|카드\s*할인|스토어\s*쿠폰|판매자\s*할인|판매자\s*쿠폰|즉시\s*할인|청구\s*할인|추가\s*할인)\s*[:\-]?\s*(.+)$/i;
+  const FINAL_PRICE_RE =
+    /^(?:구매가|최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|합계)\s*[:\-]?\s*([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|~))*.*)$/i;
+
+  const formatDiscountPart = (label: string, body: string): string => {
+    const shortLabel = label
+      .replace(/\s+/g, "")
+      .replace(/할인$/, "");
+    const m = body
+      .trim()
+      .match(/^([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|%))?)(?:\s+(.+))?$/);
+    if (!m) return `${shortLabel} ${body.trim()}`;
+    const amount = m[1].replace(/\s+/g, "");
+    const note = (m[2] || "").trim();
+    const negAmount = amount.startsWith("-") ? amount : `-${amount}`;
+    if (!note) return `${shortLabel} ${negAmount}`;
+    const wrappedNote = note.startsWith("(") && note.endsWith(")") ? note : `(${note})`;
+    return `${shortLabel} ${negAmount} ${wrappedNote}`;
+  };
+
+  const compactedLines: string[] = [];
+  let pendingRaw: string[] = [];
+  let startSummary: string | null = null;
+  let discountParts: string[] = [];
+
+  const flushPendingBreakdown = (finalLineText?: string) => {
+    const hasCompactBlock =
+      (startSummary !== null && discountParts.length >= 1) || discountParts.length >= 2;
+    if (hasCompactBlock) {
+      const summaryBody = startSummary
+        ? `${startSummary} → ${discountParts.join(" · ")}`
+        : discountParts.join(" · ");
+      compactedLines.push(`• 할인: ${summaryBody}`);
+      if (finalLineText) {
+        const mFinal = finalLineText.match(FINAL_PRICE_RE);
+        compactedLines.push(`• 최종가: ${(mFinal?.[1] || finalLineText).trim()}`);
+      }
+    } else {
+      compactedLines.push(...pendingRaw);
+      if (finalLineText) compactedLines.push(finalLineText);
+    }
+    pendingRaw = [];
+    startSummary = null;
+    discountParts = [];
+  };
+
+  for (const line of mergedLines) {
+    const mStart: RegExpMatchArray | null = !startSummary ? line.match(START_PRICE_RE) : null;
+    if (mStart) {
+      pendingRaw.push(line);
+      startSummary = `${mStart[1].replace(/\s+/g, "")} ${mStart[2].replace(/\s+/g, "")}`;
+      continue;
+    }
+    const mDisc = line.match(DISCOUNT_STEP_RE);
+    if (mDisc) {
+      pendingRaw.push(line);
+      discountParts.push(formatDiscountPart(mDisc[1], mDisc[2]));
+      continue;
+    }
+    const mFinal = line.match(FINAL_PRICE_RE);
+    if (mFinal && pendingRaw.length > 0) {
+      flushPendingBreakdown(line);
+      continue;
+    }
+    if (pendingRaw.length > 0) {
+      flushPendingBreakdown();
+    }
+    compactedLines.push(line);
+  }
+  if (pendingRaw.length > 0) {
+    flushPendingBreakdown();
+  }
+
   const finalLines: string[] = [];
-  for (let i = 0; i < mergedLines.length; i++) {
-    const line = mergedLines[i];
+  for (let i = 0; i < compactedLines.length; i++) {
+    const line = compactedLines[i];
     finalLines.push(line);
     const isFinalPriceLine =
-      /^(?:최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|합계)(?=\s|:|$)/i.test(
+      /^(?:•\s*)?(?:최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|구매가|합계)(?=\s|:|$)/i.test(
         line
       ) || /최저가\s*:\s*\$?[0-9,.]+/i.test(line);
-    if (isFinalPriceLine && i < mergedLines.length - 1) {
-      const next1 = mergedLines[i + 1] || "";
-      const next2 = mergedLines[i + 2] || "";
+    if (isFinalPriceLine && i < compactedLines.length - 1) {
+      const next1 = compactedLines[i + 1] || "";
+      const next2 = compactedLines[i + 2] || "";
       const isNext1PaymentFollowUp =
         /^(?:우리카드|국민카드|결제\s*할인|카드\s*할인|※\s*관세|\*[0-9]+인치)/i.test(
           next1
         );
       const hasFollowUpFinal =
-        /^(?:최종가|최대\s*할인가)(?=\s|:|$)/i.test(next1) ||
+        /^(?:•\s*)?(?:최종가|최대\s*할인가)(?=\s|:|$)/i.test(next1) ||
         (isNext1PaymentFollowUp &&
-          /^(?:최종가|최대\s*할인가)(?=\s|:|$)/i.test(next2));
+          /^(?:•\s*)?(?:최종가|최대\s*할인가)(?=\s|:|$)/i.test(next2));
       if (!hasFollowUpFinal) {
         finalLines.push("────────────────────────");
       }

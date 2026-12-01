@@ -125,6 +125,32 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(polished).not.toContain("<img");
     expect(polished).not.toContain("[상품이미지");
     expect(polished).not.toContain("[첨부된 이미지");
+
+    // 알리익스프레스 모음전 할인 내역·영문 카드명 병합·오타 정제·구분선 통일 검증 (29909 패턴)
+    const aliPolished = polishDealBodyText([
+      "보기>>>로지텍 MX 마스터 4 무선 블루투스 마우스",
+      "[옵션] blcak7569/ for Mac white7582",
+      "앱사용가 $122.37",
+      "코인할인 $2.44 장비구니>코인>최근본상품",
+      "쿠폰할인 $13 KLBP13",
+      "결제할인 $30",
+      "Lotte Visa Card",
+      "구매가 : $76.93",
+      "보기>>>AULA F75 2.4G 무선 블루투스 유선 게임용 기계식 키보드",
+      "앱사용가 $35.34",
+      "쿠폰할인 $3 KLBP03",
+      "코인할인 $0.35",
+      "합계 $34.99",
+    ].join("\n"));
+
+    expect(aliPolished).not.toContain("장비구니");
+    expect(aliPolished).toContain("• 옵션: blcak7569/ for Mac white7582");
+    expect(aliPolished).toContain(
+      "• 할인: 앱사용가 $122.37 → 코인 -$2.44 (장바구니>코인>최근본상품) · 쿠폰 -$13 (KLBP13) · 결제 -$30 (Lotte Visa Card)"
+    );
+    expect(aliPolished).toContain("• 최종가: $76.93");
+    expect(aliPolished).toContain("────────────────────────");
+    expect(aliPolished).toContain("• 최종가: $34.99");
   });
 
   it("DealDetailModal은 1-RTT 단건만 호출하고 Summary Pill, 검색폴백 카피, 이미지 폴백, 아코디언 Lazy-fetch를 수행한다", async () => {

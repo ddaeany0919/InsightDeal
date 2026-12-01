@@ -1411,6 +1411,44 @@ def test_multi_options_ignore_discount_preamble_and_flag_emoji():
     assert any("GMKtec G3S N95" in k and v["price"] == 10065 and v["currency"] == "USD" and "1005009999376748.html" in v["url"] and v["code"] == "KLBP13" for k, v in by_name.items())
 
 
+def test_multi_options_extract_final_purchase_price_across_english_card_line_and_coupon_discount_code():
+    from backend.services.aggregator_service import extract_structured_multi_options
+
+    body = "\n".join([
+        "보기>>>로지텍 MX 마스터 4 무선 블루투스 마우스 (링크: https://ko.aliexpress.com/item/1005012667096716.html)",
+        "[옵션] blcak7569/ for Mac white7582",
+        "앱사용가 $122.37",
+        "코인할인 $2.44 장비구니>코인>최근본상품",
+        "쿠폰할인 $13 KLBP13",
+        "결제할인 $30",
+        "Lotte Visa Card",
+        "구매가 : $76.93",
+        "보기>>>로지텍 MX 마스터 3S 무선 블루투스 인체공학 마우스 (링크: https://ko.aliexpress.com/item/1005005100713047.html)",
+        "앱사용가 $83.27",
+        "코인할인 $0.83 장비구니>코인>최근본상품",
+        "쿠폰할인 $8 KLBP08",
+        "결제할인 $5.8 카카오, 토스페이",
+        "구매가 : $68.64",
+        "보기>>>AULA F75 2.4G 무선 블루투스 유선 게임용 기계식 키보드 (링크: https://ko.aliexpress.com/item/1005007099240050.html)",
+        "앱사용가 $35.34",
+        "쿠폰할인 $3 KLBP03",
+        "코인할인 $0.35",
+        "합계 $34.99",
+    ])
+
+    opts = extract_structured_multi_options(
+        "[특가] 로지텍 마우스 MX 마스터4($76), MX3($68), 독거미키보드 F75 ($34)외/무료",
+        body,
+        default_currency="USD",
+        default_url="https://ko.aliexpress.com/item/1005012667096716.html",
+    )
+    assert len(opts) == 3
+    by_name = {o["name"]: o for o in opts}
+    assert any("MX 마스터 4" in k and v["price"] == 7693 and v["code"] == "KLBP13" for k, v in by_name.items())
+    assert any("MX 마스터 3S" in k and v["price"] == 6864 and v["code"] == "KLBP08" for k, v in by_name.items())
+    assert any("AULA F75" in k and v["price"] == 3499 and v["code"] == "KLBP03" for k, v in by_name.items())
+
+
 
 
 
