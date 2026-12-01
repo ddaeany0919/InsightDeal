@@ -638,3 +638,85 @@ async def test_schedule_ai_summary_microbatch_debounces_into_single_call(tmp_pat
             assert row.ai_summary_status == "done"
     finally:
         db.close()
+
+
+def test_unsummarized_filter_includes_multi_option_placeholder_without_json(tmp_path, monkeypatch):
+    """[구성 상품 N종 가격 안내] 플레이스홀더만 채워지고 ai_summary_json이 없는 다중 옵션 딜도 Option B 요약 대상에 포함되어야 한다."""
+    SessionFactory = _create_isolated_session_factory(tmp_path)
+    db = SessionFactory()
+    try:
+        comm = Community(name="alippomppu", display_name="알리뽐뿌", base_url="https://www.ppomppu.co.kr")
+        db.add(comm)
+        db.flush()
+        d_multi = Deal(
+            source_community_id=comm.id,
+            title="[특가] 아이닉 16L, 홈리아 16L, 이놀 2L 에어프라이어",
+            price="23000",
+            currency="KRW",
+            post_link="https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=26818",
+            content_html="아이닉 16L 앱사용가 150,500원 17,000원 코드할인 ZXYH13 결제할인 7,000원 네이버페이 최종가격 109,945원",
+            has_options=True,
+            options_data=json.dumps([
+                {"name": "아이닉 16L", "price": 109945, "currency": "KRW", "url": "https://ko.aliexpress.com/item/1.html"},
+                {"name": "홈리아 16L", "price": 68940, "currency": "KRW", "url": "https://ko.aliexpress.com/item/2.html"},
+            ], ensure_ascii=False),
+            ai_summary="[구성 상품 2종 가격 안내]\n• 아이닉 16L: 109,945원\n• 홈리아 16L: 68,940원",
+            ai_summary_status=None,
+            ai_summary_json=None,
+        )
+        db.add(d_multi)
+        db.commit()
+        db.refresh(d_multi)
+        multi_id = d_multi.id
+    finally:
+        db.close()
+
+    monkeypatch.setenv("USE_GEMINI_AI", "true")
+    monkeypatch.setenv("GEMINI_API_KEY", "gemini_multi_opt_key_1234")
+    monkeypatch.setenv("AI_MIN_CALL_INTERVAL_SEC", "0")
+
+    sent_ids: list[int] = []
+
+    def mock_post(self, url, **kwargs):
+        req_text = kwargs["json"]["contents"][0]["parts"][0]["text"]
+        payload_items = json.loads(req_text.split("입력:", 1)[1])
+        sent_ids.extend(item["id"] for item in payload_items)
+        return _MockHttpResp(
+            200,
+            {
+                "usageMetadata": {"totalTokenCount": 420},
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": json.dumps(
+                                        [
+                                            {
+                                                "id": multi_id,
+                                                "skip": False,
+                                                "items": [
+                                                    {"k": "체감가", "v": "아이닉 109,945원 / 홈리아 68,940원"},
+                                                    {"k": "구매경로", "v": "앱사용가+코드할인+네이버페이+코인"},
+                                                ],
+                                            }
+                                        ],
+                                        ensure_ascii=False,
+                                    )
+                                }
+                            ]
+                        }
+                    }
+                ],
+            },
+        )
+
+    monkeypatch.setattr(httpx.Client, "post", mock_post)
+
+    assert process_ai_batch(deal_ids=None, db_session_factory=SessionFactory) == 1
+    assert sent_ids == [multi_id]
+
+    # 완료 후에는 재실행 시 다시 포착되지 않아야 함
+    sent_ids.clear()
+    assert process_ai_batch(deal_ids=None, db_session_factory=SessionFactory) == 0
+    assert sent_ids == []

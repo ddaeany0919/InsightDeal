@@ -144,6 +144,7 @@ export default function DealDetailModal({
   const [detailAiSummaryItems, setDetailAiSummaryItems] = useState<AiSummaryItem[]>([]);
   const [detailIsHotAiCertified, setDetailIsHotAiCertified] = useState<boolean>(false);
   const [isBodyExpanded, setIsBodyExpanded] = useState<boolean>(false);
+  const [showAllPromoCodes, setShowAllPromoCodes] = useState<boolean>(false);
   const [detailSources, setDetailSources] = useState<DealSource[]>([]);
   const [detailOptionsData, setDetailOptionsData] = useState<DealOptionItem[] | null>(null);
   const [detailShopName, setDetailShopName] = useState<string>("");
@@ -288,6 +289,7 @@ export default function DealDetailModal({
     setDetailAiSummaryItems(currentDeal?.aiSummaryItems || []);
     setDetailIsHotAiCertified(Boolean(currentDeal?.isHotAiCertified));
     setIsBodyExpanded(false);
+    setShowAllPromoCodes(false);
     setDetailSources(currentDeal?.sources || []);
     setDetailOptionsData(null);
     setDetailShopName(currentDeal?.shop_name || "");
@@ -977,6 +979,16 @@ export default function DealDetailModal({
     optionSources.length > 0 && selectedOptionIndex < optionSources.length
       ? optionSources[selectedOptionIndex]
       : null;
+
+  const isMultiOptionDeal = optionSources.length >= 2;
+  const primaryPromoCodes =
+    isMultiOptionDeal && selectedOption?.code
+      ? [selectedOption.code]
+      : promoCodes.slice(0, 4);
+  const extraPromoCodes = promoCodes.filter((c) => !primaryPromoCodes.includes(c));
+  const visiblePromoCodes = showAllPromoCodes
+    ? [...primaryPromoCodes, ...extraPromoCodes]
+    : primaryPromoCodes;
 
   const activeOptionTitle = selectedOption ? cleanOptionTitle(selectedOption.site_name) : "";
   const activePrice =
@@ -2299,16 +2311,16 @@ export default function DealDetailModal({
             <div style={{ fontSize: "0.82rem", color: "var(--accent)", fontWeight: 800 }}>
               상세 내용 및 구매 조건
             </div>
-            {promoCodes.length > 0 && (
+            {visiblePromoCodes.length > 0 && (
               <span style={{ fontSize: "0.72rem", color: "var(--text-sub)", fontWeight: 600 }}>
                 코드를 누르면 바로 복사돼요
               </span>
             )}
           </div>
 
-          {promoCodes.length > 0 && (
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-              {promoCodes.map((code) => (
+          {visiblePromoCodes.length > 0 && (
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+              {visiblePromoCodes.map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -2342,6 +2354,26 @@ export default function DealDetailModal({
                   <span>{code}</span>
                 </button>
               ))}
+              {extraPromoCodes.length > 0 && (
+                <button
+                  type="button"
+                  aria-expanded={showAllPromoCodes}
+                  onClick={() => setShowAllPromoCodes((prev) => !prev)}
+                  style={{
+                    minHeight: "44px",
+                    padding: "8px 12px",
+                    borderRadius: "8px",
+                    border: "1px solid var(--card-border)",
+                    background: "var(--card-bg)",
+                    color: "var(--text-sub)",
+                    fontSize: "0.74rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {showAllPromoCodes ? "코드 접기" : `+ 나머지 ${extraPromoCodes.length}개 코드`}
+                </button>
+              )}
             </div>
           )}
 
@@ -2508,7 +2540,7 @@ export default function DealDetailModal({
           )}
 
           {cleanBodyText ? (
-            effectiveAiItems.length > 0 ? (
+            effectiveAiItems.length > 0 || (isMultiOptionDeal && cleanBodyText.length > 140) ? (
               <div
                 style={{
                   display: "flex",

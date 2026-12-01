@@ -151,6 +151,29 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(aliPolished).toContain("• 최종가: $76.93");
     expect(aliPolished).toContain("────────────────────────");
     expect(aliPolished).toContain("• 최종가: $34.99");
+
+    // 26818 패턴: 금액 선행 할인 줄 + (- 네이버페이) 대시 제거 + 최종가격 구분선 검증
+    const airfryerPolished = polishDealBodyText([
+      "아이닉 대용량16L 올스텐 에어프라이어 AO-16L",
+      "앱사용가 150,500원",
+      "17,000원 코드할인 - ZXYH13 , KLBB13",
+      "결제할인 7,000원 - 네이버페이",
+      "코인할인 16,555원",
+      "최종가격 109,945원",
+      "홈리아 16L 올스텐 에어프라이어",
+      "앱사용가 89,820원",
+      "11,000원 코드할인 - GHRE08",
+      "코인할인 9,880원",
+      "최종가격 68,940원",
+    ].join("\n"));
+
+    expect(airfryerPolished).not.toContain("(- 네이버페이)");
+    expect(airfryerPolished).toContain(
+      "• 할인: 앱사용가 150,500원 → 코드 -17,000원 (ZXYH13, KLBB13) · 결제 -7,000원 (네이버페이) · 코인 -16,555원"
+    );
+    expect(airfryerPolished).toContain("• 최종가: 109,945원");
+    expect(airfryerPolished).toContain("────────────────────────");
+    expect(airfryerPolished).toContain("• 최종가: 68,940원");
   });
 
   it("DealDetailModal은 1-RTT 단건만 호출하고 Summary Pill, 검색폴백 카피, 이미지 폴백, 아코디언 Lazy-fetch를 수행한다", async () => {
@@ -341,5 +364,72 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(patchCalls[0].url).toContain("/api/push/dnd");
     const hdrs = new Headers(patchCalls[0].headers);
     expect(hdrs.get("X-Device-Token")).toBe("web_dnd_token");
+  });
+
+  it("다중 옵션 모음전에서는 AI 요약이 없어도 원문을 기본 접힘 처리하고 선택 옵션 코드 위주로 노출한다", async () => {
+    const longMultiBody = [
+      "아이닉 16L 올스텐 에어프라이어 AO-16L",
+      "앱사용가 150,500원",
+      "17,000원 코드할인 - ZXYH13, KLBB13, GONG13",
+      "최종가격 109,945원",
+      "홈리아 16L 올스텐 에어프라이어",
+      "앱사용가 89,820원",
+      "11,000원 코드할인 - GHRE08, KLBB08",
+      "최종가격 68,940원",
+    ].join("\n");
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          id: 26818,
+          title: "[특가] 아이닉 16L, 홈리아 16L 에어프라이어",
+          price: 68940,
+          currency: "KRW",
+          site_name: "알리뽐뿌",
+          post_url: "https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=26818",
+          ecommerce_url: "https://ko.aliexpress.com/item/1.html",
+          image_url: "https://cdn.example.com/26818.jpg",
+          content_html: longMultiBody,
+          ai_summary_items: [],
+          options_data: [
+            { name: "아이닉 16L", price: 109945, currency: "KRW", url: "https://ko.aliexpress.com/item/1.html", code: "ZXYH13" },
+            { name: "홈리아 16L", price: 68940, currency: "KRW", url: "https://ko.aliexpress.com/item/2.html", code: "GHRE08" },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const deal: Deal = {
+      id: 26818,
+      community_name: "알리뽐뿌",
+      title: "[특가] 아이닉 16L, 홈리아 16L 에어프라이어",
+      price: "68940",
+      image_url: "https://cdn.example.com/26818.jpg",
+      scraped_at: "2026-12-01T15:00:00Z",
+      post_link: "https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=26818",
+      ecommerce_url: "https://ko.aliexpress.com/item/1.html",
+      currency: "KRW",
+      category: "가전",
+      isClosed: false,
+      contentHtml: longMultiBody,
+      options_data: [
+        { name: "아이닉 16L", price: 109945, currency: "KRW", url: "https://ko.aliexpress.com/item/1.html", code: "ZXYH13" },
+        { name: "홈리아 16L", price: 68940, currency: "KRW", url: "https://ko.aliexpress.com/item/2.html", code: "GHRE08" },
+      ],
+    };
+
+    render(<DealDetailModal deal={deal} onClose={vi.fn()} showToast={vi.fn()} />);
+
+    const expandBodyBtn = await screen.findByRole("button", { name: "원문 전체 보기 ▾" });
+    expect(expandBodyBtn).toHaveAttribute("aria-expanded", "false");
+
+    const moreCodeBtn = screen.getByRole("button", { name: /^\+ 나머지 \d+개 코드$/ });
+    expect(moreCodeBtn).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "KLBB08" })).not.toBeInTheDocument();
+
+    fireEvent.click(moreCodeBtn);
+    expect(screen.getByRole("button", { name: "코드 접기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "KLBB08" })).toBeInTheDocument();
   });
 });

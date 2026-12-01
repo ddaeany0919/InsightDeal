@@ -1285,9 +1285,11 @@ export const polishDealBodyText = (
   const START_PRICE_RE =
     /^(앱\s*사용가|앱\s*기본가|앱\s*판매가|기본가|판매가)\s*[:\-]?\s*([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$))?)$/i;
   const DISCOUNT_STEP_RE =
-    /^(코인\s*할인|쿠폰\s*할인|결제\s*할인|카드\s*할인|스토어\s*쿠폰|판매자\s*할인|판매자\s*쿠폰|즉시\s*할인|청구\s*할인|추가\s*할인)\s*[:\-]?\s*(.+)$/i;
+    /^(코인\s*할인|쿠폰\s*할인|코드\s*할인|결제\s*할인|카드\s*할인|스토어\s*쿠폰|판매자\s*할인|판매자\s*쿠폰|즉시\s*할인|청구\s*할인|추가\s*할인)\s*[:\-]?\s*(.+)$/i;
+  const AMOUNT_FIRST_DISCOUNT_RE =
+    /^([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|%))?)\s+(코인\s*할인|쿠폰\s*할인|코드\s*할인|결제\s*할인|카드\s*할인|스토어\s*쿠폰|판매자\s*할인|즉시\s*할인|청구\s*할인|추가\s*할인)(?:\s*[-:·]?\s*(.*))?$/i;
   const FINAL_PRICE_RE =
-    /^(?:구매가|최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|합계)\s*[:\-]?\s*([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|~))*.*)$/i;
+    /^(?:구매가|최종\s*가격|최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|합계)\s*[:\-]?\s*([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|~))*.*)$/i;
 
   const formatDiscountPart = (label: string, body: string): string => {
     const shortLabel = label
@@ -1298,7 +1300,7 @@ export const polishDealBodyText = (
       .match(/^([$₩￦€¥]?\s*[0-9,]+(?:\.[0-9]+)?(?:\s*(?:원|달러|\$|%))?)(?:\s+(.+))?$/);
     if (!m) return `${shortLabel} ${body.trim()}`;
     const amount = m[1].replace(/\s+/g, "");
-    const note = (m[2] || "").trim();
+    const note = (m[2] || "").replace(/^[-:·–—]+\s*/, "").trim();
     const negAmount = amount.startsWith("-") ? amount : `-${amount}`;
     if (!note) return `${shortLabel} ${negAmount}`;
     const wrappedNote = note.startsWith("(") && note.endsWith(")") ? note : `(${note})`;
@@ -1344,6 +1346,12 @@ export const polishDealBodyText = (
       discountParts.push(formatDiscountPart(mDisc[1], mDisc[2]));
       continue;
     }
+    const mAmtDisc = line.match(AMOUNT_FIRST_DISCOUNT_RE);
+    if (mAmtDisc) {
+      pendingRaw.push(line);
+      discountParts.push(formatDiscountPart(mAmtDisc[2], `${mAmtDisc[1]} ${mAmtDisc[3] || ""}`));
+      continue;
+    }
     const mFinal = line.match(FINAL_PRICE_RE);
     if (mFinal && pendingRaw.length > 0) {
       flushPendingBreakdown(line);
@@ -1363,7 +1371,7 @@ export const polishDealBodyText = (
     const line = compactedLines[i];
     finalLines.push(line);
     const isFinalPriceLine =
-      /^(?:•\s*)?(?:최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|구매가|합계)(?=\s|:|$)/i.test(
+      /^(?:•\s*)?(?:최종\s*가격|최종가|최종\s*체감가|최대\s*혜택가|최대\s*할인가|구매가|합계)(?=\s|:|$)/i.test(
         line
       ) || /최저가\s*:\s*\$?[0-9,.]+/i.test(line);
     if (isFinalPriceLine && i < compactedLines.length - 1) {

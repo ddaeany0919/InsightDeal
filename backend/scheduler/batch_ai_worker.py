@@ -88,6 +88,10 @@ def _unsummarized_ai_filter():
             or_(
                 Deal.ai_summary.is_(None),
                 func.trim(Deal.ai_summary).in_(_STUB_AI_SUMMARIES),
+                and_(
+                    Deal.ai_summary.like("[구성 상품 %"),
+                    Deal.ai_summary_json.is_(None),
+                ),
             ),
         ),
     )
