@@ -360,9 +360,21 @@ def unwrap_third_party_affiliate_url(url: str, allow_network: bool = False) -> s
         return _SHORTLINK_UNWRAP_CACHE[u]
 
     u_low_init = u.lower()
-    if DEFAULT_COUPANG_LPTAG.lower() in u_low_init or (
-        ("newtip.net" in u_low_init or "click.linkprice.com" in u_low_init)
-        and DEFAULT_LINKPRICE_AFFILIATE_ID.lower() in u_low_init
+    ali_aff_id = (
+        os.getenv("AFFILIATE_ALIEXPRESS_ID", "").strip()
+        or os.getenv("ALIEXPRESS_TRACKING_ID", "").strip()
+    )
+    if (
+        DEFAULT_COUPANG_LPTAG.lower() in u_low_init
+        or (
+            ("newtip.net" in u_low_init or "click.linkprice.com" in u_low_init)
+            and DEFAULT_LINKPRICE_AFFILIATE_ID.lower() in u_low_init
+        )
+        or (
+            ali_aff_id
+            and "s.click.aliexpress.com/deep_link.htm" in u_low_init
+            and f"aff_short_key={ali_aff_id.lower()}" in u_low_init
+        )
     ):
         return u
 
@@ -372,6 +384,15 @@ def unwrap_third_party_affiliate_url(url: str, allow_network: bool = False) -> s
         if m_tu:
             try:
                 dec = unquote(m_tu.group(1)).strip()
+                if dec.startswith("http"):
+                    u = dec
+            except Exception:
+                pass
+    elif "s.click.aliexpress.com/deep_link.htm" in u_low_init and "dl_target_url=" in u_low_init:
+        m_dl = re.search(r"[?&]dl_target_url=([^&]+)", u, re.IGNORECASE)
+        if m_dl:
+            try:
+                dec = unquote(m_dl.group(1)).strip()
                 if dec.startswith("http"):
                     u = dec
             except Exception:
@@ -643,10 +664,22 @@ def apply_affiliate_monetization(url: str) -> str:
     if not url or not url.startswith("http"):
         return url
 
+    ali_aff_id = (
+        os.getenv("AFFILIATE_ALIEXPRESS_ID", "").strip()
+        or os.getenv("ALIEXPRESS_TRACKING_ID", "").strip()
+    )
     u_raw_low = url.strip().lower()
-    if DEFAULT_COUPANG_LPTAG.lower() in u_raw_low or (
-        ("newtip.net" in u_raw_low or "click.linkprice.com" in u_raw_low)
-        and DEFAULT_LINKPRICE_AFFILIATE_ID.lower() in u_raw_low
+    if (
+        DEFAULT_COUPANG_LPTAG.lower() in u_raw_low
+        or (
+            ("newtip.net" in u_raw_low or "click.linkprice.com" in u_raw_low)
+            and DEFAULT_LINKPRICE_AFFILIATE_ID.lower() in u_raw_low
+        )
+        or (
+            ali_aff_id
+            and "s.click.aliexpress.com/deep_link.htm" in u_raw_low
+            and f"aff_short_key={ali_aff_id.lower()}" in u_raw_low
+        )
     ):
         return url.strip()
 
@@ -695,18 +728,14 @@ def apply_affiliate_monetization(url: str) -> str:
                 qs["redirect"] = ["landing"]
                 return urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
 
-        # 2. 알리익스프레스 Portals (AFFILIATE_ALIEXPRESS_ID / ALIEXPRESS_TRACKING_ID)
-        ali_aff_id = (
-            os.getenv("AFFILIATE_ALIEXPRESS_ID", "").strip()
-            or os.getenv("ALIEXPRESS_TRACKING_ID", "").strip()
-        )
+        # 2. 알리익스프레스 Portals (AFFILIATE_ALIEXPRESS_ID / ALIEXPRESS_TRACKING_ID -> deep_link.htm 공식 게이트웨이)
         if "aliexpress.com" in host and "s.click.aliexpress.com" not in host:
             if ali_aff_id:
-                qs = parse_qs(parsed.query)
-                qs["aff_fcid"] = [ali_aff_id]
-                qs["aff_platform"] = ["portals-tool"]
-                qs["sk"] = [ali_aff_id]
-                return urlunparse(parsed._replace(query=urlencode(qs, doseq=True)))
+                return (
+                    f"https://s.click.aliexpress.com/deep_link.htm"
+                    f"?aff_short_key={quote(ali_aff_id, safe='')}"
+                    f"&dl_target_url={quote(clean_url, safe='')}"
+                )
 
         # 3. 링크프라이스 CPS 제휴몰 (엑셀 Linkprice_DetailMerchantList_20261111.xlsx 기준 108개 전체 머천트)
         lp_aff_id = (
@@ -778,9 +807,19 @@ def extract_canonical_product_key(url: str) -> str:
         if m:
             return f"naver_{m.group(1)}"
 
-    # 7. 알리익스프레스 (/item/번호.html)
+    # 7. 알리익스프레스 (/item/번호.html 또는 deep_link.htm?dl_target_url=...)
     if "aliexpress.com" in u_lower:
-        m = re.search(r"item/([0-9]+)\.html", u, re.IGNORECASE)
+        ali_target = u
+        if "dl_target_url=" in u_lower:
+            m_dl = re.search(r"[?&]dl_target_url=([^&]+)", u, re.IGNORECASE)
+            if m_dl:
+                try:
+                    dec = unquote(m_dl.group(1)).strip()
+                    if dec.startswith("http"):
+                        ali_target = dec
+                except Exception:
+                    pass
+        m = re.search(r"item/([0-9]+)\.html", ali_target, re.IGNORECASE)
         if m:
             return f"aliexpress_{m.group(1)}"
 
@@ -844,6 +883,15 @@ def is_search_or_community_url(url: str) -> bool:
         if m_tu:
             try:
                 dec = unquote(m_tu.group(1)).strip()
+                if dec.startswith("http"):
+                    u = dec
+            except Exception:
+                pass
+    elif "s.click.aliexpress.com/deep_link.htm" in u.lower() and "dl_target_url=" in u.lower():
+        m_dl = re.search(r"[?&]dl_target_url=([^&]+)", u, re.IGNORECASE)
+        if m_dl:
+            try:
+                dec = unquote(m_dl.group(1)).strip()
                 if dec.startswith("http"):
                     u = dec
             except Exception:

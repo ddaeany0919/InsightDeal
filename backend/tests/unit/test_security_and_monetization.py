@@ -645,3 +645,38 @@ def test_monetization_stats_reports_active_coverage_and_unmonetized_gaps(isolate
             "reason": "AFFILIATE_ALIEXPRESS_ID 미설정 및 링크프라이스 aliexpress 미승인",
         }
     ]
+
+
+def test_aliexpress_deep_link_gateway_monetization_and_canonical_guards(monkeypatch):
+    monkeypatch.setenv("AFFILIATE_ALIEXPRESS_ID", "_c4t7H1zb")
+    monkeypatch.delenv("ALIEXPRESS_TRACKING_ID", raising=False)
+
+    clean_product = "https://ko.aliexpress.com/item/1005012353846431.html"
+    expected_own = (
+        "https://s.click.aliexpress.com/deep_link.htm"
+        "?aff_short_key=_c4t7H1zb"
+        "&dl_target_url=https%3A%2F%2Fko.aliexpress.com%2Fitem%2F1005012353846431.html"
+    )
+
+    # 1. 정식 deep_link.htm 변환 및 재호출 멱등성 보장
+    monetized = url_utils.apply_affiliate_monetization(clean_product)
+    assert monetized == expected_own
+    assert url_utils.apply_affiliate_monetization(monetized) == expected_own
+
+    # 2. 자체 deep_link.htm은 오프라인 unwrap 시 보존
+    assert url_utils.unwrap_third_party_affiliate_url(monetized, allow_network=False) == expected_own
+
+    # 3. 타인 deep_link.htm은 네트워크 없이 오프라인 해독 후 우리 _c4t7H1zb로 교체
+    third_party = (
+        "https://s.click.aliexpress.com/deep_link.htm"
+        "?aff_short_key=_OTHER999"
+        "&dl_target_url=https%3A%2F%2Fko.aliexpress.com%2Fitem%2F1005012353846431.html%3Faff_fcid%3Dabc"
+    )
+    assert url_utils.apply_affiliate_monetization(third_party) == expected_own
+
+    # 4. 래핑된 deep_link.htm에서도 상품 키(aliexpress_<id>) 추출 및 검색 폴백 판별 정확성 유지
+    assert url_utils.extract_canonical_product_key(expected_own) == "aliexpress_1005012353846431"
+    assert url_utils.is_search_or_community_url(expected_own) is False
+
+    wrapped_search = url_utils.apply_affiliate_monetization("https://ko.aliexpress.com/w/wholesale-macmini.html")
+    assert url_utils.is_search_or_community_url(wrapped_search) is True
