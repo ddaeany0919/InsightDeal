@@ -1382,6 +1382,7 @@ def test_multi_options_ignore_discount_preamble_and_flag_emoji():
         "$100 이상 : 비자(우리) → $20 할인",
         "🇰🇷 [직구 + 한국발송 상품 할인]",
         "10만원 이상 : 카카오페이, 토스페이 → 8,000원 할인",
+        "12/1~12/3 사용가능",
         "FIREBAT F1 7640HS / RAM 24GB / SSD 512GB",
         "시작가 $388.95",
         "코드할인 $26 <KLBP26>",
@@ -1402,6 +1403,7 @@ def test_multi_options_ignore_discount_preamble_and_flag_emoji():
     )
     assert len(opts) == 2
     assert all("🇰🇷" not in o["name"] for o in opts)
+    assert all("사용가능" not in o["name"] for o in opts)
     assert all(o["price"] != 900 for o in opts)
 
     by_name = {o["name"]: o for o in opts}

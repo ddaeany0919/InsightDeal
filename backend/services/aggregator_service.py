@@ -179,6 +179,8 @@ def _is_valid_option_name(name: str) -> bool:
         return False
     if re.match(r"^(?:신규|추가|공통|직구|한국발송|결제\s*할인|할인\s*코드|신규\s*할인\s*코드|직구\s*상품\s*전용\s*할인)(?:\s*안내)?$", n, re.IGNORECASE):
         return False
+    if re.match(r"^\d{1,2}\s*[./]\s*\d{1,2}\s*[~\-]\s*\d{1,2}\s*[./]\s*\d{1,2}\s*(?:사용\s*가능|유효|적용\s*가능|까지|한정|진행)?$", n):
+        return False
     if re.match(r"^(?:[가-힣a-zA-Z]{1,8}(?:카드|카|페이|페이코|멤버십|네멤|와우)\s*(?:결제\s*|할인\s*|적용\s*)?(?:시)?|카할\s*시?|카드\s*할인|청구\s*할인|페이코\s*.*최대.*|토스페이\s*.*최대.*)$", n, re.IGNORECASE):
         return False
     if re.search(r"(?:^(?:소상공인|농축산물|수산물|축산물|전통시장|온누리)\s*\d+%|\d+%\s*\+\s*\S*카드|mm\s*기준\)?$|^\([^\)]*기준\)$)", n, re.IGNORECASE):
