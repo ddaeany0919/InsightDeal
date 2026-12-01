@@ -1330,6 +1330,85 @@ def test_truncated_shipping_fee_and_reward_use_option_guard():
     assert all("적립금 사용" not in str(o.get("name") or "") for o in opts)
 
 
+@pytest.mark.asyncio
+async def test_ppomppu_nested_board_contents_keeps_outer_multi_links(monkeypatch):
+    from backend.scrapers.alippomppu_scraper import AlippomppuScraper
+
+    nested_html = """
+    <html>
+      <head><meta property="og:title" content="[마지막추가코드] G3S N95($100),FIREBAT F1($325)" /></head>
+      <body>
+        <div class="topTitle-link"><a href="https://ko.aliexpress.com/item/1005007777619686.html">잘못된 대표 링크</a></div>
+        <table><tr><td class="board-contents">
+          <p>FIREBAT F1 7640HS<br/>예상할인가 $325.17~<br/>
+          <a href="https://ko.aliexpress.com/item/1005012353846431.html">FIREBAT F1 링크</a></p>
+          <table><tr><td class="board-contents">
+            레노버 프로 13<br/>할인가 $204.26~
+          </td></tr></table>
+          <p>GMKtec G3S N95<br/>예상할인가 $100.65~<br/>
+          <a href="https://ko.aliexpress.com/item/1005009999376748.html">G3S N95 링크</a></p>
+        </td></tr></table>
+      </body>
+    </html>
+    """
+
+    scraper = AlippomppuScraper(1)
+
+    async def fake_fetch_html(*_args, **_kwargs):
+        return nested_html
+
+    async def fake_fetch_og(*_args, **_kwargs):
+        return ""
+
+    monkeypatch.setattr(scraper, "fetch_html", fake_fetch_html)
+    monkeypatch.setattr(scraper, "fetch_og_image", fake_fetch_og)
+
+    detail = await scraper.get_detail("https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=107506")
+    assert "FIREBAT F1 7640HS" in detail["content_html"]
+    assert "GMKtec G3S N95" in detail["content_html"]
+    assert "1005012353846431.html" in detail["content_html"]
+    assert "1005009999376748.html" in detail["content_html"]
+    assert "1005007777619686.html" not in detail["ecommerce_link"]
+    assert "1005012353846431.html" in detail["ecommerce_link"]
+
+
+def test_multi_options_ignore_discount_preamble_and_flag_emoji():
+    from backend.services.aggregator_service import extract_structured_multi_options
+
+    body = "\n".join([
+        "1. 신규 할인코드",
+        "- 21달러 이상 구매 시, 3달러 즉시 할인➡KLBP03",
+        "$60 이상 : 마스터카드(우리) → $9 할인",
+        "$100 이상 : 비자(우리) → $20 할인",
+        "🇰🇷 [직구 + 한국발송 상품 할인]",
+        "10만원 이상 : 카카오페이, 토스페이 → 8,000원 할인",
+        "FIREBAT F1 7640HS / RAM 24GB / SSD 512GB",
+        "시작가 $388.95",
+        "코드할인 $26 <KLBP26>",
+        "예상할인가 $325.17~",
+        ">>>>>FIREBAT F1 7640HS / RAM 24GB / SSD 512GB (링크: https://ko.aliexpress.com/item/1005012353846431.html)",
+        "GMKtec G3S N95",
+        "시작가 $146.59",
+        "코드할인 $13 <KLBP13>",
+        "예상할인가 $100.65~",
+        ">>>GMKtec G3S N95 (링크: https://ko.aliexpress.com/item/1005009999376748.html)",
+    ])
+
+    opts = extract_structured_multi_options(
+        "[마지막추가코드] G3S N95($100),FIREBAT F1($325)",
+        body,
+        default_currency="USD",
+        default_url="https://ko.aliexpress.com/item/1005007777619686.html",
+    )
+    assert len(opts) == 2
+    assert all("🇰🇷" not in o["name"] for o in opts)
+    assert all(o["price"] != 900 for o in opts)
+
+    by_name = {o["name"]: o for o in opts}
+    assert any("FIREBAT F1" in k and v["price"] == 32517 and v["currency"] == "USD" and "1005012353846431.html" in v["url"] and v["code"] == "KLBP26" for k, v in by_name.items())
+    assert any("GMKtec G3S N95" in k and v["price"] == 10065 and v["currency"] == "USD" and "1005009999376748.html" in v["url"] and v["code"] == "KLBP13" for k, v in by_name.items())
+
+
 
 
 

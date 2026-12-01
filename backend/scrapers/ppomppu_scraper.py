@@ -68,7 +68,10 @@ class PpomppuScraper(AsyncBaseScraper):
             if rss_deals:
                 return rss_deals
 
-        soup = BeautifulSoup(html, 'html.parser')
+        try:
+            soup = BeautifulSoup(html, 'lxml')
+        except Exception:
+            soup = BeautifulSoup(html, 'html.parser')
         
         # 쇼핑포럼 (관련 없는 게시글/광고) 제거
         forum_header = soup.find(lambda tag: tag.name == 'tr' and '더 많은 쇼핑 정보와' in tag.get_text())
@@ -304,7 +307,10 @@ class PpomppuScraper(AsyncBaseScraper):
             return {}
         if any(k in html for k in ("해당 게시물이 존재하지 않거나 삭제", "존재하지 않는 게시물", "삭제된 게시물입니다")):
             return {"is_closed": True}
-        soup = BeautifulSoup(html, 'html.parser')
+        try:
+            soup = BeautifulSoup(html, 'lxml')
+        except Exception:
+            soup = BeautifulSoup(html, 'html.parser')
 
         detail_title = ""
         og_t = soup.find("meta", property="og:title")
@@ -404,16 +410,21 @@ class PpomppuScraper(AsyncBaseScraper):
                         images.append(og_content)
                     image_url = og_content
 
-        # 2. 본문 엘리먼트 정밀 탐색 (우선순위 셀렉터 순회 + 상단 헤더 .cont 오탐지 원천 차단)
+        # 2. 본문 엘리먼트 정밀 탐색 (우선순위 셀렉터 순회 + 중첩 board-contents 최대 본문 채택 + 상단 헤더 .cont 오탐지 원천 차단)
         content_element = None
-        for sel in ('td.board-contents', 'div.board-contents', 'div#KH_Content', 'td.han', 'table.pic_bg td'):
-            for candidate in soup.select(sel):
-                cand_txt = candidate.get_text(strip=True)
-                if "뽐뿌 - 사람이 좋아 함께하는 곳" in cand_txt and len(cand_txt) < 80:
-                    continue
-                if len(cand_txt) > 0 or candidate.select('img, a'):
-                    content_element = candidate
-                    break
+        best_len = -1
+        for sel_group in (
+            ('td.board-contents', 'div.board-contents', 'div#KH_Content', 'td.han'),
+            ('table.pic_bg td',),
+        ):
+            for sel in sel_group:
+                for candidate in soup.select(sel):
+                    cand_txt = candidate.get_text(strip=True)
+                    if "뽐뿌 - 사람이 좋아 함께하는 곳" in cand_txt and len(cand_txt) < 80:
+                        continue
+                    if (len(cand_txt) > 0 or candidate.select('img, a')) and len(cand_txt) > best_len:
+                        content_element = candidate
+                        best_len = len(cand_txt)
             if content_element is not None:
                 break
 

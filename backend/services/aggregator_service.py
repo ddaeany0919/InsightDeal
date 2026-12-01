@@ -143,6 +143,8 @@ def _is_valid_option_name(name: str) -> bool:
     n = _clean_option_display_name(name)
     if len(n) < 2 or len(n) > 130:
         return False
+    if len(re.findall(r"[A-Za-z0-9가-힣]", n)) < 2:
+        return False
     if re.match(r"^[\$\u20A9\uFFE6\u20AC\u00A5]\s*\d", n) or re.search(r"[-\+]\s*[\$\u20A9\uFFE6\u20AC\u00A5]\s*\d", n):
         return False
     if re.search(r"(?:[\u3131-\u3163]{2,}|\uC720\uD6A8\uAE30\uAC04|ID\uB2F9\s*\d+\s*\uAC1C|1\uC778\uB2F9\s*\d+\s*\uAC1C|\uAD6C\uB9E4\s*\uC81C\uD55C|\uAD6C\uB9E4\s*\uACE0\uBBFC|\uAD1C\uCC2E\uC74C|\uC9C4\uACA9|^\d[\d,]*\s*(?:\uCC9C|\uB9CC|\uBC31)?\s*\uC6D0\s*(?:\uCD08\uBC18|\uC911\uBC18|\uD6C4\uBC18|\uB300|\uBBF8\uB9CC|\uC774\uD558|\uC774\uC0C1)?\s*[:\-])", n, re.IGNORECASE):
@@ -174,6 +176,8 @@ def _is_valid_option_name(name: str) -> bool:
     if re.search(r"(?:어플|앱|모바일|웹|PC)에서만\s*(?:주문|구매|결제|적용)", n, re.IGNORECASE):
         return False
     if _FAKE_OPTION_NAME_RE.match(n):
+        return False
+    if re.match(r"^(?:신규|추가|공통|직구|한국발송|결제\s*할인|할인\s*코드|신규\s*할인\s*코드|직구\s*상품\s*전용\s*할인)(?:\s*안내)?$", n, re.IGNORECASE):
         return False
     if re.match(r"^(?:[가-힣a-zA-Z]{1,8}(?:카드|카|페이|페이코|멤버십|네멤|와우)\s*(?:결제\s*|할인\s*|적용\s*)?(?:시)?|카할\s*시?|카드\s*할인|청구\s*할인|페이코\s*.*최대.*|토스페이\s*.*최대.*)$", n, re.IGNORECASE):
         return False
@@ -262,6 +266,16 @@ def extract_structured_multi_options(raw_title: str, content_html: str, default_
         if re.search(r'(?:결제\s*할인|카드\s*할인|코드\s*할인|코인\s*할인)(?:\s*[\[<(\uff08][^\n\]>)\uff09]*[\]>)\uff09])?\s*$', s.strip()) and not any(k in s for k in ('최종가', '체감가', '공구가', '할인가', '=', '→', '->')):
             return []
         if re.match(r'^\s*(?:\d+\s*개\s+(?:\d+\s*(?:kg|g|ml|l)\s+)?구매\s*시|\d+\s*가지\s*장바구니|선착순\s*쿠폰\s*소진\s*시|최소\s*결제\s*금액|최대\s*할인)\b', s.strip(), flags=re.IGNORECASE):
+            return []
+        if (
+            re.match(
+                r'^\s*[-－—•]?\s*[$₩￦€]?\s*[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|\$|달러|불|유로|€)?\s*이상\b',
+                s.strip(),
+                flags=re.IGNORECASE,
+            )
+            and any(k in s for k in ('할인', '쿠폰', '적립', '캐시백', '페이백'))
+            and not any(k in s for k in ('할인가', '최종가', '체감가', '공구가', '실구매', '혜택가', '적용가'))
+        ):
             return []
         # 0) '166,800 > 98,200원' / '94,800원 > 66,000원' 같은 화살표(>, →, ->) 앞의 취소선 정가 제거
         s = re.sub(r'(?:[₩￦$]?\s*[0-9]{1,3}(?:,[0-9]{3})+|[0-9]{4,8})\s*원?\s*(?:>|→|->)\s*(?=[₩￦$]?[0-9])', ' ', s)
