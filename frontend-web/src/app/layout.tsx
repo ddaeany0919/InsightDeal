@@ -28,6 +28,9 @@ export const metadata: Metadata = {
   },
   verification: {
     google: "WOTFxiduE4nBRXdLrl-9RMxbWKYRkylVkGnhffnwoFg",
+    other: {
+      "naver-site-verification": "bdf1fe9324c0500fc73c44722dc645d56595884d",
+    },
   },
   title: "얼만데 - 실시간 핫딜 모아보기",
   description: "주요 커뮤니티 10곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
