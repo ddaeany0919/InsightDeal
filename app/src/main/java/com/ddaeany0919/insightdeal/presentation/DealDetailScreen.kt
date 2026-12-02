@@ -126,7 +126,7 @@ private val DETAIL_CLOSED_COLOR_FILTER by lazy {
 
 // [현안 4] 옵션명 다중 중첩 접두사("알리검색 - ", "네이버검색 - ", "옵션 - " 등) 정제용 정규식
 private val OPTION_PREFIX_REGEX = Regex(
-    "^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌해외|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|알리|네이버)\\s*[-:·]\\s*",
+    "^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌해외|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|알리|네이버)\\s*[-:·]\\s*",
     RegexOption.IGNORE_CASE
 )
 private val OPTION_LEADING_NUM_REGEX = Regex("^(?:\\d{1,2}\\s*[.)](?!\\d)\\s+|[\\u2460-\\u2473]\\s*)")

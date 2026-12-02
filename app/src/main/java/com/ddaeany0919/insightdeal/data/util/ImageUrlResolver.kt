@@ -21,8 +21,11 @@ object ImageUrlResolver {
         "quasarzone.com",
         "ruliweb.com",
         "bbasak.com",
+        "dealbada.com",
+        "eomisae.co.kr",
         "clien.net",
         "coolenjoy.net",
+        "coolenjoy.co.kr",
         "damoang.net"
     )
 

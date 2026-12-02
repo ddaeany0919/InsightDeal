@@ -142,6 +142,9 @@ _COMMUNITY_DISPLAY_MAP: dict[str, str] = {
     "bbasak_domestic": "빠삭국내",
     "bbasak_overseas": "빠삭해외",
     "bbasak_parenting": "빠삭육아",
+    "dealbada": "딜바다",
+    "eomisae": "어미새",
+    "coolenjoy": "쿨엔조이",
 }
 
 _REPORT_CLOSED_THRESHOLD = 3
@@ -3147,7 +3150,8 @@ def get_hot_deals(
                 "펨코": "fmkorea", "에펨": "fmkorea", "뽐뿌": "ppomppu", "루리웹": "ruliweb",
                 "클리앙": "clien", "퀘이사존": "quasarzone", "알리뽐뿌": "ali_ppomppu",
                 "빠삭국내": "bbasak_domestic", "빠삭해외": "bbasak_overseas",
-                "빠삭육아": "bbasak_parenting", "뽐뿌해외": "ppomppu_overseas"
+                "빠삭육아": "bbasak_parenting", "뽐뿌해외": "ppomppu_overseas",
+                "딜바다": "dealbada", "어미새": "eomisae", "쿨엔조이": "coolenjoy",
             }
             from sqlalchemy import or_
             platform_conditions = []
@@ -3227,7 +3231,7 @@ def get_hot_deals(
                         link = d.ecommerce_link.strip()
                         if link.lower() in _GENERIC_BROKEN_LINKS:
                             continue
-                        if any(c in link.lower() for c in ["fmkorea.", "ppomppu.", "ruliweb.", "quasarzone.", "clien.", "bbasak."]):
+                        if any(c in link.lower() for c in ["fmkorea.", "ppomppu.", "ruliweb.", "quasarzone.", "clien.", "bbasak.", "dealbada.", "eomisae.", "coolenjoy."]):
                             continue
                         parsed_u = _urlparse(link)
                         has_concrete_target = bool(
@@ -4994,7 +4998,7 @@ def _collect_raw_history_events(
 
         # 1) 쇼핑몰 고유 상품 키(Canonical URL Key) 일치
         d_url = get_normalized_url(d)
-        if n_url and d_url and n_url == d_url and not any(x in n_url for x in ["ppomppu", "fmkorea", "ruliweb", "quasarzone", "clien", "bbasak"]):
+        if n_url and d_url and n_url == d_url and not any(x in n_url for x in ["ppomppu", "fmkorea", "ruliweb", "quasarzone", "clien", "bbasak", "dealbada", "eomisae", "coolenjoy"]):
             if len(core_tokens.intersection(d_core_tokens)) >= 1:
                 matched_deals.append(d)
                 continue
@@ -5920,6 +5924,9 @@ _RELAY_ALLOWED_HOSTS = (
     "ruliweb.com",
     "clien.net",
     "bbasak.com",
+    "dealbada.com",
+    "eomisae.co.kr",
+    "coolenjoy.net",
     "auction.co.kr",
     "gmarket.co.kr",
     "11st.co.kr",

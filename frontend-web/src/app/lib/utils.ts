@@ -126,6 +126,9 @@ const NON_MALL_WORDS = new Set([
   "빠삭국내",
   "빠삭해외",
   "빠삭육아",
+  "딜바다",
+  "어미새",
+  "쿨엔조이",
   "먹거리",
   "식품",
   "음식",
@@ -282,6 +285,8 @@ export const inferShopFromUrl = (rawUrl?: string | null): string | null => {
     lower.includes("ruliweb.com") ||
     lower.includes("clien.net") ||
     lower.includes("bbasak.com") ||
+    lower.includes("dealbada.com") ||
+    lower.includes("eomisae.co.kr") ||
     lower.includes("coolenjoy.net") ||
     lower.includes("damoang.net")
   ) {
@@ -750,6 +755,9 @@ export const PLATFORMS = [
   "빠삭국내",
   "빠삭해외",
   "빠삭육아",
+  "딜바다",
+  "어미새",
+  "쿨엔조이",
 ] as const;
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
@@ -1100,7 +1108,7 @@ export const cleanOptionTitle = (rawName: string): string => {
     name = name.split(" - ").slice(1).join(" - ").trim();
   }
   const prefixRegex =
-    /^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|알리|네이버)\s*[-:·]\s*/i;
+    /^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|알리|네이버)\s*[-:·]\s*/i;
   while (prefixRegex.test(name)) {
     name = name.replace(prefixRegex, "").trim();
   }
@@ -2230,6 +2238,9 @@ export function getCommunityName(id?: number): string {
     8: "빠삭해외",
     9: "빠삭육아",
     10: "뽐뿌해외",
+    11: "딜바다",
+    12: "어미새",
+    13: "쿨엔조이",
   };
   return map[id] || "핫딜";
 }

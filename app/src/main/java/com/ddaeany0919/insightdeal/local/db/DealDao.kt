@@ -279,7 +279,10 @@ interface DealDao {
               (INSTR(',' || :platform || ',', ',빠삭,') > 0 AND INSTR(siteName, '빠삭') > 0) OR
               (INSTR(',' || :platform || ',', ',빠삭국내,') > 0 AND INSTR(siteName, '빠삭국내') > 0) OR
               (INSTR(',' || :platform || ',', ',빠삭해외,') > 0 AND INSTR(siteName, '빠삭해외') > 0) OR
-              (INSTR(',' || :platform || ',', ',빠삭육아,') > 0 AND INSTR(siteName, '빠삭육아') > 0)
+              (INSTR(',' || :platform || ',', ',빠삭육아,') > 0 AND INSTR(siteName, '빠삭육아') > 0) OR
+              (INSTR(',' || :platform || ',', ',딜바다,') > 0 AND INSTR(siteName, '딜바다') > 0) OR
+              (INSTR(',' || :platform || ',', ',어미새,') > 0 AND INSTR(siteName, '어미새') > 0) OR
+              (INSTR(',' || :platform || ',', ',쿨엔조이,') > 0 AND INSTR(siteName, '쿨엔조이') > 0)
           ))
           AND (
               :freeShippingOnly = 0

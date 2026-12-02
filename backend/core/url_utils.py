@@ -532,10 +532,16 @@ def normalize_url(url: str) -> str:
             host = "quasarzone.com"
         elif "bbasak.com" in host:
             host = "bbasak.com"
+        elif "dealbada.com" in host:
+            host = "www.dealbada.com"
+        elif "eomisae.co.kr" in host:
+            host = "eomisae.co.kr"
+        elif "coolenjoy.net" in host:
+            host = "coolenjoy.net"
             
         # 3. 커뮤니티 도메인 vs 쇼핑몰 아웃링크 분리 처리
         is_community_host = any(
-            c in host for c in ["ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "ruliweb.com", "clien.net", "quasarzone.com", "bbasak.com"]
+            c in host for c in ["ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "ruliweb.com", "clien.net", "quasarzone.com", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net"]
         )
         qs = parse_qs(parsed.query)
 
@@ -914,6 +920,9 @@ def is_search_or_community_url(url: str) -> bool:
         "ruliweb.com",
         "clien.net",
         "bbasak.com",
+        "dealbada.com",
+        "eomisae.co.kr",
+        "coolenjoy.net",
     )
     if any(cd in u for cd in community_domains):
         return True

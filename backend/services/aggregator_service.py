@@ -393,7 +393,7 @@ def extract_structured_multi_options(raw_title: str, content_html: str, default_
         return results
 
     url_pattern = re.compile(r'(https?://[^\s\)\"\'<>]+)')
-    community_hosts = ('ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com', 'quasarzone.com', 'clien.net', 'bbasak.com', 'daumcdn.net')
+    community_hosts = ('ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com', 'quasarzone.com', 'clien.net', 'bbasak.com', 'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'daumcdn.net')
     image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg', '.avif')
 
     raw_lines: list[str] = []
@@ -1376,7 +1376,8 @@ class AggregatorService:
 
         community_hosts = (
             'ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com',
-            'quasarzone.com', 'clien.net', 'bbasak.com'
+            'quasarzone.com', 'clien.net', 'bbasak.com',
+            'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net'
         )
 
         url_counts: dict[str, int] = {}
@@ -1487,7 +1488,7 @@ class AggregatorService:
         if not u.startswith("http"):
             return u
         u_low = u.lower()
-        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com")):
+        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
             return u
         from backend.core.url_utils import (
             DEFAULT_COUPANG_LPTAG,
@@ -1565,7 +1566,7 @@ class AggregatorService:
         if not u.startswith("http"):
             return u
         u_low = u.lower()
-        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com")):
+        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
             return u
         from backend.core.url_utils import (
             DEFAULT_COUPANG_LPTAG,
@@ -1669,8 +1670,8 @@ class AggregatorService:
             final_price = title_price
             currency = title_currency
 
-        # 퀘이사존, 펨코는 핫딜 규정상 기재된 가격 태그가 가장 정확하므로 우선시함 (단, 무료배포/무료게임 제외)
-        if not is_explicit_free_deal and community_name in ["quasarzone", "퀘이사존", "fmkorea", "펨코"] and provided_price > 0:
+        # 퀘이사존, 펨코, 쿨엔조이는 핫딜 게시판 전용 가격 컬럼이 정확하므로 우선시함 (단, 무료배포/무료게임 제외)
+        if not is_explicit_free_deal and community_name in ["quasarzone", "퀘이사존", "fmkorea", "펨코", "coolenjoy", "쿨엔조이"] and provided_price > 0:
             final_price = provided_price
             currency = provided_currency
         elif not is_explicit_free_deal and provided_price > 0 and title_price > 0:
@@ -1957,7 +1958,8 @@ class AggregatorService:
                 return False
             ul = u.lower()
             return any(cd in ul for cd in (
-                'fmkorea.com', 'ppomppu.co.kr', 'quasarzone.com', 'ruliweb.com', 'clien.net', 'bbasak.com'
+                'fmkorea.com', 'ppomppu.co.kr', 'quasarzone.com', 'ruliweb.com', 'clien.net', 'bbasak.com',
+                'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net'
             ))
 
         def _extract_real_post_image(c_html: str) -> str:
@@ -2479,11 +2481,11 @@ class AggregatorService:
                          existing_deal.image_url = image_url
                     
                  new_ecom_cand = (scraped_data.get("ecommerce_link") or "").strip()
-                 if new_ecom_cand and not any(cd in new_ecom_cand.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com")):
+                 if new_ecom_cand and not any(cd in new_ecom_cand.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
                      old_ecom_curr = (existing_deal.ecommerce_link or "").strip().lower()
                      is_old_invalid_or_search = (
                          not old_ecom_curr
-                         or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com"))
+                         or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net"))
                          or any(sk in old_ecom_curr for sk in ("search?keyword=", "search/all?query=", "total-search?kwd=", "np/search?q=", "wholesale-"))
                      )
                      if is_old_invalid_or_search:
@@ -2978,7 +2980,7 @@ class AggregatorService:
                 # 아웃링크를 이상한 디코딩 주소로 억지 매핑하지 않고, 뽐뿌 상세 원본글 주소(url)로 강제 고정하여 복원성을 100% 사수한다!
                 # 🎯 단, 유효한 외부 쇼핑몰 아웃링크가 확보되었다면(뽐뿌 도메인이 아닌 외부 주소) 그 외부 주소를 사수한다!
                 raw_single_ecom = (scraped_data.get("ecommerce_link") or "").strip()
-                if any(cd in raw_single_ecom.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com")):
+                if any(cd in raw_single_ecom.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
                     raw_single_ecom = ""
                 single_ecommerce_link = (await self._monetize_outbound_url_async(raw_single_ecom)) if raw_single_ecom else ""
 

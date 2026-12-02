@@ -120,6 +120,12 @@ def _resolve_community_name(site_name: str, post_url: str) -> str:
         return "clien"
     if "bbasak.com" in url_low or "빠삭" in site_low:
         return "bbasak"
+    if "dealbada.com" in url_low or "딜바다" in site_low:
+        return "dealbada"
+    if "eomisae.co.kr" in url_low or "어미새" in site_low:
+        return "eomisae"
+    if "coolenjoy.net" in url_low or "쿨엔조이" in site_low:
+        return "coolenjoy"
     if "ppomppu.co.kr" in url_low or "뽐뿌" in site_low or "알리" in site_low:
         if "알리" in site_low:
             return "alippomppu"

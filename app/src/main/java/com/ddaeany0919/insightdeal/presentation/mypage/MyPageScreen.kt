@@ -680,7 +680,8 @@ fun MyPageScreen(
                 val lowerUrl = url.lowercase()
                 val isCommunityPost = listOf(
                     "ppomppu.co.kr", "fmkorea.com", "quasarzone.com",
-                    "ruliweb.com", "clien.net", "bbasak.com"
+                    "ruliweb.com", "clien.net", "bbasak.com",
+                    "dealbada.com", "eomisae.co.kr", "coolenjoy.net"
                 ).any { lowerUrl.contains(it) }
                 if (isCommunityPost && navController != null) {
                     val encodedUrl = URLEncoder.encode(url, "UTF-8")

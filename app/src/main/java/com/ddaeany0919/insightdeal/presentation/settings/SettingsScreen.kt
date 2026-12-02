@@ -567,7 +567,10 @@ fun SettingsScreen(
                                 "알리뽐뿌" to Color(0xFFD84315),
                                 "빠삭국내" to Color(0xFFC2185B),
                                 "빠삭해외" to Color(0xFF880E4F),
-                                "빠삭육아" to Color(0xFFAD1457)
+                                "빠삭육아" to Color(0xFFAD1457),
+                                "딜바다" to Color(0xFF0F766E),
+                                "어미새" to Color(0xFF5B21B6),
+                                "쿨엔조이" to Color(0xFF0369A1)
                             )
                             val allPlatforms = CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.map { platform ->
                                 platform to (dotColorMap[platform] ?: MaterialTheme.colorScheme.primary)

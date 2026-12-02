@@ -26,6 +26,9 @@ from backend.scrapers.alippomppu_scraper import AlippomppuScraper
 from backend.scrapers.bbasak_domestic_scraper import BbasakDomesticScraper
 from backend.scrapers.bbasak_overseas_scraper import BbasakOverseasScraper
 from backend.scrapers.bbasak_parenting_scraper import BbasakParentingScraper
+from backend.scrapers.dealbada_scraper import DealbadaScraper
+from backend.scrapers.eomisae_scraper import EomisaeScraper
+from backend.scrapers.coolenjoy_scraper import CoolenjoyScraper
 from backend.scrapers.fmkorea_trending_scraper import update_fmkorea_trending_keywords
 from backend.services.aggregator_service import AggregatorService
 
@@ -64,10 +67,19 @@ def _ensure_community_record_sync(community_name: str) -> tuple[int, str]:
                 "ppomppu": "뽐뿌", "quasarzone": "퀘이사존", "fmkorea": "펨코",
                 "ruliweb": "루리웹", "clien": "클리앙", "ali_ppomppu": "알리뽐뿌",
                 "bbasak_domestic": "빠삭국내", "bbasak_overseas": "빠삭해외",
-                "bbasak_parenting": "빠삭육아", "ppomppu_overseas": "뽐뿌해외"
+                "bbasak_parenting": "빠삭육아", "ppomppu_overseas": "뽐뿌해외",
+                "dealbada": "딜바다", "eomisae": "어미새", "coolenjoy": "쿨엔조이",
             }
             display_name = name_map.get(community_name, community_name)
-            base_url = f"https://{community_name}.co.kr" if "ppomppu" in community_name else f"https://{community_name}.com"
+            url_map = {
+                "dealbada": "https://www.dealbada.com",
+                "eomisae": "https://eomisae.co.kr",
+                "coolenjoy": "https://coolenjoy.net",
+            }
+            base_url = url_map.get(
+                community_name,
+                f"https://{community_name}.co.kr" if "ppomppu" in community_name else f"https://{community_name}.com",
+            )
             community = Community(name=community_name, display_name=display_name, base_url=base_url)
             db.add(community)
             db.commit()
@@ -351,6 +363,27 @@ async def scrape_community(community_name: str, ScraperClass, pages: int = 1):
                             setattr(scraper, "_skip_pop_due_to_430", True)
                         break
 
+                if getattr(scraper, "extra_list_urls", None):
+                    for extra_url in getattr(scraper, "extra_list_urls", []):
+                        try:
+                            raw_extra_html = await scraper.fetch_html(extra_url)
+                            if raw_extra_html:
+                                extra_items = await _run_bg_blocking(
+                                    lambda h=raw_extra_html: asyncio.run(scraper.parse_list(h))
+                                )
+                                await asyncio.sleep(0)
+                                if extra_items:
+                                    fetched_count += len(extra_items)
+                                    unique_extra, _ = await _run_bg_blocking(
+                                        _filter_batch_items_db_sync, extra_items, global_seen_urls
+                                    )
+                                    await asyncio.sleep(0)
+                                    for item in unique_extra:
+                                        item["page"] = 1
+                                        await queue.put(item)
+                        except Exception as extra_err:
+                            logger.warning(f"[{community_display_name}] 보조 게시판 파싱 에러 ({extra_url}): {extra_err}")
+
                 if hasattr(scraper, 'pop_url') and getattr(scraper, 'pop_url') and not getattr(scraper, '_skip_pop_due_to_430', False):
                     try:
                         logger.info(f"▶ [{community_display_name}] 핫딜 승격 감지용 인기글 페이지 스크래핑 추가 실행")
@@ -631,6 +664,12 @@ async def validate_closed_deals():
                                 req_headers["Referer"] = "https://bbasak.com/"
                             elif "ruliweb" in url:
                                 req_headers["Referer"] = "https://bbs.ruliweb.com/"
+                            elif "dealbada" in url:
+                                req_headers["Referer"] = "https://www.dealbada.com/"
+                            elif "eomisae" in url:
+                                req_headers["Referer"] = "https://eomisae.co.kr/"
+                            elif "coolenjoy" in url:
+                                req_headers["Referer"] = "https://coolenjoy.net/"
 
                             resp = await client.get(url, headers=req_headers)
                             if resp.status_code in [403, 430] and "ppomppu.co.kr" in url and "m.ppomppu.co.kr" not in url:
@@ -798,7 +837,10 @@ async def run_pipeline_job():
             scrape_community("ali_ppomppu", AlippomppuScraper, pages_to_scrape),
             scrape_community("bbasak_domestic", BbasakDomesticScraper, pages_to_scrape),
             scrape_community("bbasak_overseas", BbasakOverseasScraper, pages_to_scrape),
-            scrape_community("bbasak_parenting", BbasakParentingScraper, pages_to_scrape)
+            scrape_community("bbasak_parenting", BbasakParentingScraper, pages_to_scrape),
+            scrape_community("dealbada", DealbadaScraper, pages_to_scrape),
+            scrape_community("eomisae", EomisaeScraper, pages_to_scrape),
+            scrape_community("coolenjoy", CoolenjoyScraper, pages_to_scrape),
         ]
         
         results = await asyncio.gather(*tasks)

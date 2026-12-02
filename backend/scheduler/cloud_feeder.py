@@ -190,6 +190,19 @@ def _extract_board_and_post_id(u: str) -> tuple[str, int]:
         m_n = re.search(r"wr_id=(\d+)", u)
         if m_b and m_n:
             return (m_b.group(1), int(m_n.group(1)))
+    elif "dealbada.com" in u:
+        m_b = re.search(r"bo_table=([^&#]+)", u)
+        m_n = re.search(r"wr_id=(\d+)", u)
+        if m_b and m_n:
+            return (f"dealbada:{m_b.group(1)}", int(m_n.group(1)))
+    elif "eomisae.co.kr" in u:
+        m_b = re.search(r"eomisae\.co\.kr/(os|fs)/(\d+)", u)
+        if m_b:
+            return (f"eomisae:{m_b.group(1)}", int(m_b.group(2)))
+    elif "coolenjoy.net" in u:
+        m_n = re.search(r"/bbs/jirum/(\d+)", u)
+        if m_n:
+            return ("coolenjoy:jirum", int(m_n.group(1)))
     return ("", 0)
 
 
@@ -292,7 +305,7 @@ async def _preload_existing_urls(http_client: httpx.AsyncClient):
         return
     try:
         from backend.core.url_utils import normalize_url, is_search_or_community_url
-        platforms = ("펨코", "뽐뿌", "퀘이사존", "알리뽐뿌", "뽐뿌해외", "루리웹", "클리앙", "빠삭국내", "빠삭해외", "빠삭육아")
+        platforms = ("펨코", "뽐뿌", "퀘이사존", "알리뽐뿌", "뽐뿌해외", "루리웹", "클리앙", "빠삭국내", "빠삭해외", "빠삭육아", "딜바다", "어미새", "쿨엔조이")
         for pf in platforms:
             for off in (0,):
                 res = await http_client.get(f"{CLOUD_DEALS_API}?limit=60&offset={off}&platform={pf}")
@@ -489,6 +502,9 @@ async def scrape_and_push_once():
     from backend.scrapers.bbasak_domestic_scraper import BbasakDomesticScraper
     from backend.scrapers.bbasak_overseas_scraper import BbasakOverseasScraper
     from backend.scrapers.bbasak_parenting_scraper import BbasakParentingScraper
+    from backend.scrapers.dealbada_scraper import DealbadaScraper
+    from backend.scrapers.eomisae_scraper import EomisaeScraper
+    from backend.scrapers.coolenjoy_scraper import CoolenjoyScraper
 
     # KST 기준 오늘 00:00:00의 UTC ISO 문자열 계산
     kst = timezone(timedelta(hours=9))
@@ -507,6 +523,9 @@ async def scrape_and_push_once():
         ("bbasak_domestic", "빠삭국내", "https://bbasak.com/bbs/board.php?bo_table=bbasak1", BbasakDomesticScraper, 7, 1 if IS_CLOUD_ENV else 2),
         ("bbasak_overseas", "빠삭해외", "https://bbasak.com/bbs/board.php?bo_table=bbasak2", BbasakOverseasScraper, 8, 1),
         ("bbasak_parenting", "빠삭육아", "https://bbasak.com/bbs/board.php?bo_table=bbasak3", BbasakParentingScraper, 9, 1),
+        ("dealbada", "딜바다", "https://www.dealbada.com/bbs/board.php?bo_table=deal_domestic", DealbadaScraper, 11, 1 if IS_CLOUD_ENV else 2),
+        ("eomisae", "어미새", "https://eomisae.co.kr/os", EomisaeScraper, 12, 1 if IS_CLOUD_ENV else 2),
+        ("coolenjoy", "쿨엔조이", "https://coolenjoy.net/bbs/jirum", CoolenjoyScraper, 13, 1 if IS_CLOUD_ENV else 2),
     ]
 
     community_sem = asyncio.Semaphore(4)
@@ -643,6 +662,21 @@ async def scrape_and_push_once():
 
                                 if page_no >= 1 and (unseen_today_on_page == 0 or today_on_page == 0):
                                     break
+
+                            for extra_url in getattr(sc, "extra_list_urls", []) or []:
+                                try:
+                                    extra_items = await sc.run(extra_url)
+                                except Exception as extra_err:
+                                    logger.warning(f"⚠️ [{display_name}] 보조 게시판 수집 실패 ({extra_url}: {extra_err})")
+                                    continue
+                                for pit in extra_items or []:
+                                    norm_u = normalize_url(pit["url"])
+                                    if norm_u in seen_page_urls:
+                                        continue
+                                    seen_page_urls.add(norm_u)
+                                    pit["url"] = norm_u
+                                    pit["_page_no"] = 1
+                                    items.append(pit)
 
                         # 2.4 뽐뿌(국내) 전 경로 403 차단 시 jsmon 브릿지로 무중단 대체 수집
                         if not items and name == "ppomppu" and enrichment_map:

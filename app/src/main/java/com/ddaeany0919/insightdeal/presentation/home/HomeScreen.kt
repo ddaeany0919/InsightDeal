@@ -760,7 +760,8 @@ fun HomeScreen(
             val lowerUrl = url.lowercase(Locale.ROOT)
             val isCommunityPost = listOf(
                 "ppomppu.co.kr", "fmkorea.com", "quasarzone.com",
-                "ruliweb.com", "clien.net", "bbasak.com"
+                "ruliweb.com", "clien.net", "bbasak.com",
+                "dealbada.com", "eomisae.co.kr", "coolenjoy.net"
             ).any { lowerUrl.contains(it) }
 
             if (isCommunityPost) {
@@ -5490,6 +5491,21 @@ fun BrandPlaceholder(
                 if (isDark) Color(0xFF222934) else Color(0xFFF0F3F7),
                 if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
                 "클리앙"
+            )
+            siteLower.contains("딜바다") -> Triple(
+                if (isDark) Color(0xFF14332C) else Color(0xFFECFDF5),
+                if (isDark) Color(0xFF5EEAD4) else Color(0xFF0F766E),
+                "딜바다"
+            )
+            siteLower.contains("어미새") -> Triple(
+                if (isDark) Color(0xFF2E1E4A) else Color(0xFFF5F3FF),
+                if (isDark) Color(0xFFC4B5FD) else Color(0xFF5B21B6),
+                "어미새"
+            )
+            siteLower.contains("쿨엔조이") -> Triple(
+                if (isDark) Color(0xFF1A2E45) else Color(0xFFE0F2FE),
+                if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
+                "쿨엔조이"
             )
             else -> Triple(
                 if (isDark) Color(0xFF0D3B2B) else Color(0xFFE6F7F0),

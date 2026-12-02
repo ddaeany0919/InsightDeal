@@ -30,6 +30,9 @@ STANDARD_SOURCES: list[str] = [
     "빠삭국내",
     "빠삭해외",
     "빠삭육아",
+    "딜바다",
+    "어미새",
+    "쿨엔조이",
 ]
 
 _STANDARD_CATEGORY_KEYS: set[str] = {item["key"] for item in STANDARD_CATEGORIES}
