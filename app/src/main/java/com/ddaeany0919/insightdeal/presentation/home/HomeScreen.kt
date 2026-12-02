@@ -37,7 +37,11 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
@@ -1376,12 +1380,22 @@ fun HomeScreen(
                         }
                     }
 
-                    // 2줄: 좌측 가로 스크롤 카테고리 밑줄 탭 + 우측 [인기 딜만] + [상세 필터(배지)]
+                    // 2줄: 좌측 가로 스크롤 카테고리 밑줄 탭 (+ 양쪽 페이드 · 하단 슬라이더) + 우측 [인기 딜만] + [상세 필터(배지)]
                     val categoryListState = rememberLazyListState()
                     val isLargeFontScale = LocalDensity.current.fontScale >= 1.15f
+                    val showLeftCategoryFade by remember {
+                        derivedStateOf { categoryListState.canScrollBackward }
+                    }
                     val showRightCategoryFade by remember {
                         derivedStateOf { categoryListState.canScrollForward }
                     }
+                    val showCategorySlider by remember {
+                        derivedStateOf {
+                            categoryListState.canScrollBackward || categoryListState.canScrollForward
+                        }
+                    }
+                    val sliderTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+                    val sliderThumbColor = BrandEmeraldPoint.copy(alpha = 0.85f)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1389,101 +1403,166 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(if (isLargeFontScale) 4.dp else 6.dp)
                     ) {
-                        LazyRow(
-                            state = categoryListState,
-                            modifier = Modifier
-                                .weight(1f)
-                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    if (showRightCategoryFade && size.width > 0f) {
-                                        val fadePx = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
-                                        drawRect(
-                                            brush = Brush.horizontalGradient(
-                                                colors = listOf(Color.Black, Color.Transparent),
-                                                startX = size.width - fadePx,
-                                                endX = size.width
-                                            ),
-                                            blendMode = BlendMode.DstIn
+                        Column(
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            LazyRow(
+                                state = categoryListState,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                                    .drawWithContent {
+                                        drawContent()
+                                        if (showLeftCategoryFade && size.width > 0f) {
+                                            val fadePx = 18.dp.toPx().coerceAtMost(size.width * 0.22f)
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(Color.Transparent, Color.Black),
+                                                    startX = 0f,
+                                                    endX = fadePx
+                                                ),
+                                                topLeft = Offset.Zero,
+                                                size = Size(fadePx, size.height),
+                                                blendMode = BlendMode.DstIn
+                                            )
+                                        }
+                                        if (showRightCategoryFade && size.width > 0f) {
+                                            val fadePx = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
+                                            drawRect(
+                                                brush = Brush.horizontalGradient(
+                                                    colors = listOf(Color.Black, Color.Transparent),
+                                                    startX = size.width - fadePx,
+                                                    endX = size.width
+                                                ),
+                                                topLeft = Offset(size.width - fadePx, 0f),
+                                                size = Size(fadePx, size.height),
+                                                blendMode = BlendMode.DstIn
+                                            )
+                                        }
+                                    },
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                contentPadding = PaddingValues(
+                                    start = 2.dp,
+                                    end = if (showRightCategoryFade) 18.dp else 4.dp
+                                )
+                            ) {
+                                item(key = "tab_all", contentType = "category_tab") {
+                                    val isSelected = activeCategories.isEmpty()
+                                    Column(
+                                        modifier = Modifier
+                                            .width(IntrinsicSize.Max)
+                                            .heightIn(min = 48.dp)
+                                            .semantics {
+                                                role = Role.Tab
+                                                selected = isSelected
+                                                stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
+                                            }
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.toggleCategory("전체")
+                                            },
+                                        verticalArrangement = Arrangement.Bottom,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = "전체",
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(2.dp)
+                                                .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
                                         )
                                     }
-                                },
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            contentPadding = PaddingValues(end = if (showRightCategoryFade) 18.dp else 4.dp)
-                        ) {
-                            item(key = "tab_all", contentType = "category_tab") {
-                                val isSelected = activeCategories.isEmpty()
-                                Column(
-                                    modifier = Modifier
-                                        .width(IntrinsicSize.Max)
-                                        .heightIn(min = 48.dp)
-                                        .semantics {
-                                            role = Role.Tab
-                                            selected = isSelected
-                                            stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
-                                        }
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.toggleCategory("전체")
-                                        },
-                                    verticalArrangement = Arrangement.Bottom,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = "전체",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
-                                    )
-                                    Box(
+                                }
+                                items(
+                                    items = catalogCategories,
+                                    key = { "tab_${it.key}" },
+                                    contentType = { "category_tab" }
+                                ) { cat ->
+                                    val isSelected = cat.key in activeCategories
+                                    Column(
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
-                                    )
+                                            .width(IntrinsicSize.Max)
+                                            .heightIn(min = 48.dp)
+                                            .semantics {
+                                                role = Role.Tab
+                                                selected = isSelected
+                                                stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
+                                            }
+                                            .clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                viewModel.toggleCategory(cat.key)
+                                            },
+                                        verticalArrangement = Arrangement.Bottom,
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            text = cat.label,
+                                            fontSize = 13.5.sp,
+                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(2.dp)
+                                                .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
+                                        )
+                                    }
                                 }
                             }
-                            items(
-                                items = catalogCategories,
-                                key = { "tab_${it.key}" },
-                                contentType = { "category_tab" }
-                            ) { cat ->
-                                val isSelected = cat.key in activeCategories
-                                Column(
+
+                            if (showCategorySlider) {
+                                Spacer(
                                     modifier = Modifier
-                                        .width(IntrinsicSize.Max)
-                                        .heightIn(min = 48.dp)
-                                        .semantics {
-                                            role = Role.Tab
-                                            selected = isSelected
-                                            stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                                        .height(2.5.dp)
+                                        .drawBehind {
+                                            val layoutInfo = categoryListState.layoutInfo
+                                            val totalItems = layoutInfo.totalItemsCount
+                                            val visibleItems = layoutInfo.visibleItemsInfo
+                                            if (totalItems > 0 && visibleItems.isNotEmpty() && size.width > 0f && size.height > 0f) {
+                                                val avgItemWidth = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
+                                                val viewportWidth = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
+                                                    .coerceAtLeast(1)
+                                                    .toFloat()
+                                                val estimatedTotalWidth = (avgItemWidth * totalItems).coerceAtLeast(viewportWidth)
+                                                val thumbFraction = (viewportWidth / estimatedTotalWidth).coerceIn(0.18f, 1f)
+                                                val maxScroll = (estimatedTotalWidth - viewportWidth).coerceAtLeast(1f)
+                                                val currentScroll = (categoryListState.firstVisibleItemIndex * avgItemWidth) +
+                                                    categoryListState.firstVisibleItemScrollOffset
+                                                val progress = when {
+                                                    !categoryListState.canScrollBackward -> 0f
+                                                    !categoryListState.canScrollForward -> 1f
+                                                    else -> (currentScroll / maxScroll).coerceIn(0f, 1f)
+                                                }
+                                                val thumbWidth = size.width * thumbFraction
+                                                val thumbX = (size.width - thumbWidth) * progress
+                                                val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
+                                                drawRoundRect(
+                                                    color = sliderTrackColor,
+                                                    cornerRadius = cornerRadius
+                                                )
+                                                drawRoundRect(
+                                                    color = sliderThumbColor,
+                                                    topLeft = Offset(thumbX, 0f),
+                                                    size = Size(thumbWidth, size.height),
+                                                    cornerRadius = cornerRadius
+                                                )
+                                            }
                                         }
-                                        .clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            viewModel.toggleCategory(cat.key)
-                                        },
-                                    verticalArrangement = Arrangement.Bottom,
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = cat.label,
-                                        fontSize = 13.5.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
-                                    )
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(2.dp)
-                                            .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
-                                    )
-                                }
+                                )
                             }
                         }
 

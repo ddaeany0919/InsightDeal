@@ -69,6 +69,7 @@ import HeaderMoreMenu from "./components/HeaderMoreMenu";
 import FilterDrawerModal, {
   type AppliedFilterDraft,
 } from "./components/FilterDrawerModal";
+import CategoryTabSlider from "./components/CategoryTabSlider";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -3371,29 +3372,12 @@ export default function Home() {
           <h1 className="sr-only">실시간 핫딜 모아보기</h1>
 
           <div className="category-action-bar">
-            <div
-              className="category-underline-tabs"
-              role="group"
-              aria-label="카테고리 필터"
-            >
-              {categories.map((cat) => {
-                const isCatActive =
-                  cat.key === "전체"
-                    ? selectedCategories.length === 0
-                    : selectedCategories.includes(cat.key);
-                return (
-                  <button
-                    key={cat.key}
-                    type="button"
-                    aria-pressed={isCatActive}
-                    className={`category-underline-tab ${isCatActive ? "active" : ""}`}
-                    onClick={() => handleCategoryToggle(cat.key)}
-                  >
-                    <span>{cat.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <CategoryTabSlider
+              categories={categories}
+              selectedCategories={selectedCategories}
+              onToggleCategory={handleCategoryToggle}
+              isTossMiniApp={isTossMiniApp}
+            />
 
             <div className="category-right-actions">
               <button
