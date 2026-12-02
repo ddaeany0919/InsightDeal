@@ -476,6 +476,33 @@ describe("M1 UI/UX 전면 개편 회귀 검증 (F1~F6)", () => {
     expect(naverContainer.querySelector(".deal-meta-shop")).toHaveClass(
       "deal-meta-shop--emerald"
     );
+
+    // 진행 중 인기 딜(honeyScore >= 100)은 고대비 오렌지-레드 배지 클래스(is-hot)와 aria-hidden 불꽃 아이콘을 함께 렌더링한다
+    const hotDeal = buildDeal(890, {
+      isClosed: false,
+      honeyScore: 150,
+      title: "[쿠팡] 고대비 인기 배지 검증 딜",
+    });
+    const { container: hotContainer } = render(
+      <DealCard
+        deal={hotDeal}
+        appliedSearch=""
+        isMounted={true}
+        currentTime={Date.now()}
+        isWishlisted={false}
+        isAlertSet={false}
+        onSelectDeal={vi.fn()}
+        onToggleAlert={vi.fn()}
+        onToggleWishlist={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+    const hotBadge = hotContainer.querySelector(".deal-thumb-badge--hot");
+    expect(hotBadge).not.toBeNull();
+    expect(hotBadge).toHaveClass("deal-thumb-badge", "deal-thumb-badge--hot", "is-hot");
+    expect(hotBadge).toHaveTextContent("인기");
+    expect(hotBadge?.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    expect(hotContainer.querySelector(".deal-thumb-badge--closed")).toBeNull();
   });
 
   it("F5: 새 핫딜 폴링 감지 시 다크 캡슐('방금 새 핫딜 N건 도착 ↑')을 렌더링하고 클릭 시 상단 리로드한다", async () => {

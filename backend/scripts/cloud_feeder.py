@@ -134,6 +134,114 @@ async def _send_feeder_heartbeat(
 _SEEN_DETAIL_CACHE: dict[tuple[str, str], dict] = {}
 _CACHE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "feeder_seen_cache.json")
 
+_LOW_QUALITY_IMG_TOKENS = (
+    "filesn/cache/thumb",
+    "filesn/",
+    "_70x50",
+    "_120x90",
+    "_150x150",
+    "crop.webp",
+    "thumb.php",
+    "_thumb",
+    "thumb/",
+    "small_",
+    "noimg",
+    "no_image",
+    "placeholder",
+)
+
+
+def _is_low_quality_image_url(img_url: str | None) -> bool:
+    u = (img_url or "").strip().lower()
+    if not u:
+        return True
+    return any(tok in u for tok in _LOW_QUALITY_IMG_TOKENS)
+
+
+def _extract_board_and_post_id(u: str) -> tuple[str, int]:
+    if not u:
+        return ("", 0)
+    if "ppomppu.co.kr" in u:
+        m_b = re.search(r"id=(ppomppu\d*)", u)
+        m_n = re.search(r"no=(\d+)", u)
+        if m_b and m_n:
+            return (m_b.group(1), int(m_n.group(1)))
+    elif "fmkorea.com/" in u:
+        m_n = re.search(r"fmkorea\.com/(?:index\.php\?.*?document_srl=)?(\d{7,12})", u)
+        if m_n:
+            return ("fmkorea", int(m_n.group(1)))
+    elif "quasarzone.com" in u:
+        m_b = re.search(r"quasarzone\.com/bbs/([^/?#]+)/views/(\d+)", u)
+        if m_b:
+            return (f"quasarzone:{m_b.group(1)}", int(m_b.group(2)))
+        m_n = re.search(r"/views/(\d+)", u)
+        if m_n:
+            return ("quasarzone", int(m_n.group(1)))
+    elif "ruliweb.com" in u:
+        m_n = re.search(r"/read/(\d+)", u)
+        if m_n:
+            return ("ruliweb", int(m_n.group(1)))
+    elif "clien.net" in u:
+        m_n = re.search(r"/jirum/(\d+)", u)
+        if m_n:
+            return ("clien", int(m_n.group(1)))
+    elif "bbasak.com" in u:
+        m_b = re.search(r"bo_table=(bbasak\d+)", u)
+        m_n = re.search(r"wr_id=(\d+)", u)
+        if m_b and m_n:
+            return (m_b.group(1), int(m_n.group(1)))
+    return ("", 0)
+
+
+def _compute_safe_post_id_window(id_list: list[int]) -> tuple[int, int] | None:
+    """상단 공지·공동구매·끌올 등 과거 ID 이상치를 배제하고 최신 밀집 구간의 (floor_id, ceil_id)를 산출합니다."""
+    if len(id_list) < 18:
+        return None
+    sorted_ids = sorted(set(int(x) for x in id_list if int(x) > 0))
+    if len(sorted_ids) < 18:
+        return None
+
+    mid_idx = len(sorted_ids) // 2
+    upper_span = max(15, sorted_ids[-1] - sorted_ids[mid_idx])
+    gap_threshold = max(25, int(upper_span * 1.5))
+
+    cluster_start = 0
+    for idx in range(mid_idx, 0, -1):
+        if (sorted_ids[idx] - sorted_ids[idx - 1]) > gap_threshold:
+            cluster_start = idx
+            break
+
+    cluster = sorted_ids[cluster_start:]
+    if len(cluster) < 15:
+        return None
+    return (cluster[1], cluster[-1])
+
+
+def _find_vanished_post_candidates(
+    page_board_ids: dict[str, list[int]],
+    seen_page_urls: set[str],
+    seen_cache: dict[tuple[str, str], dict],
+    cache_pf: str,
+    is_cloud_env: bool = False,
+    max_candidates: int = 8,
+) -> list[tuple[str, dict, str, int]]:
+    candidates: list[tuple[str, dict, str, int]] = []
+    for b_key, id_list in page_board_ids.items():
+        if b_key.startswith("quasarzone") and is_cloud_env:
+            continue
+        window = _compute_safe_post_id_window(id_list)
+        if not window:
+            continue
+        floor_id, ceil_id = window
+        for (c_pf, c_url), c_val in list(seen_cache.items()):
+            if c_pf != cache_pf or c_val.get("is_closed") or not c_val.get("title"):
+                continue
+            cb_key, cp_id = _extract_board_and_post_id(c_url)
+            if cb_key == b_key and (floor_id < cp_id < ceil_id) and c_url not in seen_page_urls:
+                candidates.append((c_url, c_val, f"{floor_id}~{ceil_id}", cp_id))
+    candidates.sort(key=lambda x: x[3], reverse=True)
+    return candidates[:max_candidates]
+
 
 def _load_local_seen_cache():
     import json, os
@@ -615,78 +723,58 @@ async def scrape_and_push_once():
                                     "_page_no": 1,
                                 })
 
-                        # 2.6 [게시글 삭제(Post Vanished) 감지 - 고유 Post ID 단조 증가 범위 기반]:
-                        # 각 게시판의 고유 게시글 번호(Post ID)는 단조 증가하므로, 현재 1페이지 목록의 (최소 ID ~ 최대 ID) 범위 사이에
-                        # 위치한 활성 게시글(is_closed=False)이 1페이지 목록에서 증발했다면 2페이지로 밀려난 것이 아니라
-                        # 작성자/관리자에 의해 실제 삭제된 게시글임이 수학적으로 보장됩니다.
-                        def _extract_board_and_post_id(u: str) -> tuple[str, int]:
-                            if not u:
-                                return ("", 0)
-                            if "ppomppu.co.kr" in u:
-                                m_b = re.search(r"id=(ppomppu\d*)", u)
-                                m_n = re.search(r"no=(\d+)", u)
-                                if m_b and m_n:
-                                    return (m_b.group(1), int(m_n.group(1)))
-                            elif "fmkorea.com/" in u:
-                                m_n = re.search(r"fmkorea\.com/(?:index\.php\?.*?document_srl=)?(\d{7,12})", u)
-                                if m_n:
-                                    return ("fmkorea", int(m_n.group(1)))
-                            elif "quasarzone.com" in u:
-                                m_n = re.search(r"/views/(\d+)", u)
-                                if m_n:
-                                    return ("quasarzone", int(m_n.group(1)))
-                            elif "ruliweb.com" in u:
-                                m_n = re.search(r"/read/(\d+)", u)
-                                if m_n:
-                                    return ("ruliweb", int(m_n.group(1)))
-                            elif "clien.net" in u:
-                                m_n = re.search(r"/jirum/(\d+)", u)
-                                if m_n:
-                                    return ("clien", int(m_n.group(1)))
-                            elif "bbasak.com" in u:
-                                m_b = re.search(r"bo_table=(bbasak\d+)", u)
-                                m_n = re.search(r"wr_id=(\d+)", u)
-                                if m_b and m_n:
-                                    return (m_b.group(1), int(m_n.group(1)))
-                            return ("", 0)
-
+                        # 2.6 [게시글 삭제(Post Vanished) 감지 - 이상치 배제 ID 구간 + 원글 실물 검증 이중 가드]:
+                        # 상단 공동구매/끌올글의 과거 ID 이상치를 제외한 최신 밀집 구간(floor_id~ceil_id)에서 빠진
+                        # 후보에 대해, 반드시 원글 상세 조회로 실제 삭제(404/삭제 안내/종료)가 확인된 건만 마감 처리합니다.
                         page_board_ids: dict[str, list[int]] = {}
                         for p_u in seen_page_urls:
                             b_key, p_id = _extract_board_and_post_id(p_u)
                             if b_key and p_id > 0:
                                 page_board_ids.setdefault(b_key, []).append(p_id)
 
-                        for b_key, id_list in page_board_ids.items():
-                            # 텔레그램 큐레이션 브릿지(퀘이사존 클라우드 9~11건 등)처럼 일부 게시글만 발췌하는 소스는
-                            # 전체 1페이지 전수 목록이 아니므로 증발 감지 대상에서 제외하고, 최소 18건 이상의 정식 1페이지 목록에만 적용!
-                            if len(id_list) < 18 or (b_key == "quasarzone" and IS_CLOUD_ENV):
+                        vanished_candidates = _find_vanished_post_candidates(
+                            page_board_ids,
+                            seen_page_urls,
+                            _SEEN_DETAIL_CACHE,
+                            cache_pf,
+                            is_cloud_env=IS_CLOUD_ENV,
+                            max_candidates=8,
+                        )
+                        for c_url, c_val, id_range_str, cp_id in vanished_candidates:
+                            if IS_CLOUD_ENV and is_relay_blocked(c_url)[0]:
                                 continue
-                            sorted_ids = sorted(id_list)
-                            # 하단 경계 흔들림 방지를 위해 하위 2번째 ID를 바닥(floor)으로 설정
-                            floor_id = sorted_ids[1]
-                            ceil_id = sorted_ids[-1]
-                            for (c_pf, c_url), c_val in list(_SEEN_DETAIL_CACHE.items()):
-                                if c_pf != cache_pf or c_val.get("is_closed") or not c_val.get("title"):
-                                    continue
-                                cb_key, cp_id = _extract_board_and_post_id(c_url)
-                                if cb_key == b_key and (floor_id < cp_id < ceil_id) and c_url not in seen_page_urls:
-                                    logger.info(f"🗑️ [{display_name}] 1페이지 범위({floor_id}~{ceil_id}) 내 게시글 삭제 감지(ID={cp_id}) -> 자동 마감 처리: {c_val.get('title')} ({c_url})")
-                                    items.append({
-                                        "title": c_val["title"],
-                                        "url": c_url,
-                                        "price": int(c_val.get("price") or 0),
-                                        "currency": c_val.get("currency") or "KRW",
-                                        "content_html": c_val.get("content_html") or "",
-                                        "ecommerce_link": c_val.get("ecommerce_link") or "",
-                                        "image_url": c_val.get("image_url") or "",
-                                        "shipping_fee": c_val.get("shipping_fee") or "",
-                                        "is_closed": True,
-                                        "is_super_hotdeal": bool(c_val.get("is_super_hotdeal", False)),
-                                        "like_count": int(c_val.get("like_count") or 0),
-                                        "view_count": int(c_val.get("view_count") or 1500),
-                                        "comment_count": int(c_val.get("comment_count") or 0),
-                                        "_page_no": 1,
-                                    })
+                            try:
+                                det_check = await sc.get_detail(c_url, c_val.get("title", ""))
+                            except Exception:
+                                det_check = {}
+                            last_status = getattr(sc, "_last_http_status", None)
+                            if last_status in (429, 430):
+                                logger.info(f"⏳ [{display_name}] 삭제 후보 검증 중 레이트리밋({last_status}) 감지 -> 나머지 후보 마감 보류")
+                                break
+                            confirmed_closed = (
+                                (isinstance(det_check, dict) and bool(det_check.get("is_closed")))
+                                or last_status == 404
+                            )
+                            if confirmed_closed:
+                                logger.info(f"🗑️ [{display_name}] 범위({id_range_str}) 내 게시글 삭제/종료 실물 확인(ID={cp_id}) -> 자동 마감 처리: {c_val.get('title')} ({c_url})")
+                                items.append({
+                                    "title": c_val["title"],
+                                    "url": c_url,
+                                    "price": int(c_val.get("price") or 0),
+                                    "currency": c_val.get("currency") or "KRW",
+                                    "content_html": c_val.get("content_html") or "",
+                                    "ecommerce_link": c_val.get("ecommerce_link") or "",
+                                    "image_url": c_val.get("image_url") or "",
+                                    "shipping_fee": c_val.get("shipping_fee") or "",
+                                    "is_closed": True,
+                                    "is_super_hotdeal": bool(c_val.get("is_super_hotdeal", False)),
+                                    "like_count": int(c_val.get("like_count") or 0),
+                                    "view_count": int(c_val.get("view_count") or 1500),
+                                    "comment_count": int(c_val.get("comment_count") or 0),
+                                    "_page_no": 1,
+                                })
+                            else:
+                                logger.debug(f"🛡️ [{display_name}] 범위({id_range_str}) 내 미노출(ID={cp_id})이나 원글 생존/조회불가로 마감 보류: {c_url}")
 
                         enriched = []
                         skipped_count = 0
@@ -720,7 +808,14 @@ async def scrape_and_push_once():
                                 )
                                 is_new_ecom_valid_direct = bool(new_ecom) and not is_search_or_community_url(new_ecom)
 
-                                is_missing_cached_img = not (cached_detail.get("image_url") or item.get("image_url"))
+                                cached_img_str = str(cached_detail.get("image_url") or "").strip()
+                                item_img_str = str(item.get("image_url") or "").strip()
+                                is_missing_cached_img = not (cached_img_str or item_img_str)
+                                is_upgraded_from_lowres_img = (
+                                    _is_low_quality_image_url(cached_img_str)
+                                    and bool(item_img_str)
+                                    and not _is_low_quality_image_url(item_img_str)
+                                )
                                 cached_html_str = str(cached_detail.get("content_html") or "").strip()
                                 cached_title_str = str(cached_detail.get("title") or "").strip()
                                 is_truncated_ppomppu = (
@@ -738,18 +833,24 @@ async def scrape_and_push_once():
                                     ("ruliweb.com" in item_url)
                                     and bool(re.search(r"(?:\.{2,}|…)\s*$", cached_title_str))
                                 )
+                                is_fmkorea_lowres_cache = (
+                                    "fmkorea.com" in item_url
+                                    and _is_low_quality_image_url(cached_img_str)
+                                )
                                 is_truncated_on_local = (
                                     (not IS_CLOUD_ENV)
                                     and (
                                         cached_title_str.endswith("...")
                                         or "<p>출처:" in cached_html_str
                                         or is_truncated_ppomppu
+                                        or is_fmkorea_lowres_cache
                                     )
                                 )
                                 retry_count = int(cached_detail.get("detail_retry_count") or 0)
                                 last_attempt_ts = float(cached_detail.get("detail_last_attempt_ts") or 0.0)
+                                max_retry_cap = 6 if is_fmkorea_lowres_cache else 2
                                 can_retry_truncated = (
-                                    retry_count < 2
+                                    retry_count < max_retry_cap
                                     and (time.time() - last_attempt_ts) >= 1800
                                     and not is_relay_blocked(item_url)[0]
                                 )
@@ -767,6 +868,7 @@ async def scrape_and_push_once():
                                     or (new_likes - old_likes >= 3)
                                     or (is_new_ecom_valid_direct and is_old_ecom_empty_or_search)
                                     or is_missing_cached_img
+                                    or is_upgraded_from_lowres_img
                                 )
                                 if not status_changed:
                                     skipped_count += 1
@@ -791,15 +893,21 @@ async def scrape_and_push_once():
                                     if cached_detail.get("currency"):
                                         item["currency"] = cached_detail["currency"]
 
-                                for k in ("content_html", "image_url", "shipping_fee", "options_data", "has_options"):
+                                for k in ("content_html", "shipping_fee", "options_data", "has_options"):
                                     v = cached_detail.get(k)
                                     if v and not item.get(k):
                                         item[k] = v
+                                cached_img_val = cached_detail.get("image_url") or ""
+                                if cached_img_val and (
+                                    not item.get("image_url")
+                                    or (_is_low_quality_image_url(item.get("image_url")) and not _is_low_quality_image_url(cached_img_val))
+                                ):
+                                    item["image_url"] = cached_img_val
 
-                                if not item.get("image_url"):
+                                if not item.get("image_url") or _is_low_quality_image_url(item.get("image_url")):
                                     try:
                                         img_fb = await sc.fetch_og_image(item.get("ecommerce_link", ""), item.get("title", ""))
-                                        if img_fb:
+                                        if img_fb and not _is_low_quality_image_url(img_fb):
                                             item["image_url"] = img_fb
                                             cached_detail["image_url"] = img_fb
                                     except Exception:
@@ -851,8 +959,9 @@ async def scrape_and_push_once():
                                 if is_ppomppu:
                                     need_detail = (item_page_no == 1) or (not has_full_content) or (not has_direct_ecom) or (not item.get("image_url"))
                                 else:
-                                    need_detail = (item_page_no == 1) or (not item.get("image_url")) or (not content_txt) or ("<p>출처:" in content_txt)
-                                    if content_txt and ("<p>출처:" not in content_txt) and item.get("image_url"):
+                                    has_hd_img = bool(item.get("image_url")) and not _is_low_quality_image_url(item.get("image_url"))
+                                    need_detail = (item_page_no == 1) or (not has_hd_img) or (not content_txt) or ("<p>출처:" in content_txt)
+                                    if content_txt and ("<p>출처:" not in content_txt) and has_hd_img:
                                         need_detail = False
 
                             # 다중 상품/모음전 패턴 게시글 감지 (모음, 골라담기, 외 \d+, 공구, 총정리, \d+종 등)
@@ -877,18 +986,28 @@ async def scrape_and_push_once():
                                 if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url"))
                                 else 1
                             )
-                            target_details = items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail
-                            detail_sem = asyncio.Semaphore(3 if IS_CLOUD_ENV else 5)
+                            target_details = items_needing_detail[:15] if IS_CLOUD_ENV else (items_needing_detail[:12] if name == "fmkorea" else items_needing_detail)
+                            detail_sem = asyncio.Semaphore(1 if name == "fmkorea" else (3 if IS_CLOUD_ENV else 5))
+                            fm_rate_limited = False
 
                             async def fetch_one_detail(it):
+                                nonlocal fm_rate_limited
+                                if fm_rate_limited and name == "fmkorea":
+                                    return it
                                 async with detail_sem:
+                                    if fm_rate_limited and name == "fmkorea":
+                                        return it
                                     try:
                                         det = await sc.get_detail(it["url"], it.get("title", ""))
+                                        if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):
+                                            fm_rate_limited = True
                                         if det:
                                             for k, v in det.items():
                                                 if k == "price" and (not v or v == 0) and it.get("price", 0) > 0:
                                                     continue
                                                 if k == "currency" and (not det.get("price") or det.get("price") == 0) and it.get("currency"):
+                                                    continue
+                                                if k == "image_url" and _is_low_quality_image_url(v) and it.get("image_url") and not _is_low_quality_image_url(it.get("image_url")):
                                                     continue
                                                 if v is not None and v != "":
                                                     it[k] = v
@@ -906,10 +1025,10 @@ async def scrape_and_push_once():
                                                     it["has_options"] = True
                                             except Exception:
                                                 pass
-                                        if not it.get("image_url"):
+                                        if not it.get("image_url") or _is_low_quality_image_url(it.get("image_url")):
                                             try:
                                                 img_fb = await sc.fetch_og_image(it.get("ecommerce_link", ""), it.get("title", ""))
-                                                if img_fb:
+                                                if img_fb and not _is_low_quality_image_url(img_fb):
                                                     it["image_url"] = img_fb
                                             except Exception:
                                                 pass
@@ -939,11 +1058,11 @@ async def scrape_and_push_once():
                             overflow_items = items_needing_detail[len(target_details):]
                             if overflow_items:
                                 async def fill_overflow_image(it):
-                                    if not it.get("image_url"):
+                                    if not it.get("image_url") or _is_low_quality_image_url(it.get("image_url")):
                                         async with detail_sem:
                                             try:
                                                 img_fb = await sc.fetch_og_image(it.get("ecommerce_link", ""), it.get("title", ""))
-                                                if img_fb:
+                                                if img_fb and not _is_low_quality_image_url(img_fb):
                                                     it["image_url"] = img_fb
                                             except Exception:
                                                 pass
@@ -967,7 +1086,8 @@ async def scrape_and_push_once():
                             if not item.get("content_html"):
                                 shop_txt = item.get("shop_name") or display_name
                                 ship_txt = item.get("shipping_fee") or ""
-                                img_tag = f'<p><img src="{item["image_url"]}" alt="thumbnail" /></p>' if item.get("image_url") else ""
+                                has_valid_preview_img = bool(item.get("image_url")) and not _is_low_quality_image_url(item.get("image_url"))
+                                img_tag = f'<p><img src="{item["image_url"]}" alt="thumbnail" /></p>' if has_valid_preview_img else ""
                                 item["content_html"] = f"{img_tag}<p><strong>{item.get('title', '')}</strong></p><p>출처: {shop_txt} {ship_txt}</p>"
 
                             item["title"] = item.get("title") or ""

@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -4453,11 +4454,6 @@ fun DealCardComposable(
     val isHotBadge = remember(deal.id, deal.aiSummary, deal.honeyScore, deal.tags) {
         isSuperHot || HomeViewModel.isPopularDeal(deal)
     }
-    val topStartBadgeLabel = when {
-        deal.isClosed -> "종료"
-        isHotBadge -> "인기"
-        else -> null
-    }
     val highlightBg = if (isDark) Color(0x4DFFB74D) else Color(0xFFFFF3BF)
     val highlightFg = if (isDark) Color(0xFFFFE082) else Color(0xFF7C2D12)
     val highlightedTitle = remember(resolvedShopTitle.cleanTitle, highlightKeyword, isDark) {
@@ -4542,8 +4538,8 @@ fun DealCardComposable(
                                 )
                             }
 
-                            // 좌상단 다크 캡슐 배지 최대 1개 ("종료" 우선, 아니면 인기 딜만 "인기")
-                            if (topStartBadgeLabel != null) {
+                            // 좌상단 핵심 배지 최대 1개 ("종료" 차분한 다크 캡슐 vs "인기" 고대비 오렌지-레드 캡슐)
+                            if (deal.isClosed) {
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopStart)
@@ -4554,7 +4550,7 @@ fun DealCardComposable(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text(
-                                        text = topStartBadgeLabel,
+                                        text = "종료",
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -4563,6 +4559,13 @@ fun DealCardComposable(
                                         style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                                     )
                                 }
+                            } else if (isHotBadge) {
+                                HomeHotDealBadge(
+                                    compact = false,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(6.dp)
+                                )
                             }
 
                             // 좌측 88.dp 썸네일 우상단 반투명 다크 원형 미니 하트 (찜 시 레드 팝)
@@ -5773,6 +5776,55 @@ fun HomeCompactDealCardSkeleton() {
 }
 
 /**
+ * 썸네일 좌상단 및 컴팩트 카드 메타 라인에서 공통 사용하는 고대비 "인기" 배지.
+ * 라이트/다크/AMOLED 및 어두운·밝은 썸네일 위에서도 4.5:1+ 명암비(>=4.8:1)를 유지한다.
+ */
+@Composable
+private fun HomeHotDealBadge(
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val badgeShape = RoundedCornerShape(999.dp)
+    val badgeGradient = remember {
+        Brush.horizontalGradient(
+            listOf(Color(0xFFD4380D), Color(0xFFDC2626))
+        )
+    }
+    Row(
+        modifier = modifier
+            .then(
+                if (compact) Modifier
+                else Modifier.shadow(elevation = 3.dp, shape = badgeShape, clip = false)
+            )
+            .clip(badgeShape)
+            .background(badgeGradient)
+            .border(0.75.dp, Color.White.copy(alpha = 0.25f), badgeShape)
+            .padding(
+                horizontal = if (compact) 5.dp else 7.dp,
+                vertical = if (compact) 1.5.dp else 2.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.LocalFireDepartment,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(if (compact) 10.dp else 11.dp)
+        )
+        Text(
+            text = "인기",
+            color = Color.White,
+            fontSize = if (compact) 9.5.sp else 10.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+            softWrap = false,
+            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+        )
+    }
+}
+
+/**
  * 슬림 컴팩트 1줄 보기 카드 (48dp 썸네일 + 1줄 제목 + 가격 + 핵심 배지 최대 2개 + 48dp 더보기 버튼)
  */
 @Composable
@@ -5999,9 +6051,12 @@ fun CompactDealCardComposable(
                         overflow = TextOverflow.Ellipsis
                     )
 
+                    if (!deal.isClosed && isSuperHot) {
+                        HomeHotDealBadge(compact = true)
+                    }
+
                     val compactStatusLabel = when {
                         deal.isClosed -> "종료"
-                        isSuperHot -> "인기"
                         displayShipping == "무료" -> "무료배송"
                         deal.isSearchFallback -> "검색이동"
                         else -> null
@@ -6014,7 +6069,6 @@ fun CompactDealCardComposable(
                         compactStatusLabel,
                         compactAppBadge,
                         deal.isClosed,
-                        isSuperHot,
                         isDark
                     ) {
                         buildAnnotatedString {
@@ -6036,11 +6090,7 @@ fun CompactDealCardComposable(
                                         append(" · ")
                                     }
                                 }
-                                val statusColor = when {
-                                    deal.isClosed -> semantic.danger
-                                    isSuperHot -> if (isDark) Color(0xFFFB7185) else Color(0xFFE11D48)
-                                    else -> compactMutedColor
-                                }
+                                val statusColor = if (deal.isClosed) semantic.danger else compactMutedColor
                                 withStyle(SpanStyle(color = statusColor, fontWeight = FontWeight.SemiBold)) {
                                     append(compactStatusLabel)
                                 }

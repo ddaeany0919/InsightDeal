@@ -1949,7 +1949,7 @@ class AggregatorService:
                 return True
             ul = u.lower()
             return any(k in ul for k in (
-                'filesn/', '_70x50', 'crop.webp', '_thumb', 'thumb/', 'small_', 'zboard/data/ppomppu'
+                'filesn/', '_70x50', 'crop.webp', 'thumb.php', '_thumb', 'thumb/', 'small_', 'zboard/data/ppomppu'
             ))
 
         def _is_community_hosted_img(u: str) -> bool:
@@ -2012,7 +2012,7 @@ class AggregatorService:
         if image_url and _is_banned_placeholder_img(image_url):
             image_url = ""
             scraped_data["image_url"] = ""
-        if not image_url and ecommerce_url:
+        if (not image_url or _is_search_fallback_img(image_url)) and ecommerce_url:
             canon_img_key = extract_canonical_product_key(ecommerce_url)
             key_parts = canon_img_key.split("_") if canon_img_key else []
             prod_token = key_parts[1] if len(key_parts) >= 2 else ""
@@ -2036,7 +2036,7 @@ class AggregatorService:
                     best_small = ""
                     for cand in cands:
                         cand_img = (cand.image_url or "").strip()
-                        if not cand_img or _is_banned_placeholder_img(cand_img):
+                        if not cand_img or _is_banned_placeholder_img(cand_img) or _is_search_fallback_img(cand_img):
                             continue
                         cand_key = extract_canonical_product_key(cand.ecommerce_link or "")
                         if cand_key == canon_img_key or (
@@ -2056,6 +2056,39 @@ class AggregatorService:
                         scraped_data["image_url"] = shared_img
                 except Exception as _share_err:
                     logger.debug(f"Shared product image lookup error: {_share_err}")
+        if (not image_url or _is_search_fallback_img(image_url)) and raw_title:
+            def _find_cross_community_hd_image_sync() -> tuple[str, str]:
+                from datetime import timedelta
+                cutoff = datetime.utcnow() - timedelta(days=14)
+                cands = (
+                    self.db.query(Deal)
+                    .options(defer(Deal.content_html), defer(Deal.search_keywords))
+                    .filter(
+                        Deal.title == raw_title,
+                        Deal.image_url.isnot(None),
+                        Deal.image_url != "",
+                        Deal.indexed_at >= cutoff,
+                    )
+                    .order_by(Deal.indexed_at.desc(), Deal.id.desc())
+                    .limit(10)
+                    .all()
+                )
+                for cand in cands:
+                    cand_img = (cand.image_url or "").strip()
+                    if cand_img and not _is_search_fallback_img(cand_img):
+                        return cand_img, (cand.ecommerce_link or "").strip()
+                return "", ""
+
+            try:
+                cross_img, cross_ecom = await self._run_db_sync(_find_cross_community_hd_image_sync)
+                if cross_img:
+                    image_url = cross_img
+                    scraped_data["image_url"] = cross_img
+                if cross_ecom and not ecommerce_url:
+                    ecommerce_url = cross_ecom
+                    scraped_data["ecommerce_link"] = cross_ecom
+            except Exception as _cross_err:
+                logger.debug(f"Cross-community image lookup error: {_cross_err}")
 
         # 2. 중복 및 롤링 윈도우 클러스터링 체크 (Upsert 로직의 핵심)
         def _find_exact_or_title_duplicates_sync() -> list[Deal]:
@@ -2422,7 +2455,7 @@ class AggregatorService:
                  # 📸 [고화질 이미지 덮어쓰기 가드]
                  # 기존에 이미지가 없거나, 기존 이미지가 찌그러진 저화질 썸네일/검색폴백이고 새 이미지는 고화질 원본인 경우 강제 갱신!
                  is_low_quality = lambda u: _is_search_fallback_img(u) or any(
-                     x in u.lower() for x in ['_thumb', 'thumb/', 'small_', '_70x50', '_120x90', '_150x150', 'crop.webp', 'filesn', 'zboard/data/ppomppu']
+                     x in u.lower() for x in ['_thumb', 'thumb/', 'small_', '_70x50', '_120x90', '_150x150', 'crop.webp', 'thumb.php', 'filesn', 'zboard/data/ppomppu']
                  )
                  is_high_quality = lambda u: (not _is_search_fallback_img(u)) and any(
                      x in u.lower() for x in [
@@ -2469,6 +2502,9 @@ class AggregatorService:
                      or old_ch_str.endswith("...")
                      or "<p>출처:" in old_ch_str
                      or "뽐뿌 - 사람이 좋아 함께하는 곳" in old_ch_str
+                     or 'alt="thumbnail"' in old_ch_str
+                     or "_70x50.crop.webp" in old_ch_str
+                     or "filesn/cache/thumb" in old_ch_str
                  )
                  is_new_rss_trunc = (
                      len(new_ch_str) == 110

@@ -735,3 +735,253 @@ async def test_cloud_feeder_status_changed_restores_cached_title_and_price(monke
     assert sent_deal["price"] == 1298000
     assert sent_deal["currency"] == "KRW"
 
+
+def test_extract_board_and_post_id_and_safe_window_rejects_pinned_outliers():
+    import backend.scheduler.cloud_feeder as cf
+
+    assert cf._extract_board_and_post_id("https://quasarzone.com/bbs/qb_saleinfo/views/2006064") == (
+        "quasarzone:qb_saleinfo",
+        2006064,
+    )
+    assert cf._extract_board_and_post_id("https://quasarzone.com/bbs/qb_partnersaleinfo/views/298823") == (
+        "quasarzone:qb_partnersaleinfo",
+        298823,
+    )
+
+    # 상단 공동구매(752739) 및 끌올(753516) 이상치가 섞인 뽐뿌 1페이지에서 2~3페이지 글(753560)이 후보가 되지 않아야 함
+    ids_with_outliers = [752739, 753516] + list(range(753582, 753602))
+    window = cf._compute_safe_post_id_window(ids_with_outliers)
+    assert window == (753583, 753601)
+    assert not (window[0] < 753560 < window[1])
+
+
+@pytest.mark.asyncio
+async def test_vanished_post_requires_live_detail_verification(monkeypatch, tmp_path):
+    import backend.scheduler.cloud_feeder as cf
+    from backend.scrapers.ruliweb_scraper import RuliwebScraper
+
+    monkeypatch.setenv("FEEDER_API_TOKEN", "feeder-secret")
+    monkeypatch.setattr(cf, "IS_CLOUD_ENV", True)
+    monkeypatch.setattr(cf, "_CACHE_FILE", str(tmp_path / "feeder_seen_cache.json"))
+    monkeypatch.setattr(cf, "_preload_existing_urls", AsyncMock())
+    monkeypatch.setattr(cf, "_fetch_jsmon_and_hotgusa_enrichment", AsyncMock(return_value={}))
+    monkeypatch.setattr(cf, "_send_feeder_heartbeat", AsyncMock())
+    monkeypatch.setattr(cf, "_rotate_cron_log_if_needed", lambda *a, **kw: None)
+
+    alive_url = "https://bbs.ruliweb.com/market/board/1020/read/109010"
+    blocked_url = "https://bbs.ruliweb.com/market/board/1020/read/109011"
+    deleted_url = "https://bbs.ruliweb.com/market/board/1020/read/109012"
+
+    cf._SEEN_DETAIL_CACHE.clear()
+    for u, title in (
+        (alive_url, "생존 정상 상품"),
+        (blocked_url, "조회 차단 상품"),
+        (deleted_url, "실제 삭제 상품"),
+    ):
+        cf._SEEN_DETAIL_CACHE[("루리웹", u)] = {
+            "title": title,
+            "price": 10000,
+            "currency": "KRW",
+            "content_html": "정상 본문 내용입니다. " * 10,
+            "ecommerce_link": "https://www.11st.co.kr/products/1",
+            "image_url": "https://i1.ruliweb.com/img/26/12/01/ok.webp",
+            "shipping_fee": "무료배송",
+            "is_closed": False,
+            "is_super_hotdeal": False,
+            "like_count": 1,
+            "view_count": 1500,
+            "comment_count": 0,
+        }
+
+    captured_posts = []
+
+    class FakeResp:
+        def __init__(self, status_code, json_data=None):
+            self.status_code = status_code
+            self._json = json_data or {}
+
+        def json(self):
+            return self._json
+
+    class FakeHttpClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def get(self, url, headers=None, **kwargs):
+            return FakeResp(200, {})
+
+        async def post(self, url, json=None, headers=None, **kwargs):
+            captured_posts.append({"url": url, "json": json})
+            return FakeResp(200, {"processed": len((json or {}).get("deals", []))})
+
+    async def fake_run(self, url=None):
+        if isinstance(self, RuliwebScraper):
+            items = []
+            for post_no in range(109001, 109025):
+                if post_no in (109010, 109011, 109012):
+                    continue
+                u = f"https://bbs.ruliweb.com/market/board/1020/read/{post_no}"
+                cf._SEEN_DETAIL_CACHE[("루리웹", u)] = {
+                    "title": f"목록 {post_no}",
+                    "price": 10000,
+                    "currency": "KRW",
+                    "content_html": "정상 본문 내용입니다. " * 10,
+                    "ecommerce_link": "https://www.11st.co.kr/products/1",
+                    "image_url": "https://i1.ruliweb.com/img/26/12/01/ok.webp",
+                    "shipping_fee": "",
+                    "is_closed": False,
+                    "is_super_hotdeal": False,
+                    "like_count": 0,
+                    "view_count": 1500,
+                    "comment_count": 0,
+                }
+                items.append({
+                    "title": f"목록 {post_no}",
+                    "url": u,
+                    "price": 10000,
+                    "currency": "KRW",
+                    "shop_name": "",
+                    "image_url": "https://i1.ruliweb.com/img/26/12/01/ok.webp",
+                    "ecommerce_link": "https://www.11st.co.kr/products/1",
+                    "is_closed": False,
+                    "shipping_fee": "",
+                    "is_super_hotdeal": False,
+                    "like_count": 0,
+                    "view_count": 1500,
+                    "comment_count": 0,
+                    "content_html": "정상 본문 내용입니다. " * 10,
+                })
+            return items
+        return []
+
+    async def fake_get_detail(self, url, title=""):
+        self._last_http_status = 200
+        if url == alive_url:
+            return {"is_closed": False, "content_html": "살아있는 본문"}
+        if url == blocked_url:
+            self._last_http_status = 403
+            return {}
+        if url == deleted_url:
+            self._last_http_status = 404
+            return {"is_closed": True}
+        return {}
+
+    monkeypatch.setattr(cf.httpx, "AsyncClient", FakeHttpClient)
+    from backend.scrapers.base_scraper import AsyncBaseScraper
+    monkeypatch.setattr(AsyncBaseScraper, "run", fake_run)
+    monkeypatch.setattr(RuliwebScraper, "get_detail", fake_get_detail)
+
+    await cf.scrape_and_push_once()
+
+    sent_urls = {
+        d["url"]: d["is_closed"]
+        for p in captured_posts
+        if (p.get("json") or {}).get("community_name") == "ruliweb"
+        for d in p["json"]["deals"]
+    }
+    assert sent_urls.get(deleted_url) is True
+    assert alive_url not in sent_urls
+    assert blocked_url not in sent_urls
+
+
+@pytest.mark.asyncio
+async def test_fmkorea_lowres_thumbnail_guards_across_scraper_worker_feeder_and_aggregator(monkeypatch):
+    import backend.scheduler.cloud_feeder as cf
+    from backend.scrapers.fmkorea_scraper import FmkoreaScraper
+    from backend.scripts.laptop_kr_worker import _is_low_quality_or_missing_image
+    from backend.services.aggregator_service import AggregatorService
+
+    lowres_u = "https://image.fmkorea.com/filesn/cache/thumb/20261201/10612871171_70x50.crop.webp?c=20261201072932"
+    thumb_php_u = "https://www.fmkorea.com/modules/document/thumb.php?file=abc.jpg"
+    hd_u = "https://image.fmkorea.com/files/attach/new5/20261201/10612871171_hd.jpg.webp"
+
+    assert cf._is_low_quality_image_url(lowres_u) is True
+    assert cf._is_low_quality_image_url(thumb_php_u) is True
+    assert cf._is_low_quality_image_url(hd_u) is False
+    assert _is_low_quality_or_missing_image(lowres_u) is True
+    assert _is_low_quality_or_missing_image(thumb_php_u) is True
+    assert _is_low_quality_or_missing_image(hd_u) is False
+
+    # 1. FmkoreaScraper.get_detail()은 본문 내 _70x50 저화질을 건너뛰고 뒤따르는 고화질 본문 이미지를 채택해야 함
+    fm = FmkoreaScraper(7)
+    fm_html = f"""
+    <html><body>
+      <article>
+        <div class="xe_content">
+          <img src="{lowres_u}" />
+          <img src="{hd_u}" />
+          <p>맥콜 제로 + 천연사이다 제로 본문입니다.</p>
+        </div>
+      </article>
+    </body></html>
+    """
+    with monkeypatch.context() as mp:
+        mp.setattr(fm, "fetch_html", AsyncMock(return_value=fm_html))
+        mp.setattr(fm, "fetch_og_image", AsyncMock(return_value=""))
+        det = await fm.get_detail("https://www.fmkorea.com/10612871171", "맥콜 제로")
+        assert det["image_url"] == hd_u
+
+    # 2. 본문에 저화질만 있을 때 fetch_og_image 폴백이 반드시 호출되어 업그레이드해야 함
+    fm_only_lowres_html = f"""
+    <html><body>
+      <div class="hotdeal_info"><a href="https://smartstore.naver.com/test/products/12345">구매</a></div>
+      <article><div class="xe_content"><img src="{lowres_u}" /><p>본문</p></div></article>
+    </body></html>
+    """
+    with monkeypatch.context() as mp:
+        mp.setattr(fm, "fetch_html", AsyncMock(return_value=fm_only_lowres_html))
+        og_mock = AsyncMock(return_value="https://shop-phinf.pstatic.net/2026/hd_og.jpg")
+        mp.setattr(fm, "fetch_og_image", og_mock)
+        det2 = await fm.get_detail("https://www.fmkorea.com/10612871171", "맥콜 제로")
+        assert og_mock.await_count == 1
+        assert det2["image_url"] == "https://shop-phinf.pstatic.net/2026/hd_og.jpg"
+
+    # 3. AggregatorService가 타 커뮤니티 동일 제목 고화질 이미지로 펨코 저화질 썸네일을 자동 업그레이드하고 스텁 본문을 교체하는지 검증
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = TestingSession()
+    try:
+        c_pp = Community(id=1, name="ppomppu", display_name="뽐뿌", base_url="https://www.ppomppu.co.kr")
+        c_fm = Community(id=7, name="fmkorea", display_name="펨코", base_url="https://www.fmkorea.com")
+        db.add_all([c_pp, c_fm])
+        db.flush()
+        db.add(
+            Deal(
+                source_community_id=1,
+                title="맥콜 제로 + 천연사이다 제로 250ml X 각30캔 (총60캔)",
+                post_link="https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu&no=999001",
+                ecommerce_link="https://brand.naver.com/test/products/777",
+                price="22780",
+                image_url="https://cdn4.ppomppu.co.kr/zboard/data3/2026/1201/hd_mccol.jpg",
+                is_closed=False,
+            )
+        )
+        db.commit()
+
+        agg = AggregatorService(db)
+        created = await agg.process_scraped_deal(
+            7,
+            {
+                "title": "맥콜 제로 + 천연사이다 제로 250ml X 각30캔 (총60캔)",
+                "url": "https://www.fmkorea.com/10612871171",
+                "price": 22780,
+                "currency": "KRW",
+                "ecommerce_link": "",
+                "image_url": lowres_u,
+                "content_html": f'<p><img src="{lowres_u}" alt="thumbnail" /></p><p>출처: 네이버 </p>',
+                "is_closed": False,
+            },
+        )
+        assert created is not None
+        assert created.image_url == "https://cdn4.ppomppu.co.kr/zboard/data3/2026/1201/hd_mccol.jpg"
+        assert created.ecommerce_link == "https://brand.naver.com/test/products/777"
+    finally:
+        db.close()
+

@@ -6,6 +6,25 @@ from backend.scrapers.base_scraper import AsyncBaseScraper
 
 logger = logging.getLogger(__name__)
 
+_LOWRES_FMKOREA_IMG_TOKENS = (
+    "filesn/cache/thumb",
+    "filesn/",
+    "crop.webp",
+    "_70x50",
+    "_120x90",
+    "_150x150",
+    "_thumb",
+    "thumb.php",
+)
+
+
+def _is_lowres_fmkorea_img(src: str) -> bool:
+    if not src:
+        return False
+    low = src.lower()
+    return any(tok in low for tok in _LOWRES_FMKOREA_IMG_TOKENS)
+
+
 class FmkoreaScraper(AsyncBaseScraper):
     def __init__(self, community_id: int):
         # 펨코는 Cloudflare 방어가 강하므로 동시성을 1로 제한하고 딜레이를 대폭 늘립니다.
@@ -284,6 +303,7 @@ class FmkoreaScraper(AsyncBaseScraper):
                         ecommerce_link = "https://" + url_matches2[0]
                 
         image_url = ""
+        lowres_fallback_img = ""
         # 펨코 본문 영역 (.xe_content or .rd_body)에서 고해상도 실제 이미지를 정밀 추출
         content_area = soup.select_one('article .xe_content') or soup.select_one('.rd_body .xe_content') or soup.select_one('.xe_content') or soup.select_one('.rd_body')
         if content_area:
@@ -296,11 +316,16 @@ class FmkoreaScraper(AsyncBaseScraper):
                 if any(x in src_lower for x in ['emoticon', 'sticker', 'transparent', 'logo', 'icon', 'reply', 'blank', 'avatar', 'profile']) or src.startswith('data:') or 'base64' in src_lower:
                     continue
                 if src.startswith('//'):
-                    image_url = "https:" + src
+                    cand_img = "https:" + src
                 elif not src.startswith('http'):
-                    image_url = urljoin("https://www.fmkorea.com/", src)
+                    cand_img = urljoin("https://www.fmkorea.com/", src)
                 else:
-                    image_url = src
+                    cand_img = src
+                if _is_lowres_fmkorea_img(cand_img):
+                    if not lowres_fallback_img:
+                        lowres_fallback_img = cand_img
+                    continue
+                image_url = cand_img
                 break
 
         # 2차 폴백: 본문 영역이 없을 때만 전체 상세 페이지에서 유효 이미지 재탐색
@@ -313,12 +338,19 @@ class FmkoreaScraper(AsyncBaseScraper):
                 if any(x in src_lower for x in ['emoticon', 'sticker', 'transparent', 'logo', 'icon', 'reply', 'blank', 'avatar', 'profile']) or src.startswith('data:') or 'base64' in src_lower:
                     continue
                 if src.startswith('//'):
-                    image_url = "https:" + src
+                    cand_img = "https:" + src
                 elif not src.startswith('http'):
-                    image_url = urljoin("https://www.fmkorea.com/", src)
+                    cand_img = urljoin("https://www.fmkorea.com/", src)
                 else:
-                    image_url = src
+                    cand_img = src
+                if _is_lowres_fmkorea_img(cand_img):
+                    if not lowres_fallback_img:
+                        lowres_fallback_img = cand_img
+                    continue
+                image_url = cand_img
                 break
+        if not image_url and lowres_fallback_img:
+            image_url = lowres_fallback_img
 
         price_fallback = 0
         currency_fallback = "KRW"
@@ -470,7 +502,7 @@ class FmkoreaScraper(AsyncBaseScraper):
             image_url = image_url.replace("/./", "/")
         if body_text:
             body_text = body_text.replace("/./", "/")
-        if not image_url or any(k in image_url.lower() for k in ("crop.webp", "_70x50", "_thumb")):
+        if not image_url or _is_lowres_fmkorea_img(image_url):
             og_img = await self.fetch_og_image(ecommerce_link, full_title if not image_url else "")
             if og_img:
                 logger.info(f"✨ [펨코 og:image] 외부 아웃링크/상품명에서 고화질 썸네일 확보: {og_img}")

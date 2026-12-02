@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Bell, ExternalLink, Heart } from "lucide-react";
+import { Bell, ExternalLink, Flame, Heart } from "lucide-react";
 import type { Deal, DealSource } from "../lib/types";
 import {
   computeShippingTotal,
@@ -339,8 +339,14 @@ export default function DealCard({
                 품절·종료
               </span>
             ) : (deal.honeyScore || 0) >= 100 ? (
-              <span className="deal-thumb-badge deal-thumb-badge--hot">
-                인기
+              <span className="deal-thumb-badge deal-thumb-badge--hot is-hot">
+                <Flame
+                  size={11}
+                  strokeWidth={2.5}
+                  className="deal-thumb-badge-icon"
+                  aria-hidden="true"
+                />
+                <span>인기</span>
               </span>
             ) : null}
 

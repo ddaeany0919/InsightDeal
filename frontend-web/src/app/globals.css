@@ -2512,26 +2512,41 @@ mark.search-highlight {
   transform: scale(1.035);
 }
 
-/* 좌상단 다크 캡슐 핵심 배지 최대 1개 + 다중 옵션 배지 */
+/* 좌상단 핵심 배지 최대 1개 ('종료' 차분한 다크 캡슐 vs '인기' 고대비 오렌지-레드) + 다중 옵션 배지 */
 .deal-thumb-badge {
   position: absolute;
   top: 8px;
   left: 8px;
   z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
   padding: 3px 9px;
   border-radius: var(--radius-pill);
   font-size: 0.7rem;
   font-weight: 800;
   line-height: 1.25;
+  letter-spacing: -0.01em;
   white-space: nowrap;
   pointer-events: none;
 }
 
-.deal-thumb-badge--hot,
 .deal-thumb-badge--closed {
   background: rgba(25, 31, 40, 0.84);
   color: #ffffff;
   border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.deal-thumb-badge--hot,
+.deal-thumb-badge--hot.is-hot {
+  background: linear-gradient(135deg, #d4380d 0%, #dc2626 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(212, 56, 13, 0.42), 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.deal-thumb-badge-icon {
+  flex-shrink: 0;
 }
 
 .deal-thumb-option-badge {
@@ -3155,8 +3170,14 @@ mark.search-highlight {
   .deal-card:not(.deal-card--compact) .deal-thumb-badge {
     top: 5px;
     left: 5px;
-    padding: 2px 6px;
+    padding: 2px 7px;
     font-size: 0.65rem;
+    gap: 2px;
+  }
+
+  .deal-card:not(.deal-card--compact) .deal-thumb-badge-icon {
+    width: 10px;
+    height: 10px;
   }
 
   .deal-card:not(.deal-card--compact) .deal-thumb-option-badge {

@@ -81,13 +81,28 @@ class _LaptopOgScraper(AsyncBaseScraper):
         return None
 
 
+_LOW_QUALITY_IMG_TOKENS = (
+    "small_",
+    "_70x50",
+    "filesn/cache/thumb",
+    "filesn/",
+    "crop.webp",
+    "thumb.php",
+    "_thumb",
+    "thumb/",
+    "_120x90",
+    "_150x150",
+    "noimg",
+    "no_image",
+    "placeholder",
+)
+
+
 def _is_low_quality_or_missing_image(img_url: str | None) -> bool:
     u = (img_url or "").strip().lower()
     if not u:
         return True
-    if "small_" in u or "noimg" in u or "no_image" in u or "placeholder" in u:
-        return True
-    return False
+    return any(tok in u for tok in _LOW_QUALITY_IMG_TOKENS)
 
 
 def _resolve_community_name(site_name: str, post_url: str) -> str:
@@ -125,7 +140,7 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
 
     try:
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(deals_api, params={"limit": 50})
+            resp = await client.get(deals_api, params={"limit": 100})
             if resp.status_code != 200:
                 return 0
             data = resp.json()
@@ -138,6 +153,10 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
         return 0
 
     upgrades: list[dict] = []
+    fm_detail_attempts = 0
+    fm_rate_limited = False
+
+    from backend.scrapers.fmkorea_scraper import FmkoreaScraper
 
     async with _LaptopOgScraper("laptop_og", max_concurrent_requests=3) as scraper:
         for item in deals:
@@ -152,32 +171,57 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
             ecom_url = (item.get("ecommerce_url") or "").strip()
             site_name = (item.get("site_name") or "뽐뿌").split(",")[0].strip()
             title = (item.get("title") or "").strip()
-            if not post_url or not ecom_url or not title:
+            if not post_url or not title:
                 continue
 
-            try:
-                new_img = await scraper.fetch_og_image(ecom_url)
-            except Exception:
-                new_img = None
+            new_img = None
+            recovered_ecom = ecom_url
+            recovered_body = ""
+
+            if ecom_url:
+                try:
+                    new_img = await scraper.fetch_og_image(ecom_url)
+                except Exception:
+                    new_img = None
+            elif "fmkorea.com" in post_url.lower() and not fm_rate_limited and fm_detail_attempts < 3:
+                fm_detail_attempts += 1
+                try:
+                    async with FmkoreaScraper(7) as fm_sc:
+                        det = await fm_sc.get_detail(post_url, title)
+                        if getattr(fm_sc, "_last_http_status", None) in (429, 430):
+                            fm_rate_limited = True
+                        if isinstance(det, dict) and det:
+                            cand_ecom = (det.get("ecommerce_link") or "").strip()
+                            if cand_ecom:
+                                recovered_ecom = cand_ecom
+                            cand_img = (det.get("image_url") or "").strip()
+                            if cand_img and not _is_low_quality_or_missing_image(cand_img):
+                                new_img = cand_img
+                            elif recovered_ecom:
+                                new_img = await scraper.fetch_og_image(recovered_ecom)
+                            recovered_body = (det.get("content_html") or "").strip()
+                except Exception:
+                    pass
 
             if new_img and not _is_low_quality_or_missing_image(new_img) and new_img != item.get("image_url"):
                 community_name = _resolve_community_name(site_name, post_url)
+                deal_payload = {
+                    "title": title,
+                    "price": int(item.get("price") or 0),
+                    "currency": item.get("currency") or "KRW",
+                    "url": post_url,
+                    "ecommerce_link": recovered_ecom,
+                    "image_url": new_img,
+                    "is_closed": False,
+                }
+                if recovered_body:
+                    deal_payload["content_html"] = recovered_body
                 upgrades.append(
                     {
                         "community_name": community_name,
                         "display_name": site_name,
                         "base_url": f"https://{urllib.parse.urlparse(post_url).netloc}",
-                        "deals": [
-                            {
-                                "title": title,
-                                "price": int(item.get("price") or 0),
-                                "currency": item.get("currency") or "KRW",
-                                "url": post_url,
-                                "ecommerce_link": ecom_url,
-                                "image_url": new_img,
-                                "is_closed": False,
-                            }
-                        ],
+                        "deals": [deal_payload],
                     }
                 )
 

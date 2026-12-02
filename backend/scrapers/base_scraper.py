@@ -310,6 +310,7 @@ class AsyncBaseScraper(ABC):
         self.semaphore = asyncio.Semaphore(max_concurrent_requests)
         self.client: Optional[AsyncSession] = None
         self.max_retries = 3
+        self._last_http_status: Optional[int] = None
 
     async def __aenter__(self):
         # chrome124 위장을 통해 Cloudflare 430/403 우회 (펨코 Wasm 쿠키 캐시 자동 주입)
@@ -333,6 +334,7 @@ class AsyncBaseScraper(ABC):
         if not self.client:
             raise RuntimeError("Scraper must be used within 'async with' context")
 
+        self._last_http_status = None
         tried_relay = False
 
         # 1. 클라우드 환경에서 빠삭(bbasak.com), 뽐뿌(ppomppu.co.kr), 클리앙(clien.net) 등 해외 IP 차단 사이트는 지문 로테이션을 건너뛰고 0초 만에 서울 릴레이 직행
@@ -375,7 +377,8 @@ class AsyncBaseScraper(ABC):
                             
                     req_timeout = 5.0 if IS_CLOUD_ENV else (20.0 if attempt == 0 else 15.0)
                     response = await self.client.get(url, headers=req_headers, timeout=req_timeout)
-                    
+                    self._last_http_status = response.status_code
+
                     if response.status_code == 404:
                         logger.warning(f"[{self.platform_name}] 삭제된 게시글 감지 (HTTP 404) - 재시도 중단: {url}")
                         return None
@@ -614,6 +617,11 @@ class AsyncBaseScraper(ABC):
                             relay_headers = build_scraper_relay_headers(url)
                             res = await client.get(relay_url, headers=relay_headers or None)
                             record_relay_status(url, res.status_code, relay_url=scope_relay_arg)
+                            is_upstream_resp = str((res.headers or {}).get("x-relay-upstream", "")).strip() == "1"
+                            if res.status_code == 200:
+                                self._last_http_status = 200
+                            elif is_upstream_resp:
+                                self._last_http_status = res.status_code
 
                             if res.status_code in (402, 429):
                                 log_k = f"{relay_base}::http_{res.status_code}" if is_multi_relay else f"http_{res.status_code}"
