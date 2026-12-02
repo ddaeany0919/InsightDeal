@@ -212,6 +212,9 @@ def _is_network_monetized(network: str) -> bool:
         )
     if network == "linkprice":
         return bool(lp_id)
+    if network == "toss_sharelink":
+        from backend.core.url_utils import is_toss_sharelink_configured
+        return is_toss_sharelink_configured()
     return False
 
 
@@ -310,6 +313,9 @@ _EXTRA_ALLOWED_REDIRECT_DOMAINS = {
     "kakao.com",
     "newtip.net",
     "linkprice.com",
+    "toss.shopping",
+    "sharelink.toss.im",
+    "service.toss.im",
 }
 
 
@@ -387,6 +393,13 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
             "commission_rate": "3.0%",
             "approval_hurdle": "파트너스 ID(AF...)는 즉시 발급 / Open API는 누적 판매 15만 원 달성 시 발급",
         },
+        "toss_sharelink": {
+            "name": "토스쇼핑 쉐어링크 (토스쇼핑 전체 상품 5%)",
+            "configured": _is_network_monetized("toss_sharelink"),
+            "env_key": "TOSS_SHARELINK_ACCESS_KEY / TOSS_SHARELINK_SECRET_KEY / TOSS_SHARELINK_PUBLISHER_ID",
+            "commission_rate": "5.0%",
+            "approval_hurdle": "없음 (키 발급 즉시 상품 링크 변환 5% 적용, 하루특가 피드는 인증 후 제공)",
+        },
     }
 
     # 최근 500개 딜의 쇼핑몰 및 제휴 네트워크 커버리지 분석
@@ -396,7 +409,7 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
         .limit(500)
         .all()
     )
-    network_counts = {"linkprice": 0, "aliexpress": 0, "coupang": 0, "direct": 0}
+    network_counts = {"linkprice": 0, "aliexpress": 0, "coupang": 0, "toss_sharelink": 0, "direct": 0}
     mall_counts: dict[str, int] = {}
     for ecom_link, s_name in recent_deals:
         mall_ko, _dom, net, _rate = classify_outbound_mall(ecom_link or "")
@@ -405,11 +418,16 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
         mall_counts[label] = mall_counts.get(label, 0) + 1
 
     total_deals_sampled = max(1, len(recent_deals))
-    monetizable_count = network_counts["linkprice"] + network_counts["aliexpress"] + network_counts["coupang"]
+    monetizable_count = (
+        network_counts["linkprice"]
+        + network_counts["aliexpress"]
+        + network_counts["coupang"]
+        + network_counts["toss_sharelink"]
+    )
 
     active_network_flags = {
         net: _is_network_monetized(net)
-        for net in ("linkprice", "aliexpress", "coupang")
+        for net in ("linkprice", "aliexpress", "coupang", "toss_sharelink")
     }
     active_monetized_deals = sum(
         network_counts.get(net, 0)
@@ -434,6 +452,12 @@ def get_monetization_stats(db: Session = Depends(get_db_session)):
             "network": "linkprice",
             "deals": network_counts["linkprice"],
             "reason": "AFFILIATE_LINKPRICE_ID 미설정",
+        })
+    if not active_network_flags["toss_sharelink"] and network_counts.get("toss_sharelink", 0) > 0:
+        unmonetized_gaps.append({
+            "network": "toss_sharelink",
+            "deals": network_counts["toss_sharelink"],
+            "reason": "TOSS_SHARELINK_ACCESS_KEY / SECRET_KEY / PUBLISHER_ID 미설정",
         })
 
     # 누적 클릭 및 예상 수익 집계

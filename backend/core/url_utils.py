@@ -136,6 +136,159 @@ _LINKPRICE_PROBE_LOCK = threading.Lock()
 _LINKPRICE_PROBE_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="lp_probe")
 _LINKPRICE_PROBE_SESSION = None
 _LINKPRICE_SESSION_LOCK = threading.Lock()
+_TOSS_SHARELINK_LOCK = threading.Lock()
+_TOSS_SHARELINK_CACHE: dict[str, tuple[str | None, float]] = {}
+_TOSS_SHARELINK_POS_TTL_SEC = 86400.0
+_TOSS_SHARELINK_NEG_TTL_SEC = 1800.0
+_TOSS_OAUTH_TOKEN_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def is_toss_sharelink_configured() -> bool:
+    """토스쇼핑 쉐어링크 Open API 자격증명 설정 여부를 반환합니다."""
+    ak = os.getenv("TOSS_SHARELINK_ACCESS_KEY", "").strip()
+    sk = os.getenv("TOSS_SHARELINK_SECRET_KEY", "").strip()
+    pub_id = os.getenv("TOSS_SHARELINK_PUBLISHER_ID", "").strip()
+    return bool(ak and sk and pub_id)
+
+
+def extract_toss_shopping_product_ref(url: str) -> tuple[int | None, int | None]:
+    """토스쇼핑 URL에서 (tacaItemId, tacaId) 식별자를 추출합니다."""
+    if not url:
+        return (None, None)
+    parsed = urlparse(url.strip())
+    qs = parse_qs(parsed.query)
+    taca_item_id: int | None = None
+    taca_id: int | None = None
+
+    raw_item = (qs.get("tacaItemId") or [""])[0].strip()
+    if raw_item.isdigit():
+        taca_item_id = int(raw_item)
+    raw_taca = (qs.get("tacaId") or [""])[0].strip()
+    if raw_taca.isdigit():
+        taca_id = int(raw_taca)
+
+    path = parsed.path or ""
+    if taca_item_id is None:
+        m_i = re.search(r"/i/(\d+)", path)
+        if m_i:
+            taca_item_id = int(m_i.group(1))
+    if taca_id is None:
+        m_t = re.search(r"/(?:t|c)/(\d+)", path)
+        if m_t:
+            taca_id = int(m_t.group(1))
+    return (taca_item_id, taca_id)
+
+
+def _get_toss_sharelink_access_token(timeout: float = 4.0) -> str:
+    """토스 인증 서버(OAuth2 client_credentials)에서 쉐어링크 Bearer 토큰을 발급·재사용합니다."""
+    ak = os.getenv("TOSS_SHARELINK_ACCESS_KEY", "").strip()
+    sk = os.getenv("TOSS_SHARELINK_SECRET_KEY", "").strip()
+    if not ak or not sk:
+        return ""
+
+    cache_key = (ak, sk)
+    now = time.time()
+    cached = _TOSS_OAUTH_TOKEN_CACHE.get(cache_key)
+    if cached and cached[0] and now < (cached[1] - 3600.0):
+        return cached[0]
+
+    with _TOSS_SHARELINK_LOCK:
+        now = time.time()
+        cached = _TOSS_OAUTH_TOKEN_CACHE.get(cache_key)
+        if cached and cached[0] and now < (cached[1] - 3600.0):
+            return cached[0]
+        try:
+            import requests
+
+            resp = requests.post(
+                "https://oauth2.cert.toss.im/token",
+                data={
+                    "grant_type": "client_credentials",
+                    "client_id": ak,
+                    "client_secret": sk,
+                    "scope": "sharelink:read sharelink:write",
+                },
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=timeout,
+            )
+            if resp.status_code == 200:
+                payload = resp.json()
+                token = str(payload.get("access_token") or "").strip()
+                expires_in = int(payload.get("expires_in") or 7200)
+                if token:
+                    _TOSS_OAUTH_TOKEN_CACHE[cache_key] = (token, time.time() + max(60, expires_in))
+                    return token
+        except Exception:
+            pass
+    return ""
+
+
+def create_toss_sharelink(toss_url: str, timeout: float = 3.5) -> str:
+    """토스쇼핑 상품 URL을 쉐어링크 공식 Open API(`POST /openapi/links`)로 수익화 링크(`shortUrl`)로 변환합니다."""
+    if not toss_url or not is_toss_sharelink_configured():
+        return ""
+    pub_id = os.getenv("TOSS_SHARELINK_PUBLISHER_ID", "").strip()
+    taca_item_id, taca_id = extract_toss_shopping_product_ref(toss_url)
+    if taca_item_id is None and taca_id is None:
+        return ""
+
+    cache_key = f"{pub_id}:{'item:' + str(taca_item_id) if taca_item_id is not None else 'taca:' + str(taca_id)}"
+    now = time.time()
+    cached = _TOSS_SHARELINK_CACHE.get(cache_key)
+    if cached is not None:
+        c_url, c_ts = cached
+        if c_url and (now - c_ts) < _TOSS_SHARELINK_POS_TTL_SEC:
+            return c_url
+        if c_url is None and (now - c_ts) < _TOSS_SHARELINK_NEG_TTL_SEC:
+            return ""
+
+    token = _get_toss_sharelink_access_token(timeout=timeout)
+    if not token:
+        return ""
+
+    attempts: list[dict] = []
+    if taca_item_id is not None:
+        attempts.append({"landingType": "PRODUCT", "tacaItemId": taca_item_id, "publisherId": pub_id})
+        if taca_id is None:
+            attempts.append({"landingType": "PRODUCT", "tacaId": taca_item_id, "publisherId": pub_id})
+    if taca_id is not None:
+        attempts.append({"landingType": "PRODUCT", "tacaId": taca_id, "publisherId": pub_id})
+
+    import requests
+
+    for req_body in attempts:
+        try:
+            resp = requests.post(
+                "https://sharelink.toss.im/openapi/links",
+                json=req_body,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Content-Type": "application/json",
+                },
+                timeout=timeout,
+            )
+            if resp.status_code != 200:
+                continue
+            data = resp.json() or {}
+            if data.get("resultType") == "SUCCESS":
+                success_obj = data.get("success") or data.get("data") or data
+                short_url = str(success_obj.get("shortUrl") or "").strip() if isinstance(success_obj, dict) else ""
+                if short_url:
+                    if len(_TOSS_SHARELINK_CACHE) > 4096:
+                        _TOSS_SHARELINK_CACHE.clear()
+                    _TOSS_SHARELINK_CACHE[cache_key] = (short_url, time.time())
+                    return short_url
+            else:
+                err_code = str((data.get("error") or {}).get("errorCode") or "")
+                if err_code in ("SHARELINK_OPENAPI_ACCESS_DENIED", "SHARELINK_MAINTENANCE_ISSUE_BLOCKED"):
+                    break
+        except Exception:
+            continue
+
+    if len(_TOSS_SHARELINK_CACHE) > 4096:
+        _TOSS_SHARELINK_CACHE.clear()
+    _TOSS_SHARELINK_CACHE[cache_key] = (None, time.time())
+    return ""
 
 
 def _get_linkprice_probe_session():
@@ -602,6 +755,10 @@ def classify_outbound_mall(url: str) -> tuple[str, str, str, float]:
             return ("네이버쇼핑", "shopping.naver.com", "direct", 0.0)
         if "kakao.com" in host:
             return ("카카오쇼핑", "store.kakao.com", "direct", 0.0)
+        if "sharelink.toss.im" in host or "toss.shopping" in host or (
+            "service.toss.im" in host and "/shopping-discovery" in (parsed.path or "").lower()
+        ):
+            return ("토스쇼핑", "toss.shopping", "toss_sharelink", 0.05)
         return (host or "기타", host, "direct", 0.0)
     except Exception:
         return ("기타", "", "direct", 0.0)
@@ -686,6 +843,7 @@ def apply_affiliate_monetization(url: str) -> str:
             and "s.click.aliexpress.com/deep_link.htm" in u_raw_low
             and f"aff_short_key={ali_aff_id.lower()}" in u_raw_low
         )
+        or "sharelink.toss.im" in u_raw_low
     ):
         return url.strip()
 
@@ -755,6 +913,16 @@ def apply_affiliate_monetization(url: str) -> str:
                     if is_linkprice_merchant_approved(m_id, lp_aff_id):
                         return f"https://newtip.net/click.php?m={m_id}&a={lp_aff_id}&l=9999&l_cd1=3&l_cd2=0&tu={quote(clean_url, safe='')}"
                     break
+
+        # 4. 토스쇼핑 쉐어링크 (TOSS_SHARELINK_* 설정 시 상품 링크 -> sharelink.toss.im 추적 링크 발급)
+        if (
+            ("toss.shopping" in host or ("service.toss.im" in host and "/shopping-discovery" in parsed.path.lower()))
+            and "sharelink.toss.im" not in host
+            and is_toss_sharelink_configured()
+        ):
+            toss_short = create_toss_sharelink(clean_url)
+            if toss_short:
+                return toss_short
 
         return clean_url
     except Exception:
@@ -870,6 +1038,10 @@ def extract_canonical_product_key(url: str) -> str:
         m = re.search(r"slitmCd=([A-Za-z0-9]+)", u, re.IGNORECASE)
         if m:
             return f"hmall_{m.group(1).upper()}"
+    if "toss.shopping" in u_lower or ("service.toss.im" in u_lower and "/shopping-discovery" in u_lower):
+        m = re.search(r"/(?:i|t|c)/([0-9]+)", u, re.IGNORECASE)
+        if m:
+            return f"toss_{m.group(1)}"
 
     return ""
 
