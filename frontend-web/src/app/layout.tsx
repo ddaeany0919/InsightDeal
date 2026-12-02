@@ -6,8 +6,29 @@ const isTossMiniApp = process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true";
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('insightdeal_theme');var r=document.documentElement;if(t==='light'||t==='dark'||t==='amoled'){r.dataset.theme=t;r.style.colorScheme=(t==='light'?'light':'dark');}else{delete r.dataset.theme;r.style.colorScheme=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';}}catch(e){}})();`;
 
+const WEBSITE_JSON_LD = {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  name: "얼만데",
+  alternateName: "InsightDeal",
+  url: "https://eolmande.pages.dev/",
+  description: "주요 커뮤니티 10곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
+  inLanguage: "ko-KR",
+  potentialAction: {
+    "@type": "SearchAction",
+    target: "https://eolmande.pages.dev/?q={search_term_string}",
+    "query-input": "required name=search_term_string",
+  },
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL("https://eolmande.pages.dev"),
+  alternates: {
+    canonical: "https://eolmande.pages.dev/",
+  },
+  verification: {
+    google: "WOTFxiduE4nBRXdLrl-9RMxbWKYRkylVkGnhffnwoFg",
+  },
   title: "얼만데 - 실시간 핫딜 모아보기",
   description: "주요 커뮤니티 10곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
   keywords: [
@@ -73,6 +94,10 @@ export default function RootLayout({
     <html lang="ko" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(WEBSITE_JSON_LD) }}
+        />
       </head>
       <body>
         {children}
