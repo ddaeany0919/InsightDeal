@@ -51,25 +51,26 @@ def test_toss_sharelink_oauth_caching_link_conversion_and_fail_fallback(monkeypa
                 200,
                 {
                     "resultType": "SUCCESS",
-                    "success": {"shortUrl": f"https://sharelink.toss.im/s/{item_or_taca}", "tacaItemId": item_or_taca},
+                    "success": {"shortUrl": f"https://toss.shopping/_m/t{item_or_taca}", "tacaItemId": item_or_taca},
                 },
             )
         raise AssertionError(f"Unexpected URL: {url}")
 
     monkeypatch.setattr(requests, "post", fake_post)
 
-    # 1. 정상 상품 변환 + 캐시 히트 검증
+    # 1. 정상 상품 변환 + 캐시 히트 검증 (실제 응답 형식 https://toss.shopping/_m/...)
     out1 = url_utils.apply_affiliate_monetization("https://toss.shopping/i/289214771")
     out1_cached = url_utils.apply_affiliate_monetization("https://toss.shopping/i/289214771")
-    assert out1 == "https://sharelink.toss.im/s/289214771"
+    assert out1 == "https://toss.shopping/_m/t289214771"
     assert out1_cached == out1
 
-    # 2. 이미 sharelink.toss.im 인 경우 API 호출 없이 그대로 반환
+    # 2. 이미 toss.shopping/_m/ 또는 sharelink.toss.im 인 경우 API 호출 없이 그대로 반환
     assert url_utils.apply_affiliate_monetization(out1) == out1
+    assert url_utils.apply_affiliate_monetization("https://sharelink.toss.im/s/abc") == "https://sharelink.toss.im/s/abc"
 
     # 3. 다른 URL (/t/) 호출 시 OAuth 토큰 캐시 재사용 (token 호출은 여전히 1회!)
     out2 = url_utils.apply_affiliate_monetization("https://toss.shopping/t/2339555199")
-    assert out2 == "https://sharelink.toss.im/s/2339555199"
+    assert out2 == "https://toss.shopping/_m/t2339555199"
     assert calls["token"] == 1
     assert calls["links"] == 2
 

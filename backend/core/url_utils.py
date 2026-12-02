@@ -844,6 +844,8 @@ def apply_affiliate_monetization(url: str) -> str:
             and f"aff_short_key={ali_aff_id.lower()}" in u_raw_low
         )
         or "sharelink.toss.im" in u_raw_low
+        or "toss.shopping/_m/" in u_raw_low
+        or "referrer=affiliate" in u_raw_low
     ):
         return url.strip()
 
@@ -914,9 +916,10 @@ def apply_affiliate_monetization(url: str) -> str:
                         return f"https://newtip.net/click.php?m={m_id}&a={lp_aff_id}&l=9999&l_cd1=3&l_cd2=0&tu={quote(clean_url, safe='')}"
                     break
 
-        # 4. 토스쇼핑 쉐어링크 (TOSS_SHARELINK_* 설정 시 상품 링크 -> sharelink.toss.im 추적 링크 발급)
+        # 4. 토스쇼핑 쉐어링크 (TOSS_SHARELINK_* 설정 시 상품 링크 -> https://toss.shopping/_m/... 추적 링크 발급)
         if (
             ("toss.shopping" in host or ("service.toss.im" in host and "/shopping-discovery" in parsed.path.lower()))
+            and "/_m/" not in parsed.path
             and "sharelink.toss.im" not in host
             and is_toss_sharelink_configured()
         ):
