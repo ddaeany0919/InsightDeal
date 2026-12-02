@@ -3572,11 +3572,18 @@ fun DealHeader(
                 val raw = deal.contentHtml.orEmpty()
                 if (raw.isBlank()) ""
                 else {
+                    val normalizedTitle = deal.title
+                        .replace(Regex("\\[[^\\]]*\\]"), "")
+                        .lowercase()
+                        .replace(Regex("[^0-9a-z가-힣]"), "")
                     val step1 = raw
                         .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
                         .replace(Regex("</(p|div|li|tr|h[1-6])>", RegexOption.IGNORE_CASE), "\n")
                         .replace(Regex("\\(\\s*링크\\s*:\\s*https?://[^)]+\\)", RegexOption.IGNORE_CASE), "")
-                        .replace(Regex("\\[첨부된 이미지 링크들\\]\\s*:?[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("\\[첨부된\\s*이미지\\s*링크들\\]\\s*:?[\\s\\S]*$", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("\\[상품이미지\\s*:\\s*https?://[^\\]]+\\]", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("\\[원산지\\s*:\\s*상세설명에\\s*표시\\]", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("링크오류\\s*해결방법\\s*:?\\s*(?:갤럭시\\s*:[^\\n]{0,260})?(?:아이폰\\s*:[^\\n]{0,160}(?:앱\\s*연결|열기))?", RegexOption.IGNORE_CASE), "")
                         .replace(Regex("Your browser does not support the video tag\\.?", RegexOption.IGNORE_CASE), "")
                         .replace(Regex("<[^>]+>"), " ")
                         .replace("&nbsp;", " ")
@@ -3587,29 +3594,75 @@ fun DealHeader(
                         .replace("&#039;", "'")
                         .replace("&#39;", "'")
                         .replace("\uFFFD", "")
+                        .replace("장비구니", "장바구니")
                         .replace(Regex("https?://\\S+"), "")
                         .replace(Regex("\\s+(?=[📱📶💰📦🎁⚠️✅🎟️🔥👉ⒶⒷ①②③④⑤])"), "\n")
                         .replace(Regex("\\s*🔗\\s*"), "\n")
                         .replace(Regex("\\s+(?=(?:[1-9]\\.\\s+[가-힣A-Za-z]))"), "\n\n")
                         .replace(Regex("([^\\n])\\s*(최종가\\s*:\\s*[0-9,]+원)"), "$1\n$2\n")
-                    val lines = step1.lines()
+                    var preLines = step1.lines()
                         .map { it.replace(Regex("\\s+"), " ").trim() }
+                        .filter { it.isNotEmpty() }
+                    val headWindow = preLines.take(14)
+                    if (headWindow.any { it == "상품정보" } && headWindow.any { it == "상품명" || it == "제조사" }) {
+                        val contentIdx = preLines.take(20).indexOfFirst {
+                            it == "내용" || it.startsWith("내용 ") || it.startsWith("내용:")
+                        }
+                        if (contentIdx >= 0) {
+                            val target = preLines[contentIdx]
+                            val rest = if (target == "내용") "" else target.drop(2).trimStart(':', ' ').trim()
+                            preLines = buildList {
+                                if (rest.isNotEmpty()) add(rest)
+                                addAll(preLines.drop(contentIdx + 1))
+                            }
+                        }
+                    }
+                    val lines = preLines
                         .map { it.replace(Regex("^(?:보기|바로가기|제품\\s*바로가기|상품\\s*바로가기)\\s*>{1,}\\s*", RegexOption.IGNORE_CASE), "▪ ") }
                         .map { it.replace(Regex("\\s+최근\\s*본\\s*상품\\s*>\\s*$", RegexOption.IGNORE_CASE), "") }
                     val validLines = mutableListOf<String>()
-                    for (ln in lines) {
+                    var inFxWidget = false
+                    for ((idx, ln) in lines.withIndex()) {
                         if (ln.isEmpty() || ln == "▪") continue
+                        if (ln.matches(Regex("^(?:송금\\s*\\(전신환\\)|매매기준율|보내실\\s*때|받으실\\s*때|고시회차|통화명)$", RegexOption.IGNORE_CASE))) {
+                            inFxWidget = true
+                            continue
+                        }
+                        if (inFxWidget) {
+                            if (ln.matches(Regex("^(?:\\d+(?:\\.\\d+)?|USD|EUR|JPY|CNY)$", RegexOption.IGNORE_CASE))) continue
+                            inFxWidget = false
+                        }
                         if (ln.matches(Regex("^[\\-=*_~.,:;()\\[\\]/\\\\]+$"))) continue
                         if (ln.matches(Regex("^(?:링크|바로가기|보기)\\s*>{0,}$", RegexOption.IGNORE_CASE))) continue
                         if (ln.matches(Regex("^(?:링크|구매\\s*링크)\\s*>{2,}.*$", RegexOption.IGNORE_CASE))) continue
                         if (ln.matches(Regex("^>{2,}.*$"))) continue
-                        if (ln.matches(Regex("^링크오류시$", RegexOption.IGNORE_CASE))) continue
-                        if (ln.matches(Regex("^(?:갤럭시|아이폰)\\s*:\\s*.*(?:링크\\s*꾹|알리익스프레스\\s*앱).*$", RegexOption.IGNORE_CASE))) continue
+                        if (ln.matches(Regex("^링크오류\\s*(?:해결방법|시)?\\s*:?$", RegexOption.IGNORE_CASE))) continue
+                        if (ln.matches(Regex("^(?:갤럭시|아이폰)\\s*:\\s*.*(?:링크\\s*꾹|새로운\\s*탭|앱\\s*연결|알리익스프레스\\s*앱).*$", RegexOption.IGNORE_CASE))) continue
                         if (ln.matches(Regex("^2\\)\\s*알리앱\\s*꾹\\s*눌러서.*$", RegexOption.IGNORE_CASE))) continue
+                        if (ln.matches(Regex("^지원되는\\s*링크\\s*열기\\s*비활성화.*$", RegexOption.IGNORE_CASE))) continue
+                        if (ln.matches(Regex("^(?:블랙프라이데이\\s*)?기획전\\s*바로가기\\s*$", RegexOption.IGNORE_CASE))) continue
+                        if (ln.matches(Regex("^퀘이사존\\s*$"))) continue
+                        if (ln.matches(Regex("^카\\s*톡\\s*상\\s*담$"))) continue
+                        if (ln.matches(Regex("^상\\s*품\\s*바\\s*로\\s*가\\s*기$"))) continue
                         if (ln.matches(Regex("^-\\s*가격은\\s*쿠폰\\s*적용\\s*전\\s*가격을\\s*적어주세요.*$", RegexOption.IGNORE_CASE))) continue
                         if (ln.contains("게시글 본문은 원본 링크에서 확인") || ln.contains("원본 게시글에서 확인")) continue
                         if (ln.matches(Regex("^출처\\s*:.*$", RegexOption.IGNORE_CASE))) continue
                         if (ln.replace(" ", "") == deal.title.replace(" ", "")) continue
+                        if (idx == 0 && normalizedTitle.length >= 6) {
+                            val hasEllipsis = ln.trimEnd().endsWith("...") || ln.trimEnd().endsWith("…")
+                            val compactLine = ln
+                                .replace(Regex("\\[[^\\]]*\\]"), "")
+                                .lowercase()
+                                .replace(Regex("[^0-9a-z가-힣]"), "")
+                            val minPrefixLen = maxOf(10, (normalizedTitle.length * 0.85f).toInt())
+                            if (compactLine.isNotEmpty() && (
+                                    compactLine == normalizedTitle ||
+                                    (compactLine.contains(normalizedTitle) && compactLine.length <= normalizedTitle.length + 12) ||
+                                    (hasEllipsis && compactLine.length >= 10 && normalizedTitle.startsWith(compactLine)) ||
+                                    (compactLine.length >= minPrefixLen && normalizedTitle.startsWith(compactLine))
+                                )
+                            ) continue
+                        }
                         val cleanLn = ln
                             .replace(Regex(",\\s*,+"), ", ")
                             .replace(Regex("([A-Za-z0-9]{4,})\\s*,\\s*(?=[A-Za-z0-9]{4,})"), "$1, ")
@@ -3656,8 +3709,7 @@ fun DealHeader(
             val effectiveAiItems = remember(deal.id, deal.aiSummary, deal.aiSummaryItems) {
                 resolveEffectiveAiSummaryItems(deal)
             }
-            val showStructuredAiSummary = effectiveAiItems.isNotEmpty() &&
-                !(multiOptions.size > 1 && deal.aiSummary?.contains("[구성 상품") == true)
+            val showStructuredAiSummary = effectiveAiItems.isNotEmpty()
             val isCertifiedHotBadge = deal.isHotAiCertified ||
                 (deal.aiSummary?.contains("커뮤니티 인증 핫딜") == true) ||
                 (deal.aiSummary?.contains("커뮤니티 인기") == true)
@@ -3747,7 +3799,15 @@ fun DealHeader(
             }
 
             if (cleanedBodyText.isNotEmpty() || promoCodes.isNotEmpty()) {
-                var isBodyExpanded by remember(deal.id) { mutableStateOf(!showStructuredAiSummary) }
+                val bodyLines = remember(cleanedBodyText) {
+                    if (cleanedBodyText.isEmpty()) emptyList() else cleanedBodyText.lines()
+                }
+                val shouldCollapseBody = (showStructuredAiSummary && (bodyLines.size > 2 || cleanedBodyText.length > 90)) ||
+                    (multiOptions.size > 1 && cleanedBodyText.length > 140)
+                var isBodyExpanded by remember(deal.id) { mutableStateOf(!shouldCollapseBody) }
+                var showAllPromoCodes by remember(deal.id) { mutableStateOf(false) }
+                val visiblePromoCodes = if (showAllPromoCodes || promoCodes.size <= 4) promoCodes else promoCodes.take(4)
+                val extraPromoCodeCount = (promoCodes.size - 4).coerceAtLeast(0)
                 Spacer(modifier = Modifier.height(18.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -3755,7 +3815,7 @@ fun DealHeader(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (showStructuredAiSummary) "상세 본문 원문" else "상품 상세 본문",
+                        text = if (shouldCollapseBody) "상세 본문 원문" else "상세 내용 및 구매 조건",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
@@ -3776,7 +3836,7 @@ fun DealHeader(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        items(promoCodes) { code ->
+                        items(visiblePromoCodes) { code ->
                             val isCopied = copiedCode == code
                             val chipBg by animateColorAsState(
                                 targetValue = if (isCopied) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
@@ -3822,6 +3882,30 @@ fun DealHeader(
                                 }
                             }
                         }
+                        if (extraPromoCodeCount > 0) {
+                            item(key = "promo_more_toggle") {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, semantic.cardBorder),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clickable { showAllPromoCodes = !showAllPromoCodes }
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (showAllPromoCodes) "코드 접기" else "+ 나머지 ${extraPromoCodeCount}개 코드",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 if (cleanedBodyText.isNotEmpty()) {
@@ -3841,10 +3925,10 @@ fun DealHeader(
                                     lineHeight = 22.sp,
                                     letterSpacing = (-0.1).sp
                                 ),
-                                maxLines = if (showStructuredAiSummary && !isBodyExpanded) 2 else Int.MAX_VALUE,
+                                maxLines = if (shouldCollapseBody && !isBodyExpanded) 2 else Int.MAX_VALUE,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            if (showStructuredAiSummary) {
+                            if (shouldCollapseBody) {
                                 TextButton(
                                     onClick = { isBodyExpanded = !isBodyExpanded },
                                     modifier = Modifier

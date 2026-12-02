@@ -2540,7 +2540,9 @@ export default function DealDetailModal({
           )}
 
           {cleanBodyText ? (
-            effectiveAiItems.length > 0 || (isMultiOptionDeal && cleanBodyText.length > 140) ? (
+            ((effectiveAiItems.length > 0 &&
+              (cleanBodyText.split("\n").length > 2 || cleanBodyText.length > 90)) ||
+              (isMultiOptionDeal && cleanBodyText.length > 140)) ? (
               <div
                 style={{
                   display: "flex",

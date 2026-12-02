@@ -1188,8 +1188,15 @@ export const polishDealBodyText = (
     .join("\n");
 
   text = text
+    .replace(/\[첨부된\s*이미지\s*링크들\]\s*:?[\s\S]*$/gi, "")
     .replace(/\[상품이미지\s*:\s*https?:\/\/[^\]]+\]/gi, "")
     .replace(/\[첨부된\s*이미지[^\]]*\]/gi, "")
+    .replace(/\[원산지\s*:\s*상세설명에\s*표시\]/gi, "")
+    .replace(/\(\s*링크\s*:\s*https?:\/\/[^)]*\)/gi, "")
+    .replace(
+      /링크오류\s*해결방법\s*:?\s*(?:갤럭시\s*:[^\n]{0,260})?(?:아이폰\s*:[^\n]{0,160}(?:앱\s*연결|열기))?/gi,
+      ""
+    )
     .replace(/장비구니/g, "장바구니");
 
   text = text
@@ -1198,9 +1205,29 @@ export const polishDealBodyText = (
     .replace(/\s+(?=(?:[1-9]\.\s+[가-힣A-Za-z]))/g, "\n\n")
     .replace(/([^\n])\s*(최종가\s*:\s*[0-9,]+원)/g, "$1\n$2\n");
 
-  const rawLines = text
+  let preLines = text
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+
+  const headWindow = preLines.slice(0, 14);
+  if (
+    headWindow.includes("상품정보") &&
+    headWindow.some((l) => l === "상품명" || l === "제조사")
+  ) {
+    const contentIdx = preLines.slice(0, 20).findIndex(
+      (l) => l === "내용" || l.startsWith("내용 ") || l.startsWith("내용:")
+    );
+    if (contentIdx >= 0) {
+      const target = preLines[contentIdx];
+      const rest =
+        target === "내용" ? "" : target.slice(2).replace(/^[:\s]+/, "").trim();
+      preLines = [...(rest ? [rest] : []), ...preLines.slice(contentIdx + 1)];
+    }
+  }
+
+  let inFxWidget = false;
+  const rawLines = preLines
     .map((l) =>
       l
         .replace(/^(?:보기|바로가기|제품\s*바로가기|상품\s*바로가기)\s*>{1,}\s*/i, "▪ ")
@@ -1209,21 +1236,35 @@ export const polishDealBodyText = (
     .map((l) => l.replace(/\s+최근\s*본\s*상품\s*>\s*$/i, ""))
     .filter((l, idx) => {
       if (!l || l === "▪") return false;
+      if (/^(?:송금\s*\(전신환\)|매매기준율|보내실\s*때|받으실\s*때|고시회차|통화명)$/i.test(l)) {
+        inFxWidget = true;
+        return false;
+      }
+      if (inFxWidget) {
+        if (/^(?:\d+(?:\.\d+)?|USD|EUR|JPY|CNY)$/i.test(l)) return false;
+        inFxWidget = false;
+      }
       if (/^\[상품이미지\s*:\s*https?:\/\/[^\]]+\]$/i.test(l)) return false;
       if (/^\[첨부된\s*이미지/i.test(l)) return false;
       if (/^(?:링크|바로가기|보기)\s*>{0,}$/i.test(l)) return false;
       if (/^(?:링크|구매\s*링크)\s*>{2,}/i.test(l)) return false;
       if (/^>{2,}/.test(l)) return false;
-      if (/^링크오류시$/i.test(l)) return false;
+      if (/^링크오류\s*(?:해결방법|시)?\s*:?$/i.test(l)) return false;
+      if (/^(?:블랙프라이데이\s*)?기획전\s*바로가기\s*$/i.test(l)) return false;
+      if (/^퀘이사존(?:\s+https?:\/\/\S*)?\s*$/.test(l)) return false;
+      if (/^카\s*톡\s*상\s*담$/.test(l)) return false;
+      if (/^상\s*품\s*바\s*로\s*가\s*기$/.test(l)) return false;
+      if (/^지원되는\s*링크\s*열기\s*비활성화/i.test(l)) return false;
       if (/^(?:게시글\s*본문은\s*원본\s*링크에서\s*확인|원본\s*게시글에서\s*확인|출처\s*:\s*https?:\/\/)/i.test(l)) {
         return false;
       }
-      if (/^(?:갤럭시|아이폰)\s*:\s*.*(?:링크\s*꾹|알리익스프레스\s*앱)/i.test(l))
+      if (/^(?:갤럭시|아이폰)\s*:\s*.*(?:링크\s*꾹|새로운\s*탭|앱\s*연결|알리익스프레스\s*앱)/i.test(l))
         return false;
       if (/^2\)\s*알리앱\s*꾹\s*눌러서/i.test(l)) return false;
       if (/^-\s*가격은\s*쿠폰\s*적용\s*전\s*가격을\s*적어주세요/i.test(l))
         return false;
       if (idx === 0 && normalizedTitle && normalizedTitle.length >= 6) {
+        const hasEllipsis = /(?:\.\.\.|…)\s*$/.test(l);
         const compactLine = l
           .toLowerCase()
           .replace(/\[[^\]]*\]/g, "")
@@ -1231,7 +1272,13 @@ export const polishDealBodyText = (
         if (
           compactLine &&
           (compactLine === normalizedTitle ||
-            (compactLine.includes(normalizedTitle) && compactLine.length <= normalizedTitle.length + 12))
+            (compactLine.includes(normalizedTitle) &&
+              compactLine.length <= normalizedTitle.length + 12) ||
+            (hasEllipsis &&
+              compactLine.length >= 10 &&
+              normalizedTitle.startsWith(compactLine)) ||
+            (compactLine.length >= Math.max(10, Math.floor(normalizedTitle.length * 0.85)) &&
+              normalizedTitle.startsWith(compactLine)))
         ) {
           return false;
         }

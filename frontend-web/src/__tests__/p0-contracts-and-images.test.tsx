@@ -174,6 +174,33 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(airfryerPolished).toContain("• 최종가: 109,945원");
     expect(airfryerPolished).toContain("────────────────────────");
     expect(airfryerPolished).toContain("• 최종가: 68,940원");
+
+    // 10일치 감사 회귀: 빠삭 빈 껍데기 -> "", 빠삭 실제 내용+환율표 -> 내용만, 알리 링크오류/퀘이사존/첨부URL/펨코 중복 제거
+    expect(
+      polishDealBodyText(
+        "상품정보\n상품명\n[4개택] 비비고 초사리 임자도 곱창김 [원산지:상세설명에 표시]\n제조사\n비비고\n가격\n19920\n내용",
+        "[4개택] 비비고 초사리 임자도 곱창김"
+      )
+    ).toBe("");
+
+    expect(
+      polishDealBodyText(
+        "상품정보\n상품명\nYZ 마그네틱 홀더\n제조사\nYZ\n가격\n15,625원\n내용\n송금(전신환)\n매매기준율\n보내실때\n받으실때\n4\n5\n6\n자석 힘이 강합니다."
+      )
+    ).toBe("자석 힘이 강합니다.");
+
+    expect(
+      polishDealBodyText(
+        "링크오류 해결방법:\n갤럭시: 1) 링크 꾹 눌러 새 창에서 열기 -> 상단 알리익스프레스 앱으로 열기\n아이폰: 사파리에서 링크 꾹 누르고 -> 새로운 탭에서 열기 -> 상단에 앱 연결\n퀘이사존 https://quasarzone.com/\n카 톡 상 담\n상 품 바 로 가 기\n실사용 괜찮습니다.\n[첨부된 이미지 링크들]: https://cdn3.ppomppu.co.kr/a.jpg"
+      )
+    ).toBe("실사용 괜찮습니다.");
+
+    expect(
+      polishDealBodyText(
+        '<p><img src="https://image.fmkorea.com/thumb.webp" alt="thumbnail" /></p><p><strong>위트빅스 통밀 시리얼 오리지널 1.2kg 2개 + 쏘굿 아몬드 ...</strong></p>',
+        "[옥션] 위트빅스 통밀 시리얼 오리지널 1.2kg 2개 + 쏘굿 아몬드 브리즈 6개"
+      )
+    ).toBe("");
   });
 
   it("DealDetailModal은 1-RTT 단건만 호출하고 Summary Pill, 검색폴백 카피, 이미지 폴백, 아코디언 Lazy-fetch를 수행한다", async () => {

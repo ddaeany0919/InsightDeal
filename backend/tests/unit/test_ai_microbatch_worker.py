@@ -40,7 +40,10 @@ from backend.core.ai_utils import (  # noqa: E402
 )
 from backend.database.models import Base, Community, Deal  # noqa: E402
 from backend.scheduler.batch_ai_worker import (  # noqa: E402
+    _build_batch_prompt,
+    _clean_content_for_ai,
     _parse_batch_summaries,
+    _sanitize_summary_items,
     _strip_html_preview,
     get_daily_call_count,
     get_daily_token_count,
@@ -720,3 +723,86 @@ def test_unsummarized_filter_includes_multi_option_placeholder_without_json(tmp_
     sent_ids.clear()
     assert process_ai_batch(deal_ids=None, db_session_factory=SessionFactory) == 0
     assert sent_ids == []
+
+
+def test_clean_content_strips_10day_boilerplate_and_title_duplicates(tmp_path, monkeypatch):
+    """10일치 감사에서 발굴된 빠삭 표 껍데기/환율표/알리 링크오류/퀘이사존 서명/펨코 제목반복을 정화한다."""
+    # 1) 빠삭 빈 내용 -> ""
+    bbasak_empty = (
+        "상품정보\n상품명\n[4개택] 비비고 초사리 임자도 곱창김 [원산지:상세설명에 표시]\n"
+        "제조사\n비비고\n가격\n19920\n내용"
+    )
+    assert _clean_content_for_ai(bbasak_empty, title_hint="[4개택] 비비고 초사리 임자도 곱창김") == ""
+
+    # 2) 빠삭 실제 내용 + 해외 환율 위젯 -> 핵심 내용만 추출
+    bbasak_fx = (
+        "상품정보\n상품명\nYZ 마그네틱 홀더\n제조사\nYZ\n가격\n15,625원\n내용\n"
+        "송금(전신환)\n매매기준율\n보내실때\n받으실때\n4\n5\n6\n"
+        "자석 힘 강하고 차량용 거치대로 쓰기 좋습니다."
+    )
+    assert _clean_content_for_ai(bbasak_fx) == "자석 힘 강하고 차량용 거치대로 쓰기 좋습니다."
+
+    # 3) 알리 링크오류 3줄 + 퀘이사존 서명 + 휴대폰 버튼 제거
+    noisy_ali = (
+        "링크오류 해결방법:\n"
+        "갤럭시: 1) 링크 꾹 눌러 새 창에서 열기 -> 해당 페이지에서 상단 알리익스프레스 앱으로 열기\n"
+        "2) 알리앱 꾹 눌러서 설정 -> 기본 -> 기본으로 설정 -> 지원되는링크열기 비활성화\n"
+        "아이폰: 사파리에서 링크 꾹 누르고 -> 새로운 탭에서 열기 -> 상단에 앱 연결\n"
+        "블랙프라이데이 기획전 바로가기\n"
+        "퀘이사존 https://quasarzone.com/\n"
+        "카 톡 상 담\n상 품 바 로 가 기\n"
+        "코드 KLBP13 적용 시 $13 추가 할인됩니다."
+    )
+    assert _clean_content_for_ai(noisy_ali) == "코드 KLBP13 적용 시 $13 추가 할인됩니다."
+
+    # 4) 에펨코리아 RSS 제목 중복 1줄 -> ""
+    fm_dup = '<p><img src="https://image.fmkorea.com/a.webp" alt="thumbnail" /></p><p><strong>위트빅스 통밀 시리얼 오리지널 1.2kg 2개 + 쏘굿 아몬드 ...</strong></p>'
+    assert (
+        _clean_content_for_ai(
+            fm_dup,
+            title_hint="[옥션] 위트빅스 통밀 시리얼 오리지널 1.2kg 2개 + 쏘굿 아몬드 브리즈 6개 (14,900원)",
+        )
+        == ""
+    )
+
+
+def test_sanitize_vague_chegamga_and_include_opts_in_prompt():
+    """숫자 없는 맹탕 체감가는 차단하고, 결제수단이 명시된 경우에만 구매경로로 재분류하며, 모음전 opts를 프롬프트에 포함한다."""
+    # 순수 맹탕 체감가 제거
+    cleaned = _sanitize_summary_items([
+        {"k": "체감가", "v": "할인 및 적립 중복 적용 가격"},
+        {"k": "스펙/구성", "v": "총 11개입 및 증정품 포함"},
+    ])
+    assert cleaned == [{"k": "스펙/구성", "v": "총 11개입 및 증정품 포함"}]
+
+    # 구체적 결제수단만 적힌 체감가 -> 구매경로 재분류
+    reclassified = _sanitize_summary_items([
+        {"k": "체감가", "v": "토스/카카오페이 결제할인 적용 가능"},
+    ])
+    assert reclassified == [{"k": "구매경로", "v": "토스/카카오페이 결제할인 적용 가능"}]
+
+    # 맹탕 항목만 있던 응답은 skip_llm 처리 대상으로 변환
+    parsed = _parse_batch_summaries(
+        json.dumps([{"id": 999, "skip": False, "items": [{"k": "체감가", "v": "즉시할인 및 카드할인 적용 시 최종 가격"}]}], ensure_ascii=False)
+    )
+    assert parsed[999]["skip"] is True
+    assert parsed[999]["items"] == []
+
+    # _build_batch_prompt에 opts 컨텍스트 포함 확인
+    d = Deal(
+        id=777,
+        title="에디파이어 스피커 모음전",
+        price="100000",
+        currency="KRW",
+        content_html="신규 할인코드 KLBP13 적용 가능",
+        has_options=True,
+        options_data=json.dumps([
+            {"name": "MR4 MK2", "price": 7873, "currency": "USD", "code": "KLBP08"},
+            {"name": "MR5", "price": 7700, "currency": "USD", "code": "KLBP08"},
+        ], ensure_ascii=False),
+    )
+    prompt = _build_batch_prompt([d])
+    payload = json.loads(prompt.split("입력:", 1)[1])[0]
+    assert "opts" in payload
+    assert payload["opts"][0]["n"] == "MR5"
+    assert payload["opts"][0]["p"] == "$77.00"

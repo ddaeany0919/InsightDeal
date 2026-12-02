@@ -78,6 +78,38 @@ _ALLOWED_ITEM_KEYS = ("체감가", "구매경로", "스펙/구성", "주의")
 _KRW_AMOUNT_RE = re.compile(r"(\d[\d,]{2,})\s*원")
 _FX_AMOUNT_RE = re.compile(r"(?:\$|USD\s*)(\d+(?:\.\d{1,2})?)", re.IGNORECASE)
 _HTML_BLOCK_BREAK_RE = re.compile(r"(?:<br\s*/?>|</(?:p|div|li|tr|h[1-6])>)", re.IGNORECASE)
+_CONCRETE_ACTION_RE = re.compile(
+    r"(토스|카카오페이|네이버페이|삼성페이|페이코|코인|장바구니|앱|코드|쿠폰|"
+    r"롯데|삼성|신한|국민|우리|하나|현대|농협|유니온|KB|NH|BC|IBK)",
+    re.IGNORECASE,
+)
+_INLINE_NOISE_PATTERNS = (
+    re.compile(r"\[원산지\s*:\s*상세설명에\s*표시\]", re.IGNORECASE),
+    re.compile(r"\(\s*링크\s*:\s*https?://[^)]*\)", re.IGNORECASE),
+    re.compile(
+        r"링크오류\s*해결방법\s*:?\s*(?:갤럭시\s*:[^\n]{0,260})?(?:아이폰\s*:[^\n]{0,160}(?:앱\s*연결|열기))?",
+        re.IGNORECASE,
+    ),
+)
+_NOISE_LINE_PATTERNS = (
+    re.compile(r"^[>\-=*_~.,:;()\[\]/\\]+$"),
+    re.compile(r"^(?:링크|바로가기|보기)\s*>{0,}$", re.IGNORECASE),
+    re.compile(r"^(?:링크|구매\s*링크)\s*>{2,}.*$", re.IGNORECASE),
+    re.compile(r"^링크오류\s*(?:해결방법|시)?\s*:?$", re.IGNORECASE),
+    re.compile(r"^(?:갤럭시|아이폰)\s*:\s*.*(?:링크\s*꾹|새로운\s*탭|앱\s*연결|알리익스프레스\s*앱).*$", re.IGNORECASE),
+    re.compile(r"^2\)\s*알리앱\s*꾹\s*눌러서.*$", re.IGNORECASE),
+    re.compile(r"^지원되는\s*링크\s*열기\s*비활성화.*$", re.IGNORECASE),
+    re.compile(r"^(?:블랙프라이데이\s*)?기획전\s*바로가기\s*$", re.IGNORECASE),
+    re.compile(r"^퀘이사존\s*$"),
+    re.compile(r"^카\s*톡\s*상\s*담$"),
+    re.compile(r"^상\s*품\s*바\s*로\s*가\s*기$"),
+    re.compile(r"^Your browser does not support the video tag\.?$", re.IGNORECASE),
+    re.compile(r"^(?:게시글\s*본문은\s*원본\s*링크에서\s*확인|원본\s*게시글에서\s*확인|출처\s*:).*$", re.IGNORECASE),
+)
+_FX_WIDGET_LINE_RE = re.compile(
+    r"^(?:송금\s*\(전신환\)|매매기준율|보내실\s*때|받으실\s*때|고시회차|통화명)$",
+    re.IGNORECASE,
+)
 
 
 def _unsummarized_ai_filter():
@@ -305,7 +337,55 @@ def _set_provider_cooldown(provider: str, seconds: Optional[float] = None) -> No
         _PROVIDER_COOLDOWN_UNTIL[provider] = time.monotonic() + duration
 
 
-def _clean_content_for_ai(raw_html: Optional[str]) -> str:
+def _strip_bbasak_table_wrapper(lines: list[str]) -> list[str]:
+    """빠삭 등 게시판의 '상품정보 / 상품명 / 제조사 / 가격 / 내용' 표 껍데기를 벗겨 실제 내용만 남깁니다."""
+    head_window = lines[:14]
+    has_header = any(ln == "상품정보" for ln in head_window) and any(
+        ln in ("상품명", "제조사") for ln in head_window
+    )
+    if not has_header:
+        return lines
+    for idx, ln in enumerate(lines[:20]):
+        if ln == "내용":
+            return lines[idx + 1 :]
+        if ln.startswith("내용 ") or ln.startswith("내용:"):
+            rest = ln[2:].lstrip(": ").strip()
+            return ([rest] if rest else []) + lines[idx + 1 :]
+    return lines
+
+
+def _is_title_duplicate_body(clean_text: str, title_hint: Optional[str]) -> bool:
+    if not clean_text or not title_hint:
+        return False
+    norm_title = re.sub(r"\[[^\]]*\]", "", title_hint).lower()
+    norm_title = re.sub(r"[^0-9a-z가-힣]", "", norm_title)
+    if len(norm_title) < 6:
+        return False
+
+    has_ellipsis = clean_text.rstrip().endswith(("...", "…"))
+    norm_body = re.sub(r"\[[^\]]*\]", "", clean_text).lower()
+    norm_body = re.sub(r"[^0-9a-z가-힣]", "", norm_body)
+    if not norm_body:
+        return True
+    if norm_body == norm_title:
+        return True
+    if has_ellipsis and len(norm_body) >= 10 and norm_title.startswith(norm_body):
+        return True
+    if (
+        norm_title in norm_body
+        and len(norm_body) <= len(norm_title) + 10
+    ) or (
+        len(norm_body) >= max(10, int(len(norm_title) * 0.85))
+        and norm_title.startswith(norm_body)
+    ):
+        return True
+    return False
+
+
+def _clean_content_for_ai(
+    raw_html: Optional[str],
+    title_hint: Optional[str] = None,
+) -> str:
     if not raw_html:
         return ""
     cleaned = re.sub(r"\[상품이미지\s*:\s*https?://[^\]]+\]", "\n", str(raw_html), flags=re.IGNORECASE)
@@ -316,12 +396,35 @@ def _clean_content_for_ai(raw_html: Optional[str]) -> str:
     except Exception:
         text = re.sub(r"<[^>]+>", " ", cleaned)
     text = re.sub(r"https?://\S+", " ", text)
-    lines = []
+    for pat in _INLINE_NOISE_PATTERNS:
+        text = pat.sub(" ", text)
+
+    lines: list[str] = []
     for raw_line in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
         norm_line = re.sub(r"[^\S\n]+", " ", raw_line).strip()
         if norm_line:
             lines.append(norm_line)
-    return "\n".join(lines)
+
+    lines = _strip_bbasak_table_wrapper(lines)
+
+    filtered: list[str] = []
+    in_fx_widget = False
+    for ln in lines:
+        if _FX_WIDGET_LINE_RE.match(ln):
+            in_fx_widget = True
+            continue
+        if in_fx_widget:
+            if re.match(r"^(?:\d+(?:\.\d+)?|USD|EUR|JPY|CNY)$", ln, re.IGNORECASE):
+                continue
+            in_fx_widget = False
+        if any(pat.match(ln) for pat in _NOISE_LINE_PATTERNS):
+            continue
+        filtered.append(ln)
+
+    joined = "\n".join(filtered)
+    if title_hint and len(filtered) <= 2 and _is_title_duplicate_body(joined, title_hint):
+        return ""
+    return joined
 
 
 def _extract_keyword_windows_one_liner(clean_text: str, budget: int = 350) -> str:
@@ -349,11 +452,15 @@ def _extract_keyword_windows_one_liner(clean_text: str, budget: int = 350) -> st
     return " / ".join(parts)
 
 
-def _strip_html_preview(raw_html: Optional[str], max_chars: int = 900) -> str:
+def _strip_html_preview(
+    raw_html: Optional[str],
+    max_chars: int = 900,
+    title_hint: Optional[str] = None,
+) -> str:
     """줄바꿈을 보존한 채 본문을 스마트 발췌(Head + Keyword/Window + Tail)합니다."""
     if not raw_html or max_chars <= 0:
         return ""
-    clean_text = _clean_content_for_ai(raw_html)
+    clean_text = _clean_content_for_ai(raw_html, title_hint=title_hint)
     if not clean_text:
         return ""
     if len(clean_text) <= max_chars:
@@ -475,6 +582,45 @@ def _format_price_for_prompt(deal: Deal) -> str:
         return "가격미상"
 
 
+def _format_compact_options_for_prompt(deal: Deal) -> list[dict[str, str]]:
+    raw_opts = getattr(deal, "options_data", None)
+    if not raw_opts:
+        return []
+    try:
+        parsed = json.loads(raw_opts) if isinstance(raw_opts, str) else raw_opts
+    except Exception:
+        return []
+    if not isinstance(parsed, list):
+        return []
+
+    valid: list[tuple[float, dict[str, str]]] = []
+    for item in parsed:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()[:36]
+        if not name:
+            continue
+        try:
+            p_num = float(item.get("price") or 0)
+        except (TypeError, ValueError):
+            p_num = 0.0
+        curr = str(item.get("currency") or getattr(deal, "currency", None) or "KRW").strip().upper()
+        if p_num <= 0:
+            p_str = "옵션확인"
+        elif curr == "USD":
+            p_str = f"${p_num / 100:.2f}" if p_num >= 100 and float(p_num).is_integer() else f"${p_num:.2f}"
+        else:
+            p_str = f"{int(p_num):,}원"
+        opt_entry: dict[str, str] = {"n": name, "p": p_str}
+        code = str(item.get("code") or item.get("promo_code") or "").strip()
+        if code:
+            opt_entry["code"] = code[:20]
+        valid.append((p_num if p_num > 0 else 1e12, opt_entry))
+
+    valid.sort(key=lambda pair: pair[0])
+    return [entry for _, entry in valid[:4]]
+
+
 def _build_batch_prompt(deals_to_process: list[Deal]) -> str:
     preview_chars = _get_content_preview_chars()
     input_data = []
@@ -487,20 +633,25 @@ def _build_batch_prompt(deals_to_process: list[Deal]) -> str:
             "ship": (getattr(d, "shipping_fee", None) or "").strip(),
             "cat": (getattr(d, "category", None) or "").strip(),
         }
-        snippet = _strip_html_preview(d.content_html, preview_chars)
+        snippet = _strip_html_preview(d.content_html, preview_chars, title_hint=d.title)
         if snippet:
             entry["c"] = snippet
+        opts_preview = _format_compact_options_for_prompt(d)
+        if opts_preview:
+            entry["opts"] = opts_preview
         input_data.append(entry)
 
     compact_json = json.dumps(input_data, ensure_ascii=False, separators=(",", ":"))
     return (
-        "한국 핫딜 구매 조건 구조화 추출기. 각 딜의 제목(t), 가격(p), 판매처(shop), 배송(ship), 카테고리(cat), 본문(c)을 읽고 순수 JSON 배열만 반환하라.\n"
+        "한국 핫딜 구매 조건 구조화 추출기. 각 딜의 제목(t), 가격(p), 판매처(shop), 배송(ship), 카테고리(cat), 본문(c), 구성옵션(opts)을 읽고 순수 JSON 배열만 반환하라.\n"
         "규칙:\n"
-        '1. 본문에 가격 외 추가 혜택(체감가·쿠폰·결제수단), 복잡한 구매경로, 중요 주의사항/특이 스펙이 없으면 "skip": true, "items": []를 반환하라.\n'
-        "2. 제목·가격·판매처·배송비에 이미 있는 정보를 그대로 반복하지 마라.\n"
+        '1. 본문에 구체적인 추가 혜택(체감가·할인액·할인코드·카드/페이), 실행 가능한 구매경로(앱경유·무료기간 등), 또는 핵심 스펙/주의사항이 없으면 "skip": true, "items": []를 반환하라.\n'
+        "2. 제목·가격·판매처·배송비에 이미 적힌 정보를 그대로 반복하지 마라.\n"
         "3. 입력에 없는 원산지·스펙·할인·역대가 표현을 추측해 지어내지 마라.\n"
-        "4. items는 실제로 새로운 정보가 있는 항목만 1~3개 작성하라(억지로 3개를 채우지 마라).\n"
-        '5. 각 item의 k는 "체감가", "구매경로", "스펙/구성", "주의" 중 하나만 사용하고, v 안에 키 이름을 반복하지 마라(각 v 60자 이내).\n'
+        "4. items는 실제로 돈·시간을 아껴주는 새로운 정보가 있는 항목만 1~3개 작성하라(억지로 채우지 마라).\n"
+        '5. 각 item의 k는 "체감가", "구매경로", "스펙/구성", "주의" 중 하나만 사용하고, v 안에 키 이름을 반복하지 마라(각 v 65자 이내).\n'
+        '6. "체감가"에는 반드시 구체적 숫자(원·$·%·적립액·개당 단가)를 포함하라. "할인 및 적립 중복 적용 가격", "카드할인 적용 시 최종 가격" 같은 숫자 없는 추상 문구는 절대 작성하지 마라.\n'
+        '7. opts가 있는 모음전은 최저가 대표 옵션 가격과 공용 할인코드·카드조건 위주로 요약하라.\n'
         '출력 스키마: [{"id":1,"skip":false,"items":[{"k":"체감가","v":"..."}]}]\n'
         f"입력:{compact_json}"
     )
@@ -550,6 +701,7 @@ def _sanitize_summary_items(raw_items: Any) -> list[dict[str, str]]:
     if not isinstance(raw_items, list):
         return []
     result: list[dict[str, str]] = []
+    used_keys: set[str] = set()
     for it in raw_items:
         if not isinstance(it, dict):
             continue
@@ -567,8 +719,15 @@ def _sanitize_summary_items(raw_items: Any) -> list[dict[str, str]]:
             else:
                 k = "스펙/구성"
         v = re.sub(rf"^{re.escape(k)}\s*[:：\-]?\s*", "", v).strip()[:120]
-        if len(v) >= 2:
-            result.append({"k": k, "v": v})
+        if len(v) < 2:
+            continue
+        if k == "체감가" and not re.search(r"\d", v):
+            if _CONCRETE_ACTION_RE.search(v) and "구매경로" not in used_keys:
+                k = "구매경로"
+            else:
+                continue
+        result.append({"k": k, "v": v})
+        used_keys.add(k)
         if len(result) >= 3:
             break
     return result
@@ -895,7 +1054,7 @@ def process_ai_batch(
         skipped_ids: list[int] = []
 
         for d in deals_to_process:
-            clean_text = _clean_content_for_ai(d.content_html)
+            clean_text = _clean_content_for_ai(d.content_html, title_hint=d.title)
             src_hash = _compute_ai_source_hash(d, clean_text)
             is_hot = _is_deal_hot(d)
             hash_by_id[d.id] = src_hash
