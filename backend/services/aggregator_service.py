@@ -1340,6 +1340,94 @@ def format_multi_options_summary(options: list[dict], prefix_hot: bool = False) 
     return header + "\n" + "\n".join(lines)
 
 
+_BUNDLE_PROMO_NOISE_WORDS = frozenset({
+    "특가", "할인", "무료", "무배", "무료배송", "모음", "코드", "추가",
+    "신규", "리필", "블프", "역대", "총정리", "알리", "알리특가",
+    "블프특가", "마지막추가코드", "신규코드리필",
+})
+_BUNDLE_TITLE_BRACKET_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+_BUNDLE_TOKEN_CLEAN_RE = re.compile(r"[^0-9a-z가-힣]+")
+
+
+def _extract_bundle_canonical_keys(options_data, ecommerce_link: str | None = None) -> set[str]:
+    """다중 옵션 목록(list 또는 JSON str) 및 대표 링크에서 고유 상품 키 집합을 추출합니다."""
+    import json as _json
+    from backend.core.url_utils import extract_canonical_product_key
+
+    opts = options_data
+    if isinstance(opts, str):
+        raw_s = opts.strip()
+        if raw_s:
+            try:
+                opts = _json.loads(raw_s)
+            except Exception:
+                opts = []
+        else:
+            opts = []
+
+    keys: set[str] = set()
+    if isinstance(opts, list):
+        for opt in opts:
+            if not isinstance(opt, dict):
+                continue
+            for field in ("url", "ecommerce_url"):
+                u = (opt.get(field) or "").strip()
+                if not u:
+                    continue
+                ck = extract_canonical_product_key(u)
+                if ck and not ck.endswith("_BUNDLE"):
+                    keys.add(ck)
+
+    if ecommerce_link and str(ecommerce_link).strip():
+        ck_main = extract_canonical_product_key(str(ecommerce_link).strip())
+        if ck_main and not ck_main.endswith("_BUNDLE"):
+            keys.add(ck_main)
+    return keys
+
+
+def _extract_bundle_title_tokens(title: str) -> set[str]:
+    """모음전 재업로드 판별용 제목 핵심 토큰(프로모션 괄호·수식어 제거)을 추출합니다."""
+    stripped = _BUNDLE_TITLE_BRACKET_RE.sub(" ", (title or "").lower())
+    cleaned = _BUNDLE_TOKEN_CLEAN_RE.sub(" ", stripped)
+    return {
+        tok
+        for tok in cleaned.split()
+        if len(tok) >= 2 and not tok.isdigit() and tok not in _BUNDLE_PROMO_NOISE_WORDS
+    }
+
+
+def is_duplicate_alippomppu_bundle(
+    new_title: str,
+    new_opts,
+    new_ecom: str | None,
+    cand_title: str,
+    cand_opts,
+    cand_ecom: str | None,
+) -> bool:
+    """알리뽐뿌 모음전 재업로드 여부를 상품 ID 겹침률 + 제목 핵심 토큰 유사도로 정밀 판별합니다."""
+    new_keys = _extract_bundle_canonical_keys(new_opts, new_ecom)
+    cand_keys = _extract_bundle_canonical_keys(cand_opts, cand_ecom)
+    if not new_keys or not cand_keys:
+        return False
+
+    inter = new_keys & cand_keys
+    if not inter:
+        return False
+
+    union_keys = new_keys | cand_keys
+    if len(inter) >= 2 and union_keys and (len(inter) / len(union_keys)) >= 0.50:
+        return True
+
+    t1 = _extract_bundle_title_tokens(new_title)
+    t2 = _extract_bundle_title_tokens(cand_title)
+    if len(t1) >= 2 and len(t2) >= 2:
+        union_t = t1 | t2
+        if union_t and (len(t1 & t2) / len(union_t)) >= 0.65:
+            return True
+
+    return False
+
+
 class AggregatorService:
     """
     🔗 스크래핑 결과(Deal)를 정규화하여 DB의 Deal과 매칭 및 병합하는 연동 레이어
@@ -2112,6 +2200,49 @@ class AggregatorService:
             return found
 
         existing_deals = await self._run_db_sync(_find_exact_or_title_duplicates_sync)
+        is_bundle_reupload_refresh = False
+
+        if (
+            not existing_deals
+            and community_name in ("ali_ppomppu", "alippomppu", "알리뽐뿌")
+            and len(scraped_data.get("options_data") or []) >= 2
+        ):
+            def _find_duplicate_alippomppu_bundle_sync() -> list[Deal]:
+                from datetime import timedelta
+
+                recent_bundles = (
+                    self.db.query(Deal)
+                    .options(defer(Deal.content_html), defer(Deal.search_keywords))
+                    .filter(
+                        Deal.source_community_id == community_id,
+                        Deal.indexed_at >= datetime.utcnow() - timedelta(hours=72),
+                        Deal.options_data.isnot(None),
+                    )
+                    .order_by(Deal.indexed_at.desc(), Deal.id.desc())
+                    .limit(80)
+                    .all()
+                )
+                new_opts = scraped_data.get("options_data") or []
+                new_ecom = scraped_data.get("ecommerce_link")
+                for cand in recent_bundles:
+                    if is_duplicate_alippomppu_bundle(
+                        raw_title,
+                        new_opts,
+                        new_ecom,
+                        cand.title or "",
+                        cand.options_data,
+                        cand.ecommerce_link,
+                    ):
+                        logger.info(
+                            f"[AliPpomppu Bundle Refresh Hit] '{raw_title}' ➔ 기존 카드 ID={cand.id} ('{cand.title}')"
+                        )
+                        return [cand]
+                return []
+
+            matched_bundle = await self._run_db_sync(_find_duplicate_alippomppu_bundle_sync)
+            if matched_bundle:
+                existing_deals = matched_bundle
+                is_bundle_reupload_refresh = True
         
         # [24시간 롤링 윈도우 클러스터링]: 동일 URL이 아니더라도 24시간 내 동일 단일 상품이면 병합 시도
         # ⚠️ 다중 옵션/모음전 게시글(options_data >= 2)은 서로 다른 post_link 간 이종 상품 합성(Chimera) 오염을 막기 위해 클러스터링에서 제외!
@@ -2229,6 +2360,11 @@ class AggregatorService:
 
                  is_same_post_url = (existing_deal.post_link == url)
                  is_recycled_post = False
+                 if is_bundle_reupload_refresh and url:
+                     existing_deal.post_link = url
+                     existing_deal.ai_summary_status = "pending"
+                     existing_deal.ai_summary_json = None
+                     existing_deal.ai_summary_source_hash = None
 
                  def _extract_title_tokens(t: str) -> set:
                      cleaned = re.sub(r'\[[^\]]*\]|\([^\)]*\)', ' ', t or '')
@@ -2408,7 +2544,7 @@ class AggregatorService:
                  # 제목 갱신: 단일 상품이거나 동일 URL일 때
                  # 클러스터링(롤링 윈도우)된 경우, 새 핫딜 가격이 더 싸거나 동일 URL일 때만 원본 제목 갱신
                  old_price = int(existing_deal.price) if str(existing_deal.price).isdigit() else float('inf')
-                 if is_same_post_url and existing_deal.title != raw_title and not is_new_title_truncated:
+                 if (is_same_post_url or is_bundle_reupload_refresh) and existing_deal.title != raw_title and not is_new_title_truncated:
                      existing_deal.title = raw_title
                      if normalized.name:
                          existing_deal.base_product_name = normalized.name
@@ -2422,10 +2558,10 @@ class AggregatorService:
                  # 가격 갱신 및 시세 이력 기록:
                  # 1) 더 저렴한 가격이 등장했을 때 대표 최저가 갱신 + 푸시 트리거 예약
                  # 2) 타 커뮤니티 병합 시 가격이 달라도(소폭 높더라도) 시세 등락 그래프를 위해 PriceHistory에는 기록
-                 if is_same_post_url and price > 0 and str(existing_deal.price) != str(price) and not (is_new_title_truncated and old_price != float('inf') and old_price > 0):
+                 if (is_same_post_url or is_bundle_reupload_refresh) and price > 0 and str(existing_deal.price) != str(price) and not (is_new_title_truncated and old_price != float('inf') and old_price > 0):
                      existing_deal.price = str(price)
                      price_changed = True
-                     if 0 < price < old_price and old_price != float('inf'):
+                     if is_same_post_url and 0 < price < old_price and old_price != float('inf'):
                          lowest_price_dropped = True
                  elif len(existing_deals) == 1 and price > 0:
                      if price < old_price:
@@ -2488,7 +2624,7 @@ class AggregatorService:
                          or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net"))
                          or any(sk in old_ecom_curr for sk in ("search?keyword=", "search/all?query=", "total-search?kwd=", "np/search?q=", "wholesale-"))
                      )
-                     if is_old_invalid_or_search:
+                     if is_old_invalid_or_search or is_bundle_reupload_refresh:
                          existing_deal.ecommerce_link = await self._monetize_outbound_url_async(new_ecom_cand)
                  if existing_deal.ecommerce_link:
                      existing_deal.ecommerce_link = await self._monetize_outbound_url_async(existing_deal.ecommerce_link)
@@ -2518,6 +2654,7 @@ class AggregatorService:
                  if new_ch_str and (
                      not old_ch_str
                      or (is_old_rss_trunc and not is_new_rss_trunc)
+                     or (is_bundle_reupload_refresh and not is_new_rss_trunc)
                      or ((is_same_post_url or lowest_price_dropped) and not is_new_rss_trunc and len(new_ch_str) > len(old_ch_str) + 40)
                  ):
                      existing_deal.content_html = content_html
@@ -2553,7 +2690,7 @@ class AggregatorService:
 
                  old_curr_norm = (getattr(existing_deal, 'currency', None) or 'KRW').strip().upper()
                  new_curr_norm = (currency or 'KRW').strip().upper()
-                 if is_same_post_url and old_curr_norm != new_curr_norm:
+                 if (is_same_post_url or is_bundle_reupload_refresh) and old_curr_norm != new_curr_norm:
                      existing_deal.currency = new_curr_norm
                      await self._run_db_sync(
                          lambda did=existing_deal.id: self.db.query(PriceHistory).filter(PriceHistory.deal_id == did).delete(synchronize_session=False)
@@ -2588,7 +2725,7 @@ class AggregatorService:
                      existing_deal.shipping_fee = shipping_fee or "정보 없음"
                  
                  import json
-                 new_opts_list = (scraped_data.get("options_data") or []) if (is_same_post_url or lowest_price_dropped or not existing_deal.options_data) else []
+                 new_opts_list = (scraped_data.get("options_data") or []) if (is_same_post_url or is_bundle_reupload_refresh or lowest_price_dropped or not existing_deal.options_data) else []
                  if not content_html and existing_deal.content_html:
                      re_extracted = await run_in_threadpool(
                          extract_structured_multi_options,
