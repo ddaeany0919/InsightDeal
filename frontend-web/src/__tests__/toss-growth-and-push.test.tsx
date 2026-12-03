@@ -2,6 +2,7 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NotificationDrawer from "@/app/components/NotificationDrawer";
+import Home from "@/app/page";
 import NotificationSettingsPage from "@/app/settings/notifications/page";
 import DealCard from "@/app/components/DealCard";
 import DealDetailModal from "@/app/components/DealDetailModal";
@@ -437,7 +438,10 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       expect(screen.getByLabelText("최소 가격 입력")).toBeInTheDocument();
       expect(screen.getByLabelText("상한 가격 입력")).toBeInTheDocument();
       expect(screen.getByLabelText("쇼핑몰 필터 입력")).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /인기 딜만 받기/ })).toBeInTheDocument();
+      const hotToggleBtn = screen.getByRole("button", { name: /인기 딜만 받기/ });
+      expect(hotToggleBtn).toHaveTextContent("인기 딜만 받기");
+      expect(hotToggleBtn).not.toHaveTextContent("🔥");
+      expect(screen.getByTestId("toss-app-notification-card")).not.toHaveClass("glass-panel");
       expect(screen.getByText("조건 검색 팁:")).toBeInTheDocument();
 
       // 토스 로그인 연결 버튼 클릭 시 requestTossAppLogin() 호출 및 연결됨 배지 전환
@@ -589,5 +593,63 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     expect(screen.queryByText(/오염 옵션/)).toBeNull();
     modalView.unmount();
     vi.unstubAllGlobals();
+  });
+
+  it("일반 웹 호스트(eolmande.pages.dev)에서는 NEXT_PUBLIC_TOSS_MINIAPP=true가 주입돼도 Home과 알림 설정 모두 일반 웹 UI를 유지한다", async () => {
+    clearTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      search: "",
+    });
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/meta/categories")) {
+        return new Response(JSON.stringify({ categories: [] }), { status: 200 });
+      }
+      if (url.includes("/api/community/popular-keywords")) {
+        return new Response(JSON.stringify({ keywords: [], rankings: [] }), { status: 200 });
+      }
+      if (url.includes("/api/community/hot-deals")) {
+        return new Response(JSON.stringify({ deals: [], has_more: false, next_cursor: null }), {
+          status: 200,
+        });
+      }
+      if (url.includes("/api/users/notifications") || url.includes("/api/wishlist/")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/api/push/keywords")) {
+        return new Response(JSON.stringify({ keywords: [], detailed_keywords: [] }), {
+          status: 200,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      const settingsView = render(<NotificationSettingsPage />);
+      expect(await screen.findByText("브라우저 푸시 알림")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /인기 딜만 받기/ })).toHaveTextContent(
+        "🔥 인기 딜만 받기"
+      );
+      expect(screen.getByTestId("telegram-channel-cta")).toBeInTheDocument();
+      expect(screen.queryByText("토스 앱 알림")).toBeNull();
+      expect(screen.queryByTestId("toss-app-notification-card")).toBeNull();
+      settingsView.unmount();
+
+      const homeView = render(<Home />);
+      await waitFor(() => {
+        expect(homeView.container.querySelector("header.navbar .nav-logo")).not.toBeNull();
+      });
+      expect(homeView.container.querySelector("header.navbar")).not.toHaveClass("navbar--toss");
+      expect(screen.queryByRole("tab", { name: /토스쇼핑 300원/ })).toBeNull();
+      expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
+      homeView.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
   });
 });

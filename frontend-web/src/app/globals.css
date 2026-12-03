@@ -5076,14 +5076,13 @@ mark.search-highlight {
 
 .toss-mission-card {
   margin: 0 0 14px 0;
-  padding: 14px 16px;
+  padding: 16px;
   border-radius: 16px;
   background: var(--card-bg);
-  border: 1px solid var(--accent-soft-border);
-  box-shadow: var(--glass-shadow);
+  border: 1px solid var(--card-border);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .toss-mission-card__head {
@@ -5099,30 +5098,18 @@ mark.search-highlight {
   gap: 4px;
 }
 
-.toss-mission-card__badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  width: fit-content;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--accent-soft-bg);
-  color: var(--accent);
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
 .toss-mission-card__title {
   margin: 0;
-  font-size: 0.98rem;
-  font-weight: 800;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--text-main);
   line-height: 1.35;
 }
 
 .toss-mission-card__sub {
   margin: 0;
-  font-size: 0.8rem;
+  font-size: 0.8125rem;
   color: var(--text-sub);
   line-height: 1.45;
 }
@@ -5130,37 +5117,33 @@ mark.search-highlight {
 .toss-mission-card__chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 7px;
+  gap: 8px;
 }
 
 .toss-mission-chip {
   min-height: 36px;
-  padding: 6px 11px;
+  padding: 0 13px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--card-border);
   background: var(--surface-subtle);
   color: var(--text-main);
-  font-size: 0.82rem;
-  font-weight: 700;
+  font-size: 0.83rem;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
 }
 
 .toss-mission-chip:hover:not(:disabled) {
-  border-color: var(--accent);
+  border-color: var(--secondary);
+  color: var(--secondary);
 }
 
 .toss-mission-chip:disabled {
-  opacity: 0.6;
+  opacity: 0.55;
   cursor: wait;
-}
-
-.toss-mission-chip__reward {
-  color: var(--secondary);
-  font-size: 0.75rem;
-  font-weight: 800;
 }
 
 .toss-mission-chip--custom {
@@ -5170,8 +5153,9 @@ mark.search-highlight {
 
 .toss-mission-chip--custom.is-open {
   border-style: solid;
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--secondary);
+  color: var(--secondary);
+  background: var(--secondary-soft-bg);
 }
 
 .toss-mission-card__form {
@@ -5203,43 +5187,31 @@ mark.search-highlight {
 .toss-mission-card__error {
   margin: 0;
   font-size: 0.78rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--danger-text);
 }
 
 .toss-payback-view {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .toss-payback-banner {
   padding: 18px 16px;
-  border-radius: 18px;
-  background: var(--secondary-soft-bg);
-  border: 1px solid rgba(27, 100, 218, 0.22);
+  border-radius: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   display: flex;
   flex-direction: column;
-  gap: 6px;
-}
-
-.toss-payback-banner__badge {
-  display: inline-flex;
-  align-items: center;
   gap: 4px;
-  width: fit-content;
-  padding: 3px 9px;
-  border-radius: var(--radius-pill);
-  background: var(--secondary);
-  color: var(--on-secondary);
-  font-size: 0.74rem;
-  font-weight: 800;
 }
 
 .toss-payback-banner__title {
   margin: 0;
   font-size: 1.08rem;
-  font-weight: 800;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--text-main);
   line-height: 1.4;
   word-break: keep-all;
@@ -5247,9 +5219,9 @@ mark.search-highlight {
 
 .toss-payback-banner__sub {
   margin: 0;
-  font-size: 0.83rem;
+  font-size: 0.825rem;
   color: var(--text-sub);
-  line-height: 1.5;
+  line-height: 1.45;
   word-break: keep-all;
 }
 
@@ -5272,12 +5244,10 @@ mark.search-highlight {
 
 .toss-payback-card__title {
   margin: 0;
-  font-size: 0.96rem;
-  font-weight: 800;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
   color: var(--text-main);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .toss-payback-link-form {
@@ -5300,32 +5270,53 @@ mark.search-highlight {
 .toss-payback-link-submit {
   width: 100%;
   min-height: 44px;
-  justify-content: center;
-  border-radius: var(--radius-sm);
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: var(--secondary);
+  color: var(--on-secondary);
   font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.toss-payback-link-submit:hover:not(:disabled) {
+  background: var(--secondary-hover);
+}
+
+.toss-payback-link-submit:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toss-payback-error {
   margin: 0;
   font-size: 0.8rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--danger-text);
 }
 
 .toss-payback-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  border-top: 1px solid var(--card-border);
+  border-bottom: 1px solid var(--card-border);
 }
 
 .toss-payback-stat {
-  padding: 12px;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--card-border);
+  padding: 12px 12px 12px 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+}
+
+.toss-payback-stat + .toss-payback-stat {
+  padding: 12px 0 12px 16px;
+  border-left: 1px solid var(--card-border);
 }
 
 .toss-payback-stat__label {
@@ -5336,7 +5327,7 @@ mark.search-highlight {
 
 .toss-payback-stat__value {
   font-size: 1.05rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-main);
 }
 
@@ -5345,18 +5336,23 @@ mark.search-highlight {
 }
 
 .toss-payback-refresh-btn {
-  min-height: 34px;
+  min-height: 32px;
   padding: 4px 10px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--card-border);
-  background: var(--surface-subtle);
+  background: transparent;
   color: var(--text-sub);
   font-size: 0.76rem;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+.toss-payback-refresh-btn:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--text-main);
 }
 
 .toss-payback-login-prompt {
@@ -5368,14 +5364,28 @@ mark.search-highlight {
 
 .toss-payback-login-btn {
   min-height: 40px;
-  padding: 8px 14px;
-  border-radius: var(--radius-sm);
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--secondary);
+  color: var(--on-secondary);
   font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.toss-payback-login-btn:hover:not(:disabled) {
+  background: var(--secondary-hover);
+}
+
+.toss-payback-login-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .toss-payback-empty-text {
   margin: 0;
-  font-size: 0.83rem;
+  font-size: 0.825rem;
   color: var(--text-sub);
   line-height: 1.5;
 }
@@ -5387,7 +5397,6 @@ mark.search-highlight {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 
 .toss-payback-claim-item {
@@ -5395,10 +5404,13 @@ mark.search-highlight {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--card-border);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--card-border);
+}
+
+.toss-payback-claim-item:last-child {
+  padding-bottom: 2px;
+  border-bottom: none;
 }
 
 .toss-payback-claim-item__info {
@@ -5410,7 +5422,7 @@ mark.search-highlight {
 
 .toss-payback-claim-item__type {
   font-size: 0.85rem;
-  font-weight: 700;
+  font-weight: 600;
   color: var(--text-main);
 }
 
@@ -5423,24 +5435,23 @@ mark.search-highlight {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 3px;
   flex-shrink: 0;
 }
 
 .toss-payback-claim-item__amount {
   font-size: 0.88rem;
-  font-weight: 800;
+  font-weight: 700;
   color: var(--text-main);
 }
 
 .toss-payback-status-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
   font-size: 0.72rem;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .toss-payback-status-badge.is-pending {
@@ -5458,44 +5469,31 @@ mark.search-highlight {
   color: var(--danger-text);
 }
 
-.toss-payback-reward-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  background: var(--secondary-soft-bg);
-  color: var(--secondary);
-  font-size: 0.72rem;
-  font-weight: 800;
-}
-
-.toss-payback-shop-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  background: var(--badge-bg);
-  color: var(--badge-text);
-  font-size: 0.72rem;
-  font-weight: 700;
-}
-
 .toss-payback-deal-item {
   display: flex;
   gap: 12px;
-  padding: 12px;
-  border-radius: 14px;
-  background: var(--surface-subtle);
-  border: 1px solid var(--card-border);
+  padding: 14px 0;
+  border-bottom: 1px solid var(--card-border);
   align-items: center;
 }
 
+.toss-payback-deal-item:first-child {
+  padding-top: 4px;
+}
+
+.toss-payback-deal-item:last-child {
+  padding-bottom: 2px;
+  border-bottom: none;
+}
+
 .toss-payback-deal-thumb {
-  width: 68px;
-  height: 68px;
+  width: 72px;
+  height: 72px;
   border-radius: 12px;
+  border: 1px solid var(--card-border);
   object-fit: cover;
   flex-shrink: 0;
+  overflow: hidden;
   background: var(--thumb-frame-bg);
 }
 
@@ -5503,7 +5501,6 @@ mark.search-highlight {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
 }
 
 .toss-payback-deal-body {
@@ -5511,21 +5508,15 @@ mark.search-highlight {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-}
-
-.toss-payback-deal-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .toss-payback-deal-title {
   margin: 0;
-  font-size: 0.87rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 600;
   color: var(--text-main);
-  line-height: 1.35;
+  line-height: 1.38;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -5537,21 +5528,50 @@ mark.search-highlight {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-top: 2px;
+}
+
+.toss-payback-deal-price-wrap {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
 }
 
 .toss-payback-deal-price {
   font-size: 0.94rem;
-  font-weight: 800;
-  color: var(--deal-orange);
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.toss-payback-deal-reward {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--secondary);
 }
 
 .toss-payback-deal-buy {
-  min-height: 36px;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  font-size: 0.78rem;
+  min-height: 34px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: var(--secondary-soft-bg);
+  color: var(--secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+
+.toss-payback-deal-buy:hover:not(:disabled) {
+  background: var(--secondary);
+  color: var(--on-secondary);
+}
+
+.toss-payback-deal-buy:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 정적 약관/개인정보 처리방침 페이지 */

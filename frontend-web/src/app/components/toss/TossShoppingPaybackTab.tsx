@@ -1,16 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  CheckCircle2,
-  Clock,
-  ExternalLink,
-  Link2,
-  RefreshCw,
-  ShoppingBag,
-  Sparkles,
-  XCircle,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import {
   createTossPaybackLink,
   fetchTossPaybackDeals,
@@ -24,7 +15,13 @@ import {
   type TossPaybackClaimItem,
   type TossPaybackDealItem,
 } from "../../lib/tossBridge";
-import { decodeHtmlEntities, formatPrice, getProxyImageUrl } from "../../lib/utils";
+import {
+  decodeHtmlEntities,
+  formatPrice,
+  getProxyImageUrl,
+  tryApplyFallbackProxyImage,
+} from "../../lib/utils";
+import BrandImagePlaceholder from "../BrandImagePlaceholder";
 
 export interface TossShoppingPaybackTabProps {
   isTossMiniApp: boolean;
@@ -86,6 +83,7 @@ export default function TossShoppingPaybackTab({
   const [dealsLoading, setDealsLoading] = useState<boolean>(true);
   const [dealsError, setDealsError] = useState<string | null>(null);
   const [pendingDealId, setPendingDealId] = useState<number | null>(null);
+  const [failedThumbs, setFailedThumbs] = useState<Record<number, boolean>>({});
   const [isRefreshingMe, setIsRefreshingMe] = useState(false);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -269,6 +267,11 @@ export default function TossShoppingPaybackTab({
 
   const effectiveMinOrder = tossMe?.payback_min_order_krw ?? minOrderKrw;
   const effectiveReward = tossMe?.payback_reward_krw ?? rewardKrw;
+  const minOrderLabel =
+    effectiveMinOrder === 10000
+      ? "1만 원"
+      : `${effectiveMinOrder.toLocaleString("ko-KR")}원`;
+  const rewardLabel = `${effectiveReward.toLocaleString("ko-KR")}원`;
   const isAuthenticated = Boolean(
     tossMe?.authenticated || getStoredTossSessionToken()
   );
@@ -281,19 +284,13 @@ export default function TossShoppingPaybackTab({
       className="toss-payback-view"
       data-testid="toss-shopping-payback-tab"
     >
-      {/* 상단 핵심 안내 배너 */}
+      {/* 상단 핵심 안내 블록 */}
       <section className="toss-payback-banner" aria-label="토스쇼핑 300원 페이백 안내">
-        <div className="toss-payback-banner__badge">
-          <Sparkles size={13} aria-hidden="true" />
-          <span>토스쇼핑 300원</span>
-        </div>
         <h2 className="toss-payback-banner__title">
-          토스쇼핑에서 1만 원 이상 구매확정 시 토스포인트 300원 적립
+          토스쇼핑 {minOrderLabel} 이상 구매 시 {rewardLabel}
         </h2>
         <p className="toss-payback-banner__sub">
-          아래 링크 변환기나 특가 상품을 통해 이동한 뒤{" "}
-          {effectiveMinOrder.toLocaleString("ko-KR")}원 이상 구매확정하면{" "}
-          {effectiveReward.toLocaleString("ko-KR")}원을 적립해 드려요.
+          링크를 붙여넣거나 아래 상품에서 구매확정하면 적립돼요
         </p>
       </section>
 
@@ -301,8 +298,7 @@ export default function TossShoppingPaybackTab({
       <section className="toss-payback-card" aria-label="토스쇼핑 링크 적립 변환">
         <div className="toss-payback-card__head">
           <h3 className="toss-payback-card__title">
-            <Link2 size={16} aria-hidden="true" />
-            <span>토스쇼핑 링크 붙여넣고 300원 받기</span>
+            토스쇼핑 상품 링크 붙여넣기
           </h3>
         </div>
         <form onSubmit={handleLinkSubmit} className="toss-payback-link-form">
@@ -313,7 +309,7 @@ export default function TossShoppingPaybackTab({
               setLinkInput(e.target.value);
               if (linkError) setLinkError(null);
             }}
-            placeholder="https://toss.shopping/... 또는 https://service.toss.im/shopping-discovery/..."
+            placeholder="https://toss.shopping/... 링크 붙여넣기"
             aria-label="토스쇼핑 상품 링크"
             disabled={isCreatingLink}
             className="toss-payback-link-input"
@@ -321,12 +317,9 @@ export default function TossShoppingPaybackTab({
           <button
             type="submit"
             disabled={isCreatingLink || isLoggingIn || pendingDealId !== null || !linkInput.trim()}
-            className="btn-primary bounce-click toss-payback-link-submit"
+            className="toss-payback-link-submit"
           >
-            <ExternalLink size={15} aria-hidden="true" />
-            <span>
-              {isCreatingLink ? "링크 생성 중..." : "적립 링크로 구매하기"}
-            </span>
+            {isCreatingLink ? "링크 생성 중..." : "적립 링크 열기"}
           </button>
         </form>
         {linkError && (
@@ -344,7 +337,7 @@ export default function TossShoppingPaybackTab({
             type="button"
             onClick={() => void handleRefreshStatus()}
             disabled={isRefreshingMe}
-            className="toss-payback-refresh-btn bounce-click"
+            className="toss-payback-refresh-btn"
             aria-label="적립 현황 새로고침"
           >
             <RefreshCw
@@ -364,7 +357,7 @@ export default function TossShoppingPaybackTab({
             </strong>
           </div>
           <div className="toss-payback-stat">
-            <span className="toss-payback-stat__label">지급 완료 합계</span>
+            <span className="toss-payback-stat__label">지급 완료</span>
             <strong className="toss-payback-stat__value is-accent">
               {(tossMe?.paid_total_krw ?? 0).toLocaleString("ko-KR")}원
             </strong>
@@ -374,20 +367,20 @@ export default function TossShoppingPaybackTab({
         {!isAuthenticated ? (
           <div className="toss-payback-login-prompt">
             <p className="toss-payback-empty-text">
-              토스 로그인을 연결하면 내 적립 현황(대기 · 지급 완료 · 거절)을 확인할 수 있어요.
+              토스 로그인을 연결하면 내 적립 현황을 확인할 수 있어요.
             </p>
             <button
               type="button"
               onClick={() => void handleManualLogin()}
               disabled={isLoggingIn || isCreatingLink || pendingDealId !== null}
-              className="btn-primary bounce-click toss-payback-login-btn"
+              className="toss-payback-login-btn"
             >
               {isLoggingIn ? "연결 중..." : "토스 로그인 연결하기"}
             </button>
           </div>
         ) : claims.length === 0 ? (
           <p className="toss-payback-empty-text">
-            아직 적립 내역이 없어요. 토스쇼핑 링크로 구매하거나 키워드 알림 미션에 참여해 보세요.
+            아직 적립 내역이 없어요.
           </p>
         ) : (
           <ul className="toss-payback-claims" data-testid="toss-payback-claims-list">
@@ -415,16 +408,7 @@ export default function TossShoppingPaybackTab({
                     <span
                       className={`toss-payback-status-badge is-${statusMeta.tone}`}
                     >
-                      {statusMeta.tone === "paid" && (
-                        <CheckCircle2 size={12} aria-hidden="true" />
-                      )}
-                      {statusMeta.tone === "pending" && (
-                        <Clock size={12} aria-hidden="true" />
-                      )}
-                      {statusMeta.tone === "rejected" && (
-                        <XCircle size={12} aria-hidden="true" />
-                      )}
-                      <span>{statusMeta.label}</span>
+                      {statusMeta.label}
                     </span>
                   </div>
                 </li>
@@ -437,16 +421,12 @@ export default function TossShoppingPaybackTab({
       {/* 진행 중인 토스쇼핑 핫딜 목록 */}
       <section className="toss-payback-card" aria-label="토스쇼핑 적립 가능 특가">
         <div className="toss-payback-card__head">
-          <h3 className="toss-payback-card__title">
-            <ShoppingBag size={16} aria-hidden="true" />
-            <span>지금 적립 가능한 토스쇼핑 핫딜</span>
-          </h3>
-          <span className="toss-payback-reward-pill">1만원↑ +300원</span>
+          <h3 className="toss-payback-card__title">적립 가능한 상품</h3>
         </div>
 
         {dealsLoading ? (
           <p className="toss-payback-empty-text">
-            토스쇼핑 적립 특가를 불러오는 중이에요...
+            상품을 불러오는 중이에요...
           </p>
         ) : dealsError ? (
           <div className="toss-payback-login-prompt">
@@ -454,14 +434,14 @@ export default function TossShoppingPaybackTab({
             <button
               type="button"
               onClick={() => void loadPaybackDeals()}
-              className="toss-payback-refresh-btn bounce-click"
+              className="toss-payback-refresh-btn"
             >
               다시 시도
             </button>
           </div>
         ) : deals.length === 0 ? (
           <p className="toss-payback-empty-text">
-            현재 큐레이션된 토스쇼핑 핫딜이 없어요. 위 입력창에 토스쇼핑 상품 링크를 붙여넣어 바로 적립해 보세요.
+            현재 등록된 토스쇼핑 상품이 없어요. 위 입력창에 상품 링크를 붙여넣어 보세요.
           </p>
         ) : (
           <ul className="toss-payback-deals" data-testid="toss-payback-deals-list">
@@ -475,16 +455,34 @@ export default function TossShoppingPaybackTab({
               const thumbUrl = deal.image_url
                 ? getProxyImageUrl(deal.image_url)
                 : "";
+              const isThumbFailed = Boolean(failedThumbs[deal.id]);
               const isBusy = pendingDealId === deal.id;
 
               return (
                 <li key={deal.id} className="toss-payback-deal-item">
-                  {thumbUrl ? (
+                  {thumbUrl && !isThumbFailed ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={thumbUrl}
                       alt=""
                       aria-hidden="true"
+                      loading="lazy"
+                      decoding="async"
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        if (
+                          !tryApplyFallbackProxyImage(
+                            e.currentTarget,
+                            deal.image_url,
+                            thumbUrl
+                          )
+                        ) {
+                          setFailedThumbs((prev) => ({
+                            ...prev,
+                            [deal.id]: true,
+                          }));
+                        }
+                      }}
                       className="toss-payback-deal-thumb"
                     />
                   ) : (
@@ -492,33 +490,32 @@ export default function TossShoppingPaybackTab({
                       className="toss-payback-deal-thumb is-placeholder"
                       aria-hidden="true"
                     >
-                      <ShoppingBag size={18} />
+                      <BrandImagePlaceholder
+                        compact
+                        shopName={deal.shop_name || "토스쇼핑"}
+                        category={deal.category}
+                      />
                     </div>
                   )}
 
                   <div className="toss-payback-deal-body">
-                    <div className="toss-payback-deal-badges">
-                      <span className="toss-payback-reward-pill">
-                        1만원↑ +300원
-                      </span>
-                      {deal.shop_name && (
-                        <span className="toss-payback-shop-pill">
-                          {deal.shop_name}
-                        </span>
-                      )}
-                    </div>
                     <p className="toss-payback-deal-title">{titleText}</p>
                     <div className="toss-payback-deal-footer">
-                      <strong className="toss-payback-deal-price">
-                        {priceText || "가격 확인"}
-                      </strong>
+                      <div className="toss-payback-deal-price-wrap">
+                        <strong className="toss-payback-deal-price">
+                          {priceText || "가격 확인"}
+                        </strong>
+                        <span className="toss-payback-deal-reward">
+                          {rewardLabel} 적립
+                        </span>
+                      </div>
                       <button
                         type="button"
                         disabled={pendingDealId !== null || isLoggingIn || isCreatingLink}
                         onClick={() => void handleDealBuyClick(deal)}
-                        className="btn-primary bounce-click toss-payback-deal-buy"
+                        className="toss-payback-deal-buy"
                       >
-                        {isBusy ? "이동 중..." : "적립받고 구매"}
+                        {isBusy ? "이동 중..." : "구매하기"}
                       </button>
                     </div>
                   </div>

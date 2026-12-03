@@ -81,20 +81,51 @@ export function hasTossAdsHost(): boolean {
   return Boolean((window as TossHostWindow).__appsInToss?.ads);
 }
 
+function isPublicWebHostname(hostname: string): boolean {
+  return (
+    hostname === "eolmande.pages.dev" ||
+    hostname.endsWith(".eolmande.pages.dev") ||
+    hostname === "insightdeal.vercel.app" ||
+    hostname.endsWith(".vercel.app")
+  );
+}
+
 /**
  * 토스 미니앱 빌드 또는 토스 앱 내 실행 환경인지 판별합니다.
  * (타 앱스토어 유도 버튼 숨김 등 미니앱 검수 정책 준수용)
+ * 일반 웹 도메인(eolmande.pages.dev, *.vercel.app 등)에서는 토스 브릿지·TossApp UA·?toss=1 없이
+ * NEXT_PUBLIC_TOSS_MINIAPP="true"가 번들에 혼입되더라도 항상 false를 반환합니다.
  */
 export function isTossMiniAppEnv(): boolean {
-  if (process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true") return true;
-  if (typeof window === "undefined") return false;
-  if (hasTossBridge()) return true;
-  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
-  return (
-    ua.includes("TossApp") ||
-    window.location.hostname.includes("tossmini") ||
-    window.location.hostname.includes("apps-in-toss")
-  );
+  if (typeof window !== "undefined") {
+    const hostname = (window.location?.hostname || "").toLowerCase();
+    const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+    let hasTossDebugQuery = false;
+    try {
+      hasTossDebugQuery =
+        new URLSearchParams(window.location?.search || "").get("toss") === "1";
+    } catch {
+      hasTossDebugQuery = false;
+    }
+
+    if (
+      isPublicWebHostname(hostname) &&
+      !hasTossBridge() &&
+      !ua.includes("TossApp") &&
+      !hasTossDebugQuery
+    ) {
+      return false;
+    }
+
+    if (process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true") return true;
+    if (hasTossBridge()) return true;
+    return (
+      ua.includes("TossApp") ||
+      hostname.includes("tossmini") ||
+      hostname.includes("apps-in-toss")
+    );
+  }
+  return process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true";
 }
 
 function loadTossSdk(): Promise<TossSdkModule | null> {

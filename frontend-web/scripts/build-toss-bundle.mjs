@@ -92,6 +92,7 @@ if (fs.existsSync(outDir)) {
     console.error("ait build failed:", err?.message || err);
     throw err;
   }
+  fs.writeFileSync(path.join(outDir, ".toss-miniapp-build"), "toss-miniapp", "utf8");
   console.log("====================================================");
   console.log(`✅ 정적 빌드(out/) 및 .ait/.zip 생성 완료 (${sizeKb} KB)`);
   console.log("====================================================");

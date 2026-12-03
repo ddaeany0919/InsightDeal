@@ -512,10 +512,16 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     render(<Home />);
 
     const card = await screen.findByTestId("toss-keyword-mission-card");
-    expect(card).toHaveTextContent("🔔 관심 상품 1개 고르면 5원 바로 받기");
+    expect(card).toHaveTextContent("관심 키워드 등록하고 5원 받기");
+    expect(card).toHaveTextContent("최저가가 올라오면 토스 알림으로 알려드려요");
+    expect(card).not.toHaveTextContent("🔔");
+    expect(card).not.toHaveTextContent("첫 알림 이벤트");
 
     for (const chip of ["생수", "햇반", "화장지", "커피", "치킨", "영양제"]) {
-      expect(screen.getByTestId(`toss-mission-chip-${chip}`)).toBeInTheDocument();
+      const chipEl = screen.getByTestId(`toss-mission-chip-${chip}`);
+      expect(chipEl).toBeInTheDocument();
+      expect(chipEl).toHaveTextContent(chip);
+      expect(chipEl).not.toHaveTextContent("+5원");
     }
 
     // + 직접 입력 토글 동작 확인
@@ -627,23 +633,51 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     fireEvent.click(paybackTabBtn);
 
     const paybackView = await screen.findByTestId("toss-shopping-payback-tab");
+    expect(paybackView).toHaveTextContent("토스쇼핑 1만 원 이상 구매 시 300원");
     expect(paybackView).toHaveTextContent(
-      "토스쇼핑에서 1만 원 이상 구매확정 시 토스포인트 300원 적립"
+      "링크를 붙여넣거나 아래 상품에서 구매확정하면 적립돼요"
     );
+    expect(paybackView).not.toHaveTextContent("🔔");
+    expect(paybackView).not.toHaveTextContent("첫 알림 이벤트");
+    expect(paybackView).not.toHaveTextContent("1만원↑ +300원");
 
     // 딜 목록 및 내 적립 현황(대기/지급 완료/거절) 확인
     await waitFor(() => {
       expect(screen.getByText("[토스쇼핑] 삼다수 2L 24병")).toBeInTheDocument();
       expect(screen.getByText("[토스쇼핑] 햇반 210g 24입")).toBeInTheDocument();
-      expect(screen.getAllByText("1만원↑ +300원").length).toBeGreaterThan(0);
+      expect(screen.getAllByText("300원 적립").length).toBe(2);
+      expect(screen.getByText("대기 중")).toBeInTheDocument();
       expect(screen.getByText("대기")).toBeInTheDocument();
-      expect(screen.getByText("지급 완료")).toBeInTheDocument();
+      expect(screen.getAllByText("지급 완료").length).toBeGreaterThanOrEqual(2);
       expect(screen.getByText("거절")).toBeInTheDocument();
+    });
+
+    // 딜 썸네일: referrerPolicy="no-referrer" 및 이미지 없을 때 BrandImagePlaceholder 확인
+    const dealsList = screen.getByTestId("toss-payback-deals-list");
+    const firstThumb = dealsList.querySelector("img.toss-payback-deal-thumb") as HTMLImageElement | null;
+    expect(firstThumb).not.toBeNull();
+    expect(firstThumb).toHaveAttribute("referrerpolicy", "no-referrer");
+    expect(firstThumb).toHaveAttribute("loading", "lazy");
+    expect(firstThumb).toHaveAttribute("decoding", "async");
+    expect(firstThumb?.getAttribute("src")).toBe("https://cdn.example.com/water.jpg");
+
+    // 8802는 image_url이 null이므로 즉시 BrandImagePlaceholder(토스쇼핑) 표시
+    expect(dealsList.querySelectorAll('[data-brand="토스쇼핑"]')).toHaveLength(1);
+
+    // 8801 썸네일 1차 로드 실패 시 /api/proxy-image 폴백 → 2차 실패 시 BrandImagePlaceholder 전환
+    fireEvent.error(firstThumb!);
+    expect(firstThumb?.getAttribute("src")).toContain("/api/proxy-image?url=");
+    expect(firstThumb?.dataset.fallbackTried).toBe("1");
+
+    fireEvent.error(firstThumb!);
+    await waitFor(() => {
+      expect(dealsList.querySelector("img.toss-payback-deal-thumb")).toBeNull();
+      expect(dealsList.querySelectorAll('[data-brand="토스쇼핑"]')).toHaveLength(2);
     });
 
     // 딜 구매 버튼 클릭 시에도 /api/toss/payback/link 호출 + Device.openURL 오픈
     // (ecommerce_url 및 ecommerce_link/post_link 양쪽 호환 검증)
-    const buyButtons = screen.getAllByRole("button", { name: "적립받고 구매" });
+    const buyButtons = screen.getAllByRole("button", { name: "구매하기" });
     await act(async () => {
       fireEvent.click(buyButtons[0]);
     });

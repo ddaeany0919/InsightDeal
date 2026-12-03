@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import NotificationSettingsPage from "@/app/settings/notifications/page";
 import NotificationsAliasPage from "@/app/notifications/page";
+import { isTossMiniAppEnv } from "@/app/lib/tossBridge";
 
 vi.mock("next/link", () => ({
   default: ({
@@ -105,6 +106,7 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
   afterEach(() => {
     delete (window as unknown as { __appsInTossConstants?: unknown })
       .__appsInTossConstants;
+    vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
@@ -271,5 +273,58 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
     expect(max480Block).not.toContain("order: 3");
 
     expect(css).toContain(".navbar.navbar--toss .counter-label");
+  });
+
+  it("일반 웹 도메인(eolmande.pages.dev, *.vercel.app)에서는 NEXT_PUBLIC_TOSS_MINIAPP=true가 혼입돼도 토스 브릿지·TossApp UA·?toss=1 없이는 isTossMiniAppEnv()가 false를 반환한다", () => {
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+
+    for (const host of [
+      "eolmande.pages.dev",
+      "preview.eolmande.pages.dev",
+      "insightdeal.vercel.app",
+      "insightdeal-git-main.vercel.app",
+    ]) {
+      vi.stubGlobal("location", {
+        ...window.location,
+        hostname: host,
+        search: "",
+      });
+      expect(isTossMiniAppEnv()).toBe(false);
+    }
+
+    // ?toss=1 디버그 쿼리가 있거나 TossApp UA가 있으면 정상적으로 true 반환
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      search: "?toss=1",
+    });
+    expect(isTossMiniAppEnv()).toBe(true);
+
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      search: "",
+    });
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 TossApp/5.0",
+    });
+    expect(isTossMiniAppEnv()).toBe(true);
+
+    // localhost(jsdom 기본 호스트)에서는 NEXT_PUBLIC_TOSS_MINIAPP=true 시 true 유지
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value: ORIGINAL_USER_AGENT,
+    });
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "localhost",
+      search: "",
+    });
+    expect(isTossMiniAppEnv()).toBe(true);
   });
 });

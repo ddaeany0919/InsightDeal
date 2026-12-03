@@ -88,6 +88,7 @@ describe("3순위 키워드 알림 고도화 (제외어 · 최소/최대 가격 
       target: { value: "20000" },
     });
     const hotToggle = screen.getByRole("button", { name: /인기 딜만 받기/ });
+    expect(hotToggle).toHaveTextContent("🔥 인기 딜만 받기");
     fireEvent.click(hotToggle);
     expect(hotToggle).toHaveAttribute("aria-pressed", "true");
 

@@ -278,9 +278,7 @@ export default function Home() {
   const nextCursorRef = useRef<NextCursor | null>(null);
   const [sortBy, setSortBy] = useState<FeedSortKey>("latest");
   const sortByRef = useRef<FeedSortKey>("latest");
-  const [isTossMiniApp, setIsTossMiniApp] = useState(
-    process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true"
-  );
+  const [isTossMiniApp, setIsTossMiniApp] = useState(false);
   const [activeTossTab, setActiveTossTab] = useState<"feed" | "payback">("feed");
   const [tossMe, setTossMe] = useState<TossMeResponse | null>(null);
   const [hasTossSession, setHasTossSession] = useState(false);
@@ -656,7 +654,7 @@ export default function Home() {
         return;
       }
       handleTossLoginSuccess(loginRes);
-      showToast("토스 로그인이 연결되었어요!");
+      showToast("토스 로그인이 연결되었어요.");
     } finally {
       setIsTossLoginBusy(false);
     }
@@ -809,11 +807,11 @@ export default function Home() {
             .filter((k) => k.length > 0)
         );
       }
-      const inTossEnv = isTossMiniAppEnv() || hasTossBridge();
+      const inTossEnv = isTossMiniApp || isTossMiniAppEnv();
       if (inTossEnv) {
         void requestTossPushAgreement().then(() => syncTossAnonymousKeyToBackend());
         showToast(
-          `'${cleanKw}' 키워드를 등록했어요. 토스 알림을 허용하면 새 딜이 뜰 때 바로 보내드려요`
+          `'${cleanKw}' 키워드를 등록했어요. 토스 알림을 켜면 새 딜이 뜰 때 알려드려요.`
         );
       } else if (pushGranted) {
         showToast(`'${cleanKw}' 새 딜이 올라오면 바로 알려드릴게요`);
@@ -2671,14 +2669,8 @@ export default function Home() {
         }
       }
 
-      // 토스 미니앱 환경 판별 (브릿지·UA·도메인·디버그 쿼리)
-      if (
-        isTossMiniAppEnv() ||
-        window.location.hostname.includes("toss") ||
-        urlParams.get("toss") === "1"
-      ) {
-        setIsTossMiniApp(true);
-      }
+      // 토스 미니앱 환경 판별 (호스트 방어·브릿지·UA·도메인은 isTossMiniAppEnv() 위임)
+      setIsTossMiniApp(isTossMiniAppEnv() || urlParams.get("toss") === "1");
       logTossScreen("home_feed_view", { tab: "전체" });
       if (hasTossBridge() && getStoredWebDeviceToken()) {
         void syncTossAnonymousKeyToBackend();
@@ -3534,11 +3526,11 @@ export default function Home() {
                 aria-selected={activeTossTab === "feed"}
                 onClick={() => {
                   setActiveTossTab("feed");
-                  logTossScreen("home_feed_view", { tab: "실시간 핫딜" });
+                  logTossScreen("home_feed_view", { tab: "핫딜" });
                 }}
                 className={`toss-mode-tab ${activeTossTab === "feed" ? "is-active" : ""}`}
               >
-                <span>실시간 핫딜</span>
+                <span>핫딜</span>
               </button>
               <button
                 type="button"
@@ -3554,7 +3546,6 @@ export default function Home() {
                 className={`toss-mode-tab ${activeTossTab === "payback" ? "is-active" : ""}`}
               >
                 <span>토스쇼핑 300원</span>
-                <span className="toss-mode-tab__pill">+300원</span>
               </button>
             </div>
           )}
@@ -4000,7 +3991,7 @@ export default function Home() {
                         key="home-keyword-onboarding-strip"
                         activeKeywords={registeredKeywords}
                         onToggleKeyword={handleToggleHomePresetKeyword}
-                        isTossMiniApp={isTossMiniAppEnv() || hasTossBridge()}
+                        isTossMiniApp={isTossMiniApp}
                       />
                     )}
                     {afterOnboardingDeals.map((deal, idx) =>

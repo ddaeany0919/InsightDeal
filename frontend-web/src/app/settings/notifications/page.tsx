@@ -155,11 +155,10 @@ export default function NotificationSettingsPage() {
   const isTossMiniApp = useSyncExternalStore(
     subscribeNoop,
     () =>
-      process.env.NEXT_PUBLIC_TOSS_MINIAPP === 'true' ||
       isTossMiniAppEnv() ||
       (typeof window !== 'undefined' &&
         new URLSearchParams(window.location.search).get('toss') === '1'),
-    () => process.env.NEXT_PUBLIC_TOSS_MINIAPP === 'true'
+    () => false
   );
   const homeHref = useSyncExternalStore(
     subscribeNoop,
@@ -315,9 +314,7 @@ export default function NotificationSettingsPage() {
         ? new URLSearchParams(window.location.search)
         : null;
     const inTossMode =
-      process.env.NEXT_PUBLIC_TOSS_MINIAPP === 'true' ||
-      isTossMiniAppEnv() ||
-      urlParams?.get('toss') === '1';
+      isTossMiniAppEnv() || urlParams?.get('toss') === '1';
     if (inTossMode) {
       void syncTossAnonymousKeyToBackend().then((synced) => {
         if (!cancelled && synced) setHasTossPush(true);
@@ -942,7 +939,7 @@ export default function NotificationSettingsPage() {
           setHasTossPush(true);
           setTossAgreementMsg({
             ok: true,
-            text: '토스 알림 동의를 완료했어요! 등록한 키워드 특가가 올라오면 바로 알려드릴게요.',
+            text: '토스 알림을 켰어요. 등록한 키워드의 새 핫딜이 올라오면 알려드려요.',
           });
           setLiveAnnouncement('토스 앱 알림을 켰어요.');
         } else {
@@ -1099,10 +1096,11 @@ export default function NotificationSettingsPage() {
         <main style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           {isTossMiniApp ? (
             <section
-              className="glass-panel"
               data-testid="toss-app-notification-card"
               style={{
-                borderRadius: '18px',
+                background: 'var(--card-bg)',
+                border: '1px solid var(--card-border)',
+                borderRadius: '16px',
                 padding: '20px',
                 display: 'flex',
                 flexDirection: 'column',
@@ -1517,13 +1515,20 @@ export default function NotificationSettingsPage() {
           )}
 
           <section
-            className="glass-panel"
+            className={isTossMiniApp ? undefined : 'glass-panel'}
             style={{
-              borderRadius: '18px',
+              borderRadius: isTossMiniApp ? '16px' : '18px',
               padding: isTossMiniApp ? '20px' : '24px',
               display: 'flex',
               flexDirection: 'column',
               gap: isTossMiniApp ? '14px' : '18px',
+              ...(isTossMiniApp
+                ? {
+                    background: 'var(--card-bg)',
+                    border: '1px solid var(--card-border)',
+                    boxShadow: 'none',
+                  }
+                : {}),
             }}
           >
             <div>
@@ -1715,7 +1720,7 @@ export default function NotificationSettingsPage() {
                         whiteSpace: 'nowrap',
                       }}
                     >
-                      🔥 인기 딜만 받기
+                      {isTossMiniApp ? '인기 딜만 받기' : '🔥 인기 딜만 받기'}
                     </button>
                   </div>
                   <div
@@ -2029,13 +2034,20 @@ export default function NotificationSettingsPage() {
           </section>
 
           <section
-            className="glass-panel"
+            className={isTossMiniApp ? undefined : 'glass-panel'}
             style={{
-              borderRadius: '18px',
+              borderRadius: isTossMiniApp ? '16px' : '18px',
               padding: isTossMiniApp ? '20px' : '24px',
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',
+              ...(isTossMiniApp
+                ? {
+                    background: 'var(--card-bg)',
+                    border: '1px solid var(--card-border)',
+                    boxShadow: 'none',
+                  }
+                : {}),
             }}
           >
             <div

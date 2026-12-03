@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Plus, Sparkles, X } from "lucide-react";
+import { Check, Plus, X } from "lucide-react";
 import {
   claimTossKeywordMission,
   getStoredTossSessionToken,
@@ -176,15 +176,11 @@ export default function TossKeywordMissionCard({
     >
       <div className="toss-mission-card__head">
         <div className="toss-mission-card__title-wrap">
-          <span className="toss-mission-card__badge">
-            <Sparkles size={12} aria-hidden="true" />
-            <span>첫 알림 이벤트</span>
-          </span>
           <h2 className="toss-mission-card__title">
-            🔔 관심 상품 1개 고르면 5원 바로 받기
+            관심 키워드 등록하고 5원 받기
           </h2>
           <p className="toss-mission-card__sub">
-            상품을 고르면 최저가 핫딜을 토스 알림으로 바로 보내드려요.
+            최저가가 올라오면 토스 알림으로 알려드려요
           </p>
         </div>
       </div>
@@ -198,17 +194,10 @@ export default function TossKeywordMissionCard({
               type="button"
               disabled={submittingKeyword !== null}
               onClick={() => void handleClaimKeyword(chip)}
-              className={`toss-mission-chip bounce-click${isBusy ? " is-busy" : ""}`}
+              className={`toss-mission-chip${isBusy ? " is-busy" : ""}`}
               data-testid={`toss-mission-chip-${chip}`}
             >
-              {isBusy ? (
-                <span>등록 중...</span>
-              ) : (
-                <>
-                  <span>{chip}</span>
-                  <span className="toss-mission-chip__reward">+5원</span>
-                </>
-              )}
+              <span>{isBusy ? "등록 중..." : chip}</span>
             </button>
           );
         })}
@@ -221,7 +210,7 @@ export default function TossKeywordMissionCard({
             setInlineError(null);
             setShowCustomInput((prev) => !prev);
           }}
-          className={`toss-mission-chip toss-mission-chip--custom bounce-click${showCustomInput ? " is-open" : ""}`}
+          className={`toss-mission-chip toss-mission-chip--custom${showCustomInput ? " is-open" : ""}`}
           data-testid="toss-mission-custom-toggle"
         >
           {showCustomInput ? (
