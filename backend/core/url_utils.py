@@ -574,6 +574,11 @@ def unwrap_third_party_affiliate_url(url: str, allow_network: bool = False) -> s
     ):
         return u
 
+    # 0. 아카라이브 unsafelink.com 외부 이동 래퍼 해독 (https://unsafelink.com/https://...)
+    m_unsafe = re.match(r"^https?://unsafelink\.com/(https?://.+)$", u, re.IGNORECASE)
+    if m_unsafe:
+        u = m_unsafe.group(1).strip()
+
     # 1. 쿼리 파라미터 기반 제휴 래퍼 (네트워크 요청 없이 즉시 해독)
     if any(k in u_low_init for k in ("click.linkprice.com", "newtip.net", "lpweb.kr", "ilikeclick.com", "adpick.co.kr")):
         m_tu = re.search(r"[?&](?:tu|url)=([^&]+)", u, re.IGNORECASE)
@@ -686,6 +691,9 @@ def normalize_url(url: str) -> str:
         url = "https://" + url
 
     # 1.5 커뮤니티 리다이렉트 래퍼 및 제휴 래퍼(click.linkprice.com 등) 즉시 해독
+    m_unsafe_norm = re.match(r"^https?://unsafelink\.com/(https?://.+)$", url, re.IGNORECASE)
+    if m_unsafe_norm:
+        url = m_unsafe_norm.group(1).strip()
     if "s.ppomppu.co.kr" in url:
         m_b64 = re.search(r"target=([^&]+)", url)
         if m_b64:
@@ -734,10 +742,12 @@ def normalize_url(url: str) -> str:
             host = "eomisae.co.kr"
         elif "coolenjoy.net" in host:
             host = "coolenjoy.net"
+        elif "arca.live" in host:
+            host = "arca.live"
             
         # 3. 커뮤니티 도메인 vs 쇼핑몰 아웃링크 분리 처리
         is_community_host = any(
-            c in host for c in ["ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "ruliweb.com", "clien.net", "quasarzone.com", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net"]
+            c in host for c in ["ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "ruliweb.com", "clien.net", "quasarzone.com", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live"]
         )
         qs = parse_qs(parsed.query)
 
@@ -1141,6 +1151,7 @@ def is_search_or_community_url(url: str) -> bool:
         "dealbada.com",
         "eomisae.co.kr",
         "coolenjoy.net",
+        "arca.live",
     )
     if any(cd in u for cd in community_domains):
         return True

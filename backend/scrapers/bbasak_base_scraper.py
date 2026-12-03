@@ -306,7 +306,7 @@ class BbasakBaseScraper(AsyncBaseScraper):
         content_html = ""
         board_view_el = soup.select_one('#view_content') or soup.select_one('#board_view') or soup.select_one('div.board_view')
         if board_view_el:
-            for tag in board_view_el.select('script, style, iframe, button, .Singoinfo, #s_layer'):
+            for tag in board_view_el.select('script, style, iframe, button, .Singoinfo, #s_layer, .exchange_money_box'):
                 tag.decompose()
             raw_lines = [line.strip() for line in board_view_el.get_text(separator='\n').splitlines() if line.strip()]
             filtered_lines = [

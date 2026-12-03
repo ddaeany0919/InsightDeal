@@ -12,12 +12,14 @@ logger = logging.getLogger(__name__)
 # - KRW: 원 단위 정수 (15000 -> 15,000원)
 # - USD: 센트 단위 정수 (15000 == $150.00 -> 210,000원)
 # - EUR: 센트 단위 정수 (10000 == €100.00 -> 152,000원)
+# - GBP: 펜스 단위 정수 (10000 == £100.00 -> 178,000원)
 # - CNY: 전(fen, *100) 단위 정수 (18900 == ¥189.00 -> 36,855원)
 # - JPY: 엔 단위 정수 (3000 == 3,000엔 -> 27,900원)
 CURRENCY_KRW_RATES: dict[str, float] = {
     "KRW": 1.0,
     "USD": 14.0,
     "EUR": 15.2,
+    "GBP": 17.8,
     "CNY": 1.95,
     "JPY": 9.3,
 }
@@ -122,7 +124,7 @@ _NON_MALL_EXACT: set[str] = {
     "정보없음", "확인필요", "none", "null", "unknown",
     # 커뮤니티 명칭 (쇼핑몰 배지 오입 방지)
     "뽐뿌", "뽐뿌해외", "알리뽐뿌", "펨코", "에펨", "에펨코리아", "퀘이사존", "루리웹", "클리앙",
-    "빠삭", "빠삭국내", "빠삭해외", "빠삭육아", "쿨엔조이", "다모앙",
+    "빠삭", "빠삭국내", "빠삭해외", "빠삭육아", "쿨엔조이", "다모앙", "아카라이브",
     # 카테고리 명칭
     "먹거리", "식품", "음식", "음료", "가전", "가전제품", "디지털", "컴퓨터", "pc", "pc용품", "pc/하드웨어", "하드웨어",
     "생활", "생활용품", "생필품", "패션", "의류", "신발", "잡화", "뷰티", "화장품", "육아", "유아용품",
@@ -377,12 +379,12 @@ _DOMAIN_SHOP_RULES: list[tuple[str, str]] = [
 _COMMUNITY_HOSTS = (
     "ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com",
     "ruliweb.com", "ruliweb.daum.net", "clien.net", "bbasak.com",
-    "coolenjoy.net", "damoang.net",
+    "coolenjoy.net", "damoang.net", "arca.live",
 )
 
 
 _NEGATIVE_PRICE_RE = re.compile(
-    r"^(?:(?:KRW|USD|EUR|CNY|JPY)\s+|[₩￦$¥￥€]\s*)?[-−]\s*(?:[₩￦$¥￥€]\s*)?\d",
+    r"^(?:(?:KRW|USD|EUR|GBP|CNY|JPY)\s+|[₩￦$¥￥€£]\s*)?[-−]\s*(?:[₩￦$¥￥€£]\s*)?\d",
     re.IGNORECASE,
 )
 
@@ -441,6 +443,8 @@ def format_price_display(price: int, currency: Optional[str] = "KRW") -> str:
         return f"${p / 100:.2f}"
     if curr == "EUR":
         return f"€{p / 100:.2f}"
+    if curr == "GBP":
+        return f"£{p / 100:.2f}"
     if curr == "CNY":
         if p % 100 == 0:
             return f"¥{p // 100:,}"
@@ -587,8 +591,8 @@ _CLEAN_TITLE_WON_CUT_RE = re.compile(r"[\s/]*(?:[￦₩💰]|\\(?=\s*\d)).*$")
 _CLEAN_TITLE_JIRUM_CUT_RE = re.compile(r"[\s/]*(?:🚚|퀘이사존/지름|지름&할인정보).*$")
 _CLEAN_TITLE_PRICE_PAREN_TAIL_RE = re.compile(
     r"\s*\([^)]*(?:"
-    r"(?:[$€¥￥]\s*[0-9]+(?:\.[0-9]+)?)"
-    r"|(?:(?:[0-9,]+|[0-9]+(?:\.[0-9]+)?)\s*(?:만\s*원?|천\s*원?|원|달러|불|엔|円|위안|유로|\$|€|¥|￥|USD|EUR|CNY|JPY|원\s*대|원\s*상당))"
+    r"(?:[$€£¥￥]\s*[0-9]+(?:\.[0-9]+)?)"
+    r"|(?:(?:[0-9,]+|[0-9]+(?:\.[0-9]+)?)\s*(?:만\s*원?|천\s*원?|원|달러|불|엔|円|위안|유로|파운드|\$|€|£|¥|￥|USD|EUR|GBP|CNY|JPY|원\s*대|원\s*상당))"
     r"|(?:[0-9]{1,3}(?:,[0-9]{3})+\s*[/,|]\s*(?:무배|무료배|무료|무료배송|유배|배송비|[0-9,]+))"
     r")[^)]*\)\s*$",
     re.IGNORECASE,
@@ -812,7 +816,7 @@ def is_non_mall_label(label: Optional[str]) -> bool:
         return True
     if any(sub in compact for sub in _NON_MALL_SUBSTRINGS):
         return True
-    if re.match(r"^[0-9,.%\s원만천달러불위안엔유로$€¥￥~+\-/]+$", cleaned):
+    if re.match(r"^[0-9,.%\s원만천달러불위안엔유로파운드$€£¥￥~+\-/]+$", cleaned):
         return True
     # 모델명/스펙 형태 (예: 5070 Ti, 2026, RTX5080, 15.6인치) 배제
     if re.match(r"^(?:20\d{2}|rtx\s*\d+|gtx\s*\d+|rx\s*\d+|\d{3,5}\s*(?:ti|super|xt|x3d)?)$", low):
@@ -1007,8 +1011,8 @@ def parse_price_string(
         return 0, fallback_currency
 
     # 유럽식/오타 소수점 정규화 ($51,91 -> $51.91, 단 1,000$ 천단위는 유지)
-    s = re.sub(r"(\d+),(\d{1,2})\s*(\$|달러|usd|유로|€|위안|cny)", r"\1.\2\3", s, flags=re.IGNORECASE)
-    s = re.sub(r"((?:\$|€|¥|￥)\s*\d+),(\d{1,2})(?!\d)", r"\1.\2", s)
+    s = re.sub(r"(\d+),(\d{1,2})\s*(\$|달러|usd|유로|€|파운드|£|gbp|위안|cny)", r"\1.\2\3", s, flags=re.IGNORECASE)
+    s = re.sub(r"((?:\$|€|£|¥|￥)\s*\d+),(\d{1,2})(?!\d)", r"\1.\2", s)
 
     # 단위당 가격(100g당 990원) 및 배송비 부속 문구((무배), 무료배송) 선제 제거 후 가격 판별
     s_clean = _UNIT_PRICE_RE.sub(" ", s)
@@ -1037,13 +1041,14 @@ def parse_price_string(
 
     ctx_low = f"{s_no_ship} {context_hint}".lower()
 
-    # 1) 외화 명시 기호/단위 판별 (USD / EUR / JPY / CNY)
+    # 1) 외화 명시 기호/단위 판별 (USD / EUR / GBP / JPY / CNY)
     is_usd = bool(
         "$" in s_no_ship
         or re.search(r"\busd\b|달러", s_no_ship, re.IGNORECASE)
         or re.search(r"\d\s*불(?!가|량|능|편|안|발|포함|투명|필요|완전|만)", s_no_ship)
     )
     is_eur = bool("€" in s_no_ship or re.search(r"\beur\b|유로", s_no_ship, re.IGNORECASE))
+    is_gbp = bool("£" in s_no_ship or re.search(r"\bgbp\b|파운드", s_no_ship, re.IGNORECASE))
     is_jpy = bool(
         re.search(r"\bjpy\b|엔(?!진|터|드|젤)|円", s_no_ship, re.IGNORECASE)
         or (("¥" in s_no_ship or "￥" in s_no_ship) and any(jp in ctx_low for jp in ("amazon.co.jp", "아마존재팬", "일본", "라쿠텐", "jpy")))
@@ -1068,6 +1073,12 @@ def parse_price_string(
         if m:
             val = float(m.group(1).replace(",", ""))
             return (round(val * 100), "EUR") if val > 0 else (0, "EUR")
+
+    if is_gbp:
+        m = re.search(r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)", s_no_ship)
+        if m:
+            val = float(m.group(1).replace(",", ""))
+            return (round(val * 100), "GBP") if val > 0 else (0, "GBP")
 
     if is_cny:
         m = re.search(r"([0-9]+(?:,[0-9]{3})*(?:\.[0-9]+)?)", s_no_ship)
@@ -1273,9 +1284,9 @@ def _parse_paren_candidate(inner_raw: str, is_unclosed_end: bool = False, contex
     # 후행 잔여 텍스트 검증: 숫자/통화 뒤에 일반 명사('신형', 'Ti', '모니터' 등)가 붙어 있으면 가격 괄호가 아님!
     valid_price_token_re = re.compile(
         r"^(?:"
-        r"(?:[$€¥￥]|USD|EUR|CNY|RMB|JPY)\s*[0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]+)?"
-        r"|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불|유로|위안|엔|円|\$|€|¥|￥|USD|EUR|CNY|RMB|JPY)?"
-        r"|[0-9]+(?:\.[0-9]+)?\s*(?:만\s*(?:[0-9]+\s*천\s*)?원?|천\s*원|원|달러|불|유로|위안|엔|円|\$|€|¥|￥|USD|EUR|CNY|RMB|JPY)"
+        r"(?:[$€£¥￥]|USD|EUR|GBP|CNY|RMB|JPY)\s*[0-9]{1,6}(?:,[0-9]{3})*(?:\.[0-9]+)?"
+        r"|[0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불|유로|파운드|위안|엔|円|\$|€|£|¥|￥|USD|EUR|GBP|CNY|RMB|JPY)?"
+        r"|[0-9]+(?:\.[0-9]+)?\s*(?:만\s*(?:[0-9]+\s*천\s*)?원?|천\s*원|원|달러|불|유로|파운드|위안|엔|円|\$|€|£|¥|￥|USD|EUR|GBP|CNY|RMB|JPY)"
         r"|[0-9]{4,7}"
         r")$",
         re.IGNORECASE,
@@ -1285,7 +1296,7 @@ def _parse_paren_candidate(inner_raw: str, is_unclosed_end: bool = False, contex
 
     has_explicit_unit = bool(
         re.search(
-            r"(?:원|만|천\s*원|달러|\d\s*불(?!가|량|능)|유로|위안|엔|円|\$|€|¥|￥|\b(?:USD|EUR|CNY|RMB|JPY)\b)",
+            r"(?:원|만|천\s*원|달러|\d\s*불(?!가|량|능)|유로|파운드|위안|엔|円|\$|€|£|¥|￥|\b(?:USD|EUR|GBP|CNY|RMB|JPY)\b)",
             price_part_core,
             re.IGNORECASE,
         )
@@ -1323,8 +1334,8 @@ _MSRP_PAREN_MASK_RE = re.compile(
     re.IGNORECASE,
 )
 _TITLE_NONZERO_PRICE_RE = re.compile(
-    r"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|달러|\d*불(?!가|량|능)|유로|위안|엔|円|€|\$|¥|￥)"
-    r"|(?:[$€¥￥])\s*[1-9][\d,.]*",
+    r"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|달러|\d*불(?!가|량|능)|유로|파운드|위안|엔|円|€|£|\$|¥|￥|\b(?:USD|EUR|GBP|CNY|RMB|JPY)\b)"
+    r"|(?:[$€£¥￥]|GBP|EUR|USD)\s*[1-9][\d,.]*",
     re.IGNORECASE,
 )
 _TITLE_FREE_RE_1 = re.compile(
@@ -1350,7 +1361,11 @@ _TITLE_USD_RE = re.compile(
     re.IGNORECASE,
 )
 _TITLE_EUR_RE = re.compile(
-    r"(?:€\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:유로|EUR))",
+    r"(?:€\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:유로|EUR|€))",
+    re.IGNORECASE,
+)
+_TITLE_GBP_RE = re.compile(
+    r"(?:(?:£|GBP)\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:파운드|GBP|£))",
     re.IGNORECASE,
 )
 _TITLE_CNY_RE = re.compile(
@@ -1485,6 +1500,7 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
             # trailing `$`는 숫자 바로 뒤(공백 0칸)에만 허용해 "샤오신 프로 12.7 $164.25" 오인식 차단
             m_usd_all = list(_TITLE_USD_RE.finditer(masked))
             m_eur_all = list(_TITLE_EUR_RE.finditer(masked))
+            m_gbp_all = list(_TITLE_GBP_RE.finditer(masked))
             m_cny_all = list(_TITLE_CNY_RE.finditer(masked))
             m_jpy_all = list(_TITLE_JPY_RE.finditer(masked))
 
@@ -1525,6 +1541,10 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
                 val_s = m_eur_all[-1].group(1) or m_eur_all[-1].group(2)
                 title_price = round(float(val_s.replace(",", "")) * 100)
                 title_curr = "EUR"
+            elif m_gbp_all:
+                val_s = m_gbp_all[-1].group(1) or m_gbp_all[-1].group(2)
+                title_price = round(float(val_s.replace(",", "")) * 100)
+                title_curr = "GBP"
             elif m_jpy_all:
                 val_s = m_jpy_all[-1].group(1) or m_jpy_all[-1].group(2)
                 title_price = int(val_s.replace(",", ""))
@@ -1562,7 +1582,7 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
 
         if title_price == 0 and not any(
             sym in masked.lower()
-            for sym in ("$", "€", "¥", "￥", "달러", "usd", "유로", "eur", "위안", "cny", "엔", "jpy")
+            for sym in ("$", "€", "£", "¥", "￥", "달러", "usd", "유로", "eur", "파운드", "gbp", "위안", "cny", "엔", "jpy")
         ):
             m_comma_fallback = list(_TITLE_COMMA_FALLBACK_RE.finditer(masked))
             for mcf in reversed(m_comma_fallback):
@@ -1637,7 +1657,7 @@ def extract_body_fallback_price(body_text: Optional[str], title_text: str = "") 
             return round(val * 100), "USD"
 
     m_eur = re.search(
-        r"(?:€\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:유로|EUR))",
+        r"(?:€\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:유로|EUR|€))",
         cleaned,
         re.IGNORECASE,
     )
@@ -1645,6 +1665,16 @@ def extract_body_fallback_price(body_text: Optional[str], title_text: str = "") 
         val = float((m_eur.group(1) or m_eur.group(2)).replace(",", ""))
         if 0.5 <= val <= 50000:
             return round(val * 100), "EUR"
+
+    m_gbp = re.search(
+        r"(?:(?:£|GBP)\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:파운드|GBP|£))",
+        cleaned,
+        re.IGNORECASE,
+    )
+    if m_gbp:
+        val = float((m_gbp.group(1) or m_gbp.group(2)).replace(",", ""))
+        if 0.5 <= val <= 50000:
+            return round(val * 100), "GBP"
 
     m_cny = re.search(
         r"(?:[¥￥]\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:위안|CNY|RMB))",
@@ -2071,6 +2101,16 @@ def infer_currency_from_deal_context(
         eur_val = float(m_eur.group(1) or m_eur.group(2))
         if abs(round(eur_val * 100) - raw_price_int) <= 1:
             return "EUR"
+
+    # 2-b) 소수점 GBP 표기(£35.00, 35.00파운드) 일치 검사
+    for m_gbp in re.finditer(
+        r"(?:£\s*([0-9]{1,4}\.[0-9]{1,2})|([0-9]{1,4}\.[0-9]{1,2})\s*(?:£|파운드|GBP))",
+        body_txt,
+        re.IGNORECASE,
+    ):
+        gbp_val = float(m_gbp.group(1) or m_gbp.group(2))
+        if abs(round(gbp_val * 100) - raw_price_int) <= 1:
+            return "GBP"
 
     # 3) 소수점 CNY 표기(¥189.00, 189.50위안) 일치 검사
     for m_cny in re.finditer(

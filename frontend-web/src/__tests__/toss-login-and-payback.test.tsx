@@ -324,7 +324,7 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
   });
 }
 
-describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼핑 300원 페이백 · 정적 약관", () => {
+describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼핑 특가 탭 · 정적 약관", () => {
   beforeEach(() => {
     clearTossHost();
     clearTossSessionToken();
@@ -374,7 +374,7 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     } catch {}
   });
 
-  it("일반 웹(isTossMiniApp=false)에서는 토스 미션 카드·토스쇼핑 300원 탭을 숨기고 requestTossAppLogin은 예외 없이 실패한다", async () => {
+  it("일반 웹(isTossMiniApp=false)에서는 토스 미션 카드·토스쇼핑 특가 탭을 숨기고 requestTossAppLogin은 예외 없이 실패한다", async () => {
     const fetchSpy = installHomeAndTossFetchMock();
     render(<Home />);
 
@@ -383,6 +383,7 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     });
 
     expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
+    expect(screen.queryByRole("tab", { name: /토스쇼핑 특가/ })).toBeNull();
     expect(screen.queryByRole("tab", { name: /토스쇼핑 300원/ })).toBeNull();
     expect(screen.queryByTestId("toss-shopping-payback-tab")).toBeNull();
 
@@ -573,40 +574,13 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(screen.getByText(/'생수' 키워드 알림 등록 완료!/)).toBeInTheDocument();
   });
 
-  it("토스쇼핑 300원 탭에서 URL 허용목록 검증, 페이백 링크 생성·외부 오픈, 딜 목록 및 내 적립 현황을 렌더링한다", async () => {
+  it("토스쇼핑 특가 탭에서 대가성 문구 없이 큐레이션 딜 목록, 이미지 폴백 및 ShareLink 아웃바운드 오픈을 렌더링한다", async () => {
     installTossHost();
     vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
     localStorage.setItem("insightdeal_toss_session_token", "existing_sess_token");
 
     const fetchSpy = installHomeAndTossFetchMock({
       keywordMissionClaimed: true,
-      claims: [
-        {
-          id: 1,
-          claim_type: "shopping_payback",
-          amount_krw: 300,
-          status: "pending",
-          order_amount_krw: 15900,
-          created_at: "2026-12-03T01:00:00Z",
-        },
-        {
-          id: 2,
-          claim_type: "keyword_mission",
-          amount_krw: 5,
-          status: "paid",
-          order_amount_krw: null,
-          created_at: "2026-12-02T10:00:00Z",
-          paid_at: "2026-12-02T10:00:05Z",
-        },
-        {
-          id: 3,
-          claim_type: "shopping_payback",
-          amount_krw: 300,
-          status: "rejected",
-          order_amount_krw: 8000,
-          created_at: "2026-12-01T10:00:00Z",
-        },
-      ],
     });
 
     expect(isValidTossShoppingUrl("https://toss.shopping/products/123")).toBe(true);
@@ -629,27 +603,29 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
       expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
     });
 
-    const paybackTabBtn = screen.getByRole("tab", { name: /토스쇼핑 300원/ });
-    fireEvent.click(paybackTabBtn);
+    const shoppingTabBtn = screen.getByRole("tab", { name: /토스쇼핑 특가/ });
+    expect(screen.queryByRole("tab", { name: /300원/ })).toBeNull();
+    fireEvent.click(shoppingTabBtn);
 
-    const paybackView = await screen.findByTestId("toss-shopping-payback-tab");
-    expect(paybackView).toHaveTextContent("토스쇼핑 1만 원 이상 구매 시 300원");
-    expect(paybackView).toHaveTextContent(
-      "링크를 붙여넣거나 아래 상품에서 구매확정하면 적립돼요"
-    );
-    expect(paybackView).not.toHaveTextContent("🔔");
-    expect(paybackView).not.toHaveTextContent("첫 알림 이벤트");
-    expect(paybackView).not.toHaveTextContent("1만원↑ +300원");
+    const shoppingView = await screen.findByTestId("toss-shopping-payback-tab");
+    expect(shoppingView).toHaveTextContent("토스쇼핑 특가");
+    expect(shoppingView).toHaveTextContent("실시간 토스쇼핑 특가 모음");
+    expect(shoppingView).toHaveTextContent("실시간 특가 상품");
+    expect(shoppingView).not.toHaveTextContent("300원");
+    expect(shoppingView).not.toHaveTextContent("페이백");
+    expect(shoppingView).not.toHaveTextContent("구매 리워드");
+    expect(shoppingView).not.toHaveTextContent("캐시백");
+    expect(shoppingView).not.toHaveTextContent("리워드 지급");
+    expect(shoppingView).not.toHaveTextContent("적립");
+    expect(shoppingView).not.toHaveTextContent("🔔");
+    expect(shoppingView).not.toHaveTextContent("첫 알림 이벤트");
+    expect(shoppingView).not.toHaveTextContent("1만원↑ +300원");
 
-    // 딜 목록 및 내 적립 현황(대기/지급 완료/거절) 확인
+    // 딜 목록 렌더링 및 300원 적립 문구 미노출 확인
     await waitFor(() => {
       expect(screen.getByText("[토스쇼핑] 삼다수 2L 24병")).toBeInTheDocument();
       expect(screen.getByText("[토스쇼핑] 햇반 210g 24입")).toBeInTheDocument();
-      expect(screen.getAllByText("300원 적립").length).toBe(2);
-      expect(screen.getByText("대기 중")).toBeInTheDocument();
-      expect(screen.getByText("대기")).toBeInTheDocument();
-      expect(screen.getAllByText("지급 완료").length).toBeGreaterThanOrEqual(2);
-      expect(screen.getByText("거절")).toBeInTheDocument();
+      expect(screen.queryByText(/300원/)).toBeNull();
     });
 
     // 딜 썸네일: referrerPolicy="no-referrer" 및 이미지 없을 때 BrandImagePlaceholder 확인
@@ -675,7 +651,7 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
       expect(dealsList.querySelectorAll('[data-brand="토스쇼핑"]')).toHaveLength(2);
     });
 
-    // 딜 구매 버튼 클릭 시에도 /api/toss/payback/link 호출 + Device.openURL 오픈
+    // 딜 구매 버튼 클릭 시 ShareLink 아웃바운드(/api/toss/payback/link) 호출 + Device.openURL 오픈 + 클릭 로깅
     // (ecommerce_url 및 ecommerce_link/post_link 양쪽 호환 검증)
     const buyButtons = screen.getAllByRole("button", { name: "구매하기" });
     await act(async () => {
@@ -686,6 +662,11 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
         expect.stringContaining("https://toss.shopping/track?ref=ref_999")
       );
     });
+    expect(sdkMocks.analyticsClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        log_name: "toss_shopping_payback_outbound",
+      })
+    );
     sdkMocks.openURL.mockClear();
 
     await act(async () => {
@@ -698,47 +679,21 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
         )
       );
     });
-    sdkMocks.openURL.mockClear();
-
-    // 허용되지 않은 URL 붙여넣기 시 차단
-    const urlInput = screen.getByLabelText("토스쇼핑 상품 링크");
-    fireEvent.change(urlInput, {
-      target: { value: "https://toss.shopping.evil.com/phishing" },
-    });
-    fireEvent.submit(urlInput.closest("form")!);
-
-    expect(
-      screen.getByText(/https:\/\/toss\.shopping\/\.\.\. 또는/)
-    ).toBeInTheDocument();
-    const paybackCallsAfterInvalid = fetchSpy.mock.calls.filter(([u]) =>
+    const shareLinkCalls = fetchSpy.mock.calls.filter(([u]) =>
       String(u).includes("/api/toss/payback/link")
     );
-    expect(paybackCallsAfterInvalid).toHaveLength(2);
-
-    // 유효한 토스쇼핑 링크 제출 시 /api/toss/payback/link 호출 + Device.openURL 오픈
-    fireEvent.change(urlInput, {
-      target: {
-        value: "https://service.toss.im/shopping-discovery/deals/456",
-      },
-    });
-    await act(async () => {
-      fireEvent.submit(urlInput.closest("form")!);
-    });
-
-    await waitFor(() => {
-      expect(sdkMocks.openURL).toHaveBeenCalledWith(
-        expect.stringContaining("https://toss.shopping/track?ref=ref_999")
-      );
-    });
+    expect(shareLinkCalls).toHaveLength(2);
     // 이미 유효한 세션이 있으므로 로그인 SDK는 호출되지 않아야 함
     expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
     expect(sdkMocks.appLogin).not.toHaveBeenCalled();
   });
 
-  it("정적 /terms 및 /privacy 페이지가 운영자 꼼태상점 및 GCP us-central1 국외 이전 고지를 포함해 정상 렌더링된다", () => {
+  it("정적 /terms 및 /privacy 페이지가 운영자 꼼태상점 및 GCP us-central1 국외 이전 고지를 포함하고 폐기된 300원 페이백 문구를 노출하지 않는다", () => {
     const termsView = render(<TermsPage />);
     expect(screen.getByRole("heading", { name: "얼만데 서비스 이용약관" })).toBeInTheDocument();
     expect(screen.getAllByText(/꼼태상점/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/300원/)).toBeNull();
+    expect(screen.queryByText(/페이백/)).toBeNull();
     termsView.unmount();
 
     const privacyView = render(<PrivacyPage />);
@@ -746,6 +701,8 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(screen.getByText(/GCP us-central1 리전/)).toBeInTheDocument();
     expect(screen.getAllByText(/국외 이전/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/꼼태상점/).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/300원/)).toBeNull();
+    expect(screen.queryByText(/페이백/)).toBeNull();
     privacyView.unmount();
   });
 });

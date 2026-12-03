@@ -85,6 +85,13 @@ class ClienScraper(AsyncBaseScraper):
                 if cat_match:
                     category_extracted = cat_match.group(1).strip()
 
+                comment_count = 0
+                cmt_el = item.select_one('.list_reply .rSymph05, span.rSymph05')
+                if cmt_el:
+                    cmt_digits = re.sub(r'[^\d]', '', cmt_el.get_text(strip=True))
+                    if cmt_digits.isdigit():
+                        comment_count = int(cmt_digits)
+
                 deals.append({
                     "title": full_title,
                     "url": url,
@@ -96,7 +103,7 @@ class ClienScraper(AsyncBaseScraper):
                     "posted_at": posted_at_iso,
                     "view_count": hit,
                     "like_count": symph,
-                    "comment_count": 0,
+                    "comment_count": comment_count,
                     "category": category_extracted
                 })
             except Exception as row_err:

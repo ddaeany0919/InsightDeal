@@ -629,7 +629,10 @@ async def test_schedule_ai_summary_microbatch_debounces_into_single_call(tmp_pat
     assert schedule_ai_summary_microbatch([deal_ids[0]], db_session_factory=SessionFactory) is True
     assert schedule_ai_summary_microbatch([deal_ids[1]], db_session_factory=SessionFactory) is True
 
-    await asyncio.sleep(0.25)
+    import backend.scheduler.batch_ai_worker as _baw
+
+    assert _baw._MICROBATCH_TASK is not None
+    await asyncio.wait_for(_baw._MICROBATCH_TASK, timeout=3.0)
 
     assert http_calls == 1
     db = SessionFactory()

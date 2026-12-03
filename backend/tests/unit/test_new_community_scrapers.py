@@ -1,10 +1,33 @@
-import pytest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+import backend.scheduler.cloud_feeder as scheduler_cloud_feeder
+import backend.scripts.cloud_feeder as scripts_cloud_feeder
 from backend.core.categories import STANDARD_SOURCES
-from backend.scheduler.cloud_feeder import _extract_board_and_post_id
+from backend.core.deal_normalizer import format_price_display, parse_price_string, parse_title_price_and_shipping
+from backend.database.models import Base, Community, Deal
+from backend.scheduler.cloud_feeder import (
+    _extract_board_and_post_id,
+    clear_fmkorea_430_cooldown,
+    is_fmkorea_cooldown_active,
+    record_fmkorea_430_cooldown,
+)
+from backend.scrapers.arcalive_scraper import ArcaliveScraper
+from backend.scrapers.bbasak_base_scraper import BbasakBaseScraper
+from backend.scrapers.clien_scraper import ClienScraper
 from backend.scrapers.coolenjoy_scraper import CoolenjoyScraper, _unwrap_coolenjoy_link
 from backend.scrapers.dealbada_scraper import DealbadaScraper
 from backend.scrapers.eomisae_scraper import EomisaeScraper
+from backend.scrapers.fmkorea_scraper import FmkoreaScraper
+from backend.scrapers.quasarzone_scraper import QuasarzoneScraper
+from backend.scrapers.ruliweb_scraper import RuliwebScraper
+from backend.scripts.laptop_kr_worker import _resolve_community_name
+from backend.services.aggregator_service import AggregatorService
 
 
 @pytest.mark.asyncio
@@ -207,9 +230,503 @@ async def test_coolenjoy_parse_list_and_link2_unwrap():
 
 
 def test_feeder_and_sources_include_three_new_communities():
-    assert STANDARD_SOURCES[-3:] == ["딜바다", "어미새", "쿨엔조이"]
+    assert len(STANDARD_SOURCES) == 15
+    assert STANDARD_SOURCES[-4:] == ["딜바다", "어미새", "쿨엔조이", "아카라이브"]
+    assert STANDARD_SOURCES[-1] == "아카라이브"
     assert _extract_board_and_post_id(
         "https://www.dealbada.com/bbs/board.php?bo_table=deal_oversea&wr_id=308166"
     ) == ("dealbada:deal_oversea", 308166)
     assert _extract_board_and_post_id("https://eomisae.co.kr/os/214153396") == ("eomisae:os", 214153396)
     assert _extract_board_and_post_id("https://coolenjoy.net/bbs/jirum/3595667") == ("coolenjoy:jirum", 3595667)
+    assert _extract_board_and_post_id("https://arca.live/b/hotdeal/12345678") == ("arcalive:hotdeal", 12345678)
+
+
+@pytest.mark.asyncio
+async def test_arcalive_parse_list_filters_notice_and_parses_fields():
+    list_html = """
+    <div class="list-table">
+      <div class="vrow hybrid notice">
+        <a class="hybrid-title" href="/b/hotdeal/1">채널 공지사항 <span class="comment-count">[99]</span></a>
+      </div>
+      <div class="vrow hybrid">
+        <div class="vrow-preview"><img src="https://ac.arca.live/vrow_preview.jpg?expires=100" /></div>
+        <span class="badges"><a class="badge">식품</a></span>
+        <a class="hybrid-title" href="/b/hotdeal/12345001?p=1">
+          <img src="/static/assets/deal_channel_fire.png" />
+          [쿠팡] 닭가슴살 20팩
+          <span class="comment-count">[12]</span>
+        </a>
+        <span class="deal-store">쿠팡</span>
+        <span class="deal-price">23,900원</span>
+        <span class="deal-delivery">무료배송</span>
+        <span class="col-time"><time datetime="2026-12-02T12:00:00+09:00"></time></span>
+        <span class="col-view">1,540</span>
+        <span class="col-rate">18</span>
+      </div>
+      <div class="vrow hybrid deal-close">
+        <span class="badges"><a class="badge">PC/하드웨어</a></span>
+        <a class="hybrid-title" href="/b/hotdeal/12345002">
+          <span class="deal-close">[종료]</span> [네이버] SSD 2TB 특가
+          <span class="comment-count">[3]</span>
+        </a>
+        <span class="deal-store">네이버</span>
+        <span class="deal-price">149,000원</span>
+        <span class="deal-delivery">3,000원</span>
+        <span class="col-time"><time datetime="2026-12-02T05:30:00Z"></time></span>
+        <span class="col-view">800</span>
+        <span class="col-rate">2</span>
+      </div>
+    </div>
+    """
+    sc = ArcaliveScraper()
+    deals = await sc.parse_list(list_html)
+    assert len(deals) == 2
+
+    d1 = deals[0]
+    assert d1["url"] == "https://arca.live/b/hotdeal/12345001"
+    assert d1["category"] == "음식"
+    assert d1["shop_name"] == "쿠팡"
+    assert d1["price"] == 23900
+    assert d1["currency"] == "KRW"
+    assert d1["shipping_fee"] == "무료배송"
+    assert d1["comment_count"] == 12
+    assert d1["view_count"] == 1540
+    assert d1["like_count"] == 18
+    assert d1["posted_at"] == "2026-12-02T03:00:00Z"
+    assert d1["is_closed"] is False
+    assert d1["is_super_hotdeal"] is True
+
+    d2 = deals[1]
+    assert d2["url"] == "https://arca.live/b/hotdeal/12345002"
+    assert d2["category"] == "PC용품"
+    assert d2["comment_count"] == 3
+    assert d2["posted_at"] == "2026-12-02T05:30:00Z"
+    assert d2["is_closed"] is True
+
+
+@pytest.mark.asyncio
+async def test_arcalive_get_detail_unwraps_unsafelink_options_closed_and_prioritizes_og_image():
+    detail_html = """
+    <html>
+      <body>
+        <div class="title-row">
+          <div class="title">
+            <span class="category-badge">가전</span>
+            <span class="close-deal">종료</span>
+            [스마트스토어] 미니 가습기
+          </div>
+        </div>
+        <div class="article-info"><time datetime="2026-12-02T14:20:00+09:00"></time></div>
+        <table class="article-options">
+          <tr><td>링크</td><td><a href="https://unsafelink.com/https://smartstore.naver.com/shop/products/998877">구매하기</a></td></tr>
+          <tr><td>쇼핑몰</td><td>네이버</td></tr>
+          <tr><td>가격</td><td>29,900원</td></tr>
+          <tr><td>배송비</td><td>무료배송</td></tr>
+        </table>
+        <div class="fr-view article-content">
+          <p>가습기 상세 설명입니다.</p>
+          <img src="https://ac.arca.live/img/expiring_token.jpg?expires=1700000000" />
+        </div>
+      </body>
+    </html>
+    """
+    sc = ArcaliveScraper()
+
+    async def fake_fetch(_url):
+        return detail_html
+
+    async def fake_og(ecom_url, _title=""):
+        assert ecom_url == "https://smartstore.naver.com/shop/products/998877"
+        return "https://shop-phinf.pstatic.net/20261202_permanent/humidifier.jpg"
+
+    sc.fetch_html = fake_fetch
+    sc.fetch_og_image = fake_og
+    detail = await sc.get_detail("https://arca.live/b/hotdeal/12345001", "초기 제목")
+
+    assert detail["ecommerce_link"] == "https://smartstore.naver.com/shop/products/998877"
+    assert detail["shop_name"] == "네이버"
+    assert detail["price"] == 29900
+    assert detail["currency"] == "KRW"
+    assert detail["shipping_fee"] == "무료배송"
+    assert detail["is_closed"] is True
+    assert detail["posted_at"] == "2026-12-02T05:20:00Z"
+    assert detail["image_url"] == "https://shop-phinf.pstatic.net/20261202_permanent/humidifier.jpg"
+
+    # og:image가 없을 때만 만료성 ac.arca.live 본문 이미지로 폴백
+    async def fake_empty_og(_ecom_url, _title=""):
+        return ""
+
+    sc.fetch_og_image = fake_empty_og
+    detail_fallback = await sc.get_detail("https://arca.live/b/hotdeal/12345001", "초기 제목")
+    assert detail_fallback["image_url"] == "https://ac.arca.live/img/expiring_token.jpg?expires=1700000000"
+
+
+@pytest.mark.asyncio
+async def test_coolenjoy_get_detail_unwraps_link2_redirect_and_prefers_real_mall_over_kakao():
+    detail_html = """
+    <h1 id="bo_v_title"><span class="bo_v_cate">가전 |</span> [쿠팡] 게이밍 헤드셋 특가</h1>
+    <section id="bo_v_info">작성일 2026.12.02 22:15</section>
+    <section id="bo_v_link">
+      <a href="https://pf.kakao.com/_coolenjoy">카카오톡 채널</a>
+      <a href="https://coolenjoy.net/bbs/link2.php?bo_table=jirum&wr_id=3595667&no=1">link2.php?bo_table=jirum&wr_id=3595667&no=1</a>
+    </section>
+    <div id="bo_v_con"><p>헤드셋 할인 정보</p></div>
+    """
+    sc = CoolenjoyScraper()
+    redirect_calls: list[tuple[str, bool]] = []
+
+    class FakeClient:
+        async def get(self, req_url, headers=None, allow_redirects=True, timeout=None):
+            redirect_calls.append((req_url, allow_redirects))
+            return SimpleNamespace(headers={"location": "https://www.coupang.com/vp/products/778899"})
+
+    async def fake_fetch(_url):
+        return detail_html
+
+    sc.client = FakeClient()
+    sc.fetch_html = fake_fetch
+    detail = await sc.get_detail("https://coolenjoy.net/bbs/jirum/3595667", "초기 제목")
+
+    assert redirect_calls == [
+        ("https://coolenjoy.net/bbs/link2.php?bo_table=jirum&wr_id=3595667&no=1", False)
+    ]
+    assert detail["ecommerce_link"] == "https://www.coupang.com/vp/products/778899"
+    assert detail["body_outlinks"] == [
+        "https://www.coupang.com/vp/products/778899",
+        "https://pf.kakao.com/_coolenjoy",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_quasarzone_v2_view_head_label_done_marks_closed():
+    detail_html = """
+    <html>
+      <body>
+        <div class="v2-view-head">
+          <h1 class="v2-view-head__title">
+            <span class="label done">종료</span>
+            [지마켓] 게이밍 모니터 27인치
+          </h1>
+        </div>
+        <div class="view-content"><p>종료된 핫딜입니다.</p></div>
+      </body>
+    </html>
+    """
+    sc = QuasarzoneScraper(community_id=5)
+
+    async def fake_fetch(_url):
+        return detail_html
+
+    async def fake_og(_ecom_url, _title=""):
+        return ""
+
+    sc.fetch_html = fake_fetch
+    sc.fetch_og_image = fake_og
+    detail = await sc.get_detail("https://quasarzone.com/bbs/qb_saleinfo/1900001", "[지마켓] 게이밍 모니터 27인치")
+    assert detail["is_closed"] is True
+
+
+@pytest.mark.asyncio
+async def test_ruliweb_parse_list_excludes_daewon_ad():
+    list_html = """
+    <table><tbody>
+      <tr class="table_body blocktarget daewon_ad">
+        <td><a class="subject_link" href="/market/board/1020/read/9999999">[광고] 대원샵 스폰서 배너</a></td>
+        <td class="recomd">99</td>
+        <td class="hit">9999</td>
+        <td class="time">12:00</td>
+      </tr>
+      <tr class="table_body blocktarget">
+        <td><a class="subject_link" href="/market/board/1020/read/1000001">[SW/게임] 젤다의 전설 (49,800원/무배)<strong class="reply_count">(5)</strong></a></td>
+        <td class="recomd">11</td>
+        <td class="hit">1200</td>
+        <td class="time">12:10</td>
+      </tr>
+    </tbody></table>
+    """
+    sc = RuliwebScraper(community_id=3)
+    deals = await sc.parse_list(list_html)
+    assert len(deals) == 1
+    assert deals[0]["url"] == "https://bbs.ruliweb.com/market/board/1020/read/1000001"
+    assert "대원샵" not in deals[0]["title"]
+
+
+@pytest.mark.asyncio
+async def test_clien_parse_list_parses_rsymph05_comment_count():
+    list_html = """
+    <div class="list_content">
+      <div class="list_item">
+        <span class="list_subject"><a href="/service/board/jirum/18999999">[쿠팡] 생수 2L 12병</a></span>
+        <span class="list_reply"><span class="rSymph05">27</span></span>
+        <span class="list_symph">6</span>
+        <span class="list_hit">3,400</span>
+        <span class="timestamp" title="2026-12-02 10:00:00">10:00</span>
+      </div>
+    </div>
+    """
+    sc = ClienScraper(community_id=8)
+    deals = await sc.parse_list(list_html)
+    assert len(deals) == 1
+    assert deals[0]["comment_count"] == 27
+    assert deals[0]["like_count"] == 6
+    assert deals[0]["view_count"] == 3400
+
+
+@pytest.mark.asyncio
+async def test_dealbada_parse_list_parses_two_part_mm_dd_date():
+    list_html = """
+    <table id="fboardlist"><tbody>
+      <tr>
+        <td class="td_num">33525</td>
+        <td class="td_name">tester</td>
+        <td>디지털</td>
+        <td></td>
+        <td class="td_subject"><a href="//www.dealbada.com/bbs/board.php?bo_table=deal_domestic&wr_id=573999">[11번가] 보조배터리 (19,900원/무배)</a></td>
+        <td>11-30</td><td>450</td><td>3 / 0</td>
+      </tr>
+    </tbody></table>
+    """
+    sc = DealbadaScraper()
+    deals = await sc.parse_list(list_html)
+    assert len(deals) == 1
+    assert deals[0]["posted_at"] is not None
+    assert deals[0]["posted_at"].endswith("-11-29T15:00:00Z")
+
+
+@pytest.mark.asyncio
+async def test_bbasak_get_detail_decomposes_exchange_money_box():
+    detail_html = """
+    <html>
+      <body>
+        <div id="view_content">
+          <div class="exchange_money_box">오늘의 환율 1 USD = 1,400 KRW</div>
+          <p>빠삭 실제 핫딜 본문입니다.</p>
+        </div>
+      </body>
+    </html>
+    """
+    sc = BbasakBaseScraper("빠삭해외", "https://bbasak.com/bbs/board.php?bo_table=bbasak2", community_id=9)
+
+    async def fake_fetch(_url):
+        return detail_html
+
+    async def fake_og(_ecom_url, _title=""):
+        return ""
+
+    sc.fetch_html = fake_fetch
+    sc.fetch_og_image = fake_og
+    detail = await sc.get_detail("https://bbasak.com/bbs/board.php?bo_table=bbasak2&wr_id=1001", "테스트")
+    assert "환율" not in detail["content_html"]
+    assert "빠삭 실제 핫딜 본문입니다." in detail["content_html"]
+
+
+def test_fmkorea_chrome_ua_and_cloud_feeder_cooldown_helpers(tmp_path, monkeypatch):
+    sc = FmkoreaScraper(community_id=6)
+    headers = sc._get_headers()
+    assert "User-Agent" not in headers
+    assert "Daum/4.1" not in headers.get("User-Agent", "")
+    assert headers["Referer"] == "https://www.fmkorea.com/"
+    assert "image/avif,image/webp" in headers["Accept"]
+
+    cooldown_file = tmp_path / "fmkorea_430_cooldown.json"
+    monkeypatch.setattr(scheduler_cloud_feeder, "_FMKOREA_COOLDOWN_FILE", str(cooldown_file))
+    monkeypatch.setattr(scripts_cloud_feeder, "_FMKOREA_COOLDOWN_FILE", str(cooldown_file))
+
+    assert is_fmkorea_cooldown_active(now_ts=1000.0) == (False, 0)
+
+    record_fmkorea_430_cooldown(cooldown_sec=3600, now_ts=1000.0)
+    assert cooldown_file.exists()
+    assert is_fmkorea_cooldown_active(now_ts=1050.0) == (True, 3550)
+    assert is_fmkorea_cooldown_active(now_ts=4700.0) == (False, 0)
+
+    clear_fmkorea_430_cooldown()
+    assert not cooldown_file.exists()
+    assert is_fmkorea_cooldown_active(now_ts=1050.0) == (False, 0)
+
+
+def test_deal_normalizer_gbp_parsing_and_formatting():
+    assert parse_price_string("£35") == (3500, "GBP")
+    assert parse_price_string("35£") == (3500, "GBP")
+    assert parse_price_string("35파운드") == (3500, "GBP")
+    assert parse_price_string("GBP 35.50") == (3550, "GBP")
+
+    assert parse_title_price_and_shipping("[아마존UK] 커피 원두 (£35/무배)")[:2] == (3500, "GBP")
+    assert parse_title_price_and_shipping("[아마존UK] 커피 원두 (35£)")[:2] == (3500, "GBP")
+    assert parse_title_price_and_shipping("[아마존UK] 커피 원두 (35파운드)")[:2] == (3500, "GBP")
+    assert parse_title_price_and_shipping("[아마존UK] 커피 원두 (GBP 35.50)")[:2] == (3550, "GBP")
+
+    assert format_price_display(3500, "GBP") == "£35.00"
+
+
+def test_laptop_kr_worker_resolve_community_name():
+    assert _resolve_community_name("알리뽐뿌", "https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=10") == "ali_ppomppu"
+    assert _resolve_community_name("", "https://www.ppomppu.co.kr/zboard/view.php?id=ppomppu8&no=10") == "ali_ppomppu"
+    assert _resolve_community_name("빠삭국내", "https://bbasak.com/bbs/board.php?bo_table=bbasak1&wr_id=10") == "bbasak_domestic"
+    assert _resolve_community_name("빠삭해외", "https://bbasak.com/bbs/board.php?bo_table=bbasak2&wr_id=10") == "bbasak_overseas"
+    assert _resolve_community_name("빠삭육아", "https://bbasak.com/bbs/board.php?bo_table=bbasak3&wr_id=10") == "bbasak_parenting"
+    assert _resolve_community_name("아카라이브", "https://arca.live/b/hotdeal/12345") == "arcalive"
+
+
+def _make_local_aggregator_env(monkeypatch):
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(bind=engine)
+    SessionCls = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionCls()
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        AggregatorService,
+        "_monetize_outbound_url",
+        classmethod(lambda cls, raw_url: raw_url),
+    )
+
+    async def _noop_monetize(cls, raw_url: str) -> str:
+        return raw_url
+
+    async def _noop_unwrap(self, raw_url: str) -> str:
+        return raw_url
+
+    monkeypatch.setattr(AggregatorService, "_monetize_outbound_url_async", classmethod(_noop_monetize))
+    monkeypatch.setattr(AggregatorService, "_unwrap_outbound_url_async", _noop_unwrap)
+    return db
+
+
+@pytest.mark.asyncio
+async def test_aggregator_allows_baedaeji_and_closure_sale_deals(monkeypatch):
+    db = _make_local_aggregator_env(monkeypatch)
+    try:
+        comm = Community(id=12, name="eomisae", display_name="어미새", base_url="https://eomisae.co.kr")
+        db.add(comm)
+        db.commit()
+
+        agg = AggregatorService(db)
+        now_iso = (datetime.utcnow() - timedelta(minutes=10)).isoformat() + "Z"
+
+        d_baedaeji = await agg.process_scraped_deal(
+            comm.id,
+            {
+                "title": "[아마존] 배대지 무료 배송 특가 스니커즈 (59,000원/무배)",
+                "url": "https://eomisae.co.kr/os/21419901",
+                "ecommerce_link": "https://www.amazon.com/dp/B0TEST0001",
+                "image_url": "https://cdn.example.com/sneakers.jpg",
+                "price": 59000,
+                "currency": "KRW",
+                "posted_at": now_iso,
+                "content_html": "<p>배대지 무료 쿠폰 적용 특가입니다.</p>",
+            },
+        )
+        d_closure = await agg.process_scraped_deal(
+            comm.id,
+            {
+                "title": "[어미새] 편집샵 폐업 세일 전품목 (39,000원/무배)",
+                "url": "https://eomisae.co.kr/os/21419902",
+                "ecommerce_link": "https://www.example-shop.com/products/999",
+                "image_url": "https://cdn.example.com/closure.jpg",
+                "price": 39000,
+                "currency": "KRW",
+                "posted_at": now_iso,
+                "content_html": "<p>오프라인 매장 폐업 정리 세일입니다.</p>",
+            },
+        )
+
+        assert d_baedaeji is not None and d_baedaeji.id is not None
+        assert d_closure is not None and d_closure.id is not None
+        assert db.query(Deal).count() == 2
+    finally:
+        db.close()
+
+
+@pytest.mark.asyncio
+async def test_aggregator_monotonic_is_closed_latch_same_community_reupload_and_indexed_at_guard(monkeypatch):
+    db = _make_local_aggregator_env(monkeypatch)
+    try:
+        comm_cool = Community(id=13, name="coolenjoy", display_name="쿨엔조이", base_url="https://coolenjoy.net")
+        db.add(comm_cool)
+        db.commit()
+
+        agg = AggregatorService(db)
+        precise_dt = datetime(2026, 12, 2, 4, 30, 0)
+        precise_iso = precise_dt.isoformat() + "Z"
+
+        # 1) 정밀한 indexed_at으로 최초 등록
+        d1 = await agg.process_scraped_deal(
+            comm_cool.id,
+            {
+                "title": "[쿠팡] 4K 모니터 32인치 특가 (399,000원/무배)",
+                "url": "https://coolenjoy.net/bbs/jirum/3595001",
+                "ecommerce_link": "https://www.coupang.com/vp/products/11223344",
+                "image_url": "https://cdn.example.com/monitor.jpg",
+                "price": 399000,
+                "currency": "KRW",
+                "posted_at": precise_iso,
+                "content_html": "<p>최초 등록 본문입니다.</p>",
+                "is_closed": False,
+            },
+        )
+        assert d1.indexed_at == precise_dt
+
+        # 2) 동일 글에 날짜-only KST 자정(15:00:00 UTC)이 들어와도 정밀 시각이 자정으로 롤백되지 않음
+        midnight_kst_utc_iso = datetime(2026, 12, 1, 15, 0, 0).isoformat() + "Z"
+        d1_midnight = await agg.process_scraped_deal(
+            comm_cool.id,
+            {
+                "title": "[쿠팡] 4K 모니터 32인치 특가 (399,000원/무배)",
+                "url": "https://coolenjoy.net/bbs/jirum/3595001",
+                "ecommerce_link": "https://www.coupang.com/vp/products/11223344",
+                "image_url": "https://cdn.example.com/monitor.jpg",
+                "price": 399000,
+                "currency": "KRW",
+                "posted_at": midnight_kst_utc_iso,
+                "content_html": "<p>최초 등록 본문입니다.</p>",
+                "is_closed": True,
+            },
+        )
+        assert d1_midnight.indexed_at == precise_dt
+        assert d1_midnight.is_closed is True
+
+        # 3) 단조 종료 래치: 동일 URL의 오래된 브릿지(is_closed=False)가 들어와도 종료 상태가 풀리지 않음
+        d1_stale = await agg.process_scraped_deal(
+            comm_cool.id,
+            {
+                "title": "[쿠팡] 4K 모니터 32인치 특가 (399,000원/무배)",
+                "url": "https://coolenjoy.net/bbs/jirum/3595001",
+                "ecommerce_link": "https://www.coupang.com/vp/products/11223344",
+                "image_url": "https://cdn.example.com/monitor.jpg",
+                "price": 399000,
+                "currency": "KRW",
+                "posted_at": precise_iso,
+                "content_html": "<p>오래된 브릿지 캐시</p>",
+                "is_closed": False,
+            },
+        )
+        assert d1_stale.is_closed is True
+
+        # 4) 동일 커뮤니티 재업로드(더 큰 글번호 + 새 가격/본문): post_link, price, content_html 갱신 및 재오픈 허용
+        reupload_iso = datetime(2026, 12, 2, 7, 15, 0).isoformat() + "Z"
+        d1_reupload = await agg.process_scraped_deal(
+            comm_cool.id,
+            {
+                "title": "[쿠팡] 4K 모니터 32인치 특가 (399,000원/무배)",
+                "url": "https://coolenjoy.net/bbs/jirum/3595999",
+                "ecommerce_link": "https://www.coupang.com/vp/products/11223344",
+                "image_url": "https://cdn.example.com/monitor.jpg",
+                "price": 349000,
+                "currency": "KRW",
+                "posted_at": reupload_iso,
+                "content_html": "<p>동일 커뮤니티 재업로드 최신 본문 및 할인 코드 적용 안내입니다.</p>",
+                "is_closed": False,
+            },
+        )
+        assert db.query(Deal).count() == 1
+        assert d1_reupload.id == d1.id
+        assert d1_reupload.post_link == "https://coolenjoy.net/bbs/jirum/3595999"
+        assert d1_reupload.price == "349000"
+        assert d1_reupload.content_html == "<p>동일 커뮤니티 재업로드 최신 본문 및 할인 코드 적용 안내입니다.</p>"
+        assert d1_reupload.is_closed is False
+        assert d1_reupload.indexed_at == datetime(2026, 12, 2, 7, 15, 0)
+    finally:
+        db.close()

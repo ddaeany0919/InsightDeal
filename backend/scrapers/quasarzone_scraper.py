@@ -227,7 +227,7 @@ class QuasarzoneScraper(AsyncBaseScraper):
                 return {"is_closed": True}
 
         is_closed = False
-        top_view = soup.select_one('.market-info-view-top, .common-view-head, h1.title')
+        top_view = soup.select_one('.v2-view-head, h1.v2-view-head__title, .market-info-view-top, .common-view-head, h1.title')
         if top_view:
             for badge in top_view.select('.label, .v2-badge, span.done, .done'):
                 b_txt = badge.get_text(" ", strip=True)
@@ -242,7 +242,7 @@ class QuasarzoneScraper(AsyncBaseScraper):
             if cand_t and not cand_t.endswith('...'):
                 detail_title = cand_t
         if not detail_title:
-            h1_t = soup.select_one('h1.title')
+            h1_t = soup.select_one('h1.title, h1.v2-view-head__title')
             if h1_t:
                 from copy import copy
                 h1_clone = copy(h1_t)

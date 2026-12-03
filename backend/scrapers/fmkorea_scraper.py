@@ -39,11 +39,9 @@ class FmkoreaScraper(AsyncBaseScraper):
         return self
 
     def _get_headers(self) -> dict:
-        return {
-            "User-Agent": "Daum/4.1 (compatible; Daumoa/4.0; +http://top.daum.net/etc/faq.html)",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-            "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
-        }
+        headers = super()._get_headers()
+        headers["Referer"] = "https://www.fmkorea.com/"
+        return headers
 
     async def parse_list(self, html: str) -> list[dict]:
         """펨코리아 게시판 리스트에서 타겟 데이터 추출 (비동기 처리)"""

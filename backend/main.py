@@ -442,6 +442,8 @@ def _build_proxy_headers(target_url: str) -> dict:
         headers["Referer"] = "https://eomisae.co.kr/"
     elif "coolenjoy.net" in target_url or "coolenjoy.co.kr" in target_url:
         headers["Referer"] = "https://coolenjoy.net/"
+    elif "arca.live" in target_url:
+        headers["Referer"] = "https://arca.live/"
     elif "gmarket.co.kr" in target_url:
         headers["Referer"] = "https://www.gmarket.co.kr/"
     elif "ohousecdn.com" in target_url or "ohou.se" in target_url:
@@ -732,6 +734,9 @@ _PREWARM_BLOCKED_DOMAINS = (
     "coolenjoy.net",
     "coolenjoy.co.kr",
     "photo.coolenjoy.co.kr",
+    "arca.live",
+    "ac.arca.live",
+    "ac-o.arca.live",
     "dealbada.com",
     "cdn.dealbada.com",
     "eomisae.co.kr",

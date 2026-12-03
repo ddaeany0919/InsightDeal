@@ -133,6 +133,44 @@ async def _send_feeder_heartbeat(
 # 이미 상세 페이지를 파싱했거나 클라우드 DB에 존재하는 게시글 URL 캐시 (커뮤니티별 분리 + 로컬 파일 영구 캐시 연동)
 _SEEN_DETAIL_CACHE: dict[tuple[str, str], dict] = {}
 _CACHE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "feeder_seen_cache.json")
+_FMKOREA_COOLDOWN_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "fmkorea_430_cooldown.json")
+
+
+def is_fmkorea_cooldown_active(now_ts: float | None = None) -> tuple[bool, int]:
+    """에펨코리아 HTTP 429/430 쿨다운 활성 여부 및 남은 초 반환."""
+    now = time.time() if now_ts is None else float(now_ts)
+    if not os.path.exists(_FMKOREA_COOLDOWN_FILE):
+        return (False, 0)
+    try:
+        import json
+        with open(_FMKOREA_COOLDOWN_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        until_ts = float((data or {}).get("until_ts") or 0.0)
+        if until_ts > now:
+            return (True, int(until_ts - now))
+    except Exception:
+        pass
+    return (False, 0)
+
+
+def record_fmkorea_430_cooldown(cooldown_sec: int = 3600, now_ts: float | None = None) -> None:
+    """에펨코리아 430 감지 시 우회 없이 지정 시간(기본 60분) 쿨다운을 디스크에 저장."""
+    import json
+    now = time.time() if now_ts is None else float(now_ts)
+    try:
+        os.makedirs(os.path.dirname(_FMKOREA_COOLDOWN_FILE), exist_ok=True)
+        with open(_FMKOREA_COOLDOWN_FILE, "w", encoding="utf-8") as f:
+            json.dump({"until_ts": now + float(cooldown_sec), "recorded_at": now}, f)
+    except Exception as exc:
+        logger.debug(f"[펨코] 430 쿨다운 저장 실패: {exc}")
+
+
+def clear_fmkorea_430_cooldown() -> None:
+    if os.path.exists(_FMKOREA_COOLDOWN_FILE):
+        try:
+            os.remove(_FMKOREA_COOLDOWN_FILE)
+        except OSError:
+            pass
 
 _LOW_QUALITY_IMG_TOKENS = (
     "filesn/cache/thumb",
@@ -203,6 +241,10 @@ def _extract_board_and_post_id(u: str) -> tuple[str, int]:
         m_n = re.search(r"/bbs/jirum/(\d+)", u)
         if m_n:
             return ("coolenjoy:jirum", int(m_n.group(1)))
+    elif "arca.live" in u:
+        m_n = re.search(r"/b/hotdeal/(\d+)", u)
+        if m_n:
+            return ("arcalive:hotdeal", int(m_n.group(1)))
     return ("", 0)
 
 
@@ -305,7 +347,7 @@ async def _preload_existing_urls(http_client: httpx.AsyncClient):
         return
     try:
         from backend.core.url_utils import normalize_url, is_search_or_community_url
-        platforms = ("펨코", "뽐뿌", "퀘이사존", "알리뽐뿌", "뽐뿌해외", "루리웹", "클리앙", "빠삭국내", "빠삭해외", "빠삭육아", "딜바다", "어미새", "쿨엔조이")
+        platforms = ("펨코", "뽐뿌", "퀘이사존", "알리뽐뿌", "뽐뿌해외", "루리웹", "클리앙", "빠삭국내", "빠삭해외", "빠삭육아", "딜바다", "어미새", "쿨엔조이", "아카라이브")
         for pf in platforms:
             for off in (0,):
                 res = await http_client.get(f"{CLOUD_DEALS_API}?limit=60&offset={off}&platform={pf}")
@@ -505,6 +547,7 @@ async def scrape_and_push_once():
     from backend.scrapers.dealbada_scraper import DealbadaScraper
     from backend.scrapers.eomisae_scraper import EomisaeScraper
     from backend.scrapers.coolenjoy_scraper import CoolenjoyScraper
+    from backend.scrapers.arcalive_scraper import ArcaliveScraper
 
     # KST 기준 오늘 00:00:00의 UTC ISO 문자열 계산
     kst = timezone(timedelta(hours=9))
@@ -513,7 +556,7 @@ async def scrape_and_push_once():
     today_start_utc_iso = today_start_kst.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
     targets = [
-        ("fmkorea", "펨코", "https://www.fmkorea.com/hotdeal", FmkoreaScraper, 6, 1 if IS_CLOUD_ENV else 12),
+        ("fmkorea", "펨코", "https://www.fmkorea.com/hotdeal", FmkoreaScraper, 6, 1 if IS_CLOUD_ENV else 2),
         ("ppomppu", "뽐뿌", "https://www.ppomppu.co.kr/zboard/zboard.php?id=ppomppu", PpomppuScraper, 1, 1 if IS_CLOUD_ENV else 14),
         ("quasarzone", "퀘이사존", "https://quasarzone.com/bbs/qb_saleinfo", QuasarzoneScraper, 5, 1 if IS_CLOUD_ENV else 3),
         ("ali_ppomppu", "알리뽐뿌", "https://www.ppomppu.co.kr/zboard/zboard.php?id=ppomppu8", AlippomppuScraper, 4, 1 if IS_CLOUD_ENV else 5),
@@ -526,6 +569,7 @@ async def scrape_and_push_once():
         ("dealbada", "딜바다", "https://www.dealbada.com/bbs/board.php?bo_table=deal_domestic", DealbadaScraper, 11, 1 if IS_CLOUD_ENV else 2),
         ("eomisae", "어미새", "https://eomisae.co.kr/os", EomisaeScraper, 12, 1 if IS_CLOUD_ENV else 2),
         ("coolenjoy", "쿨엔조이", "https://coolenjoy.net/bbs/jirum", CoolenjoyScraper, 13, 1 if IS_CLOUD_ENV else 2),
+        ("arcalive", "아카라이브", "https://arca.live/b/hotdeal", ArcaliveScraper, 14, 1 if IS_CLOUD_ENV else 2),
     ]
 
     community_sem = asyncio.Semaphore(4)
@@ -537,6 +581,20 @@ async def scrape_and_push_once():
         async def process_single_target(target):
             name, display_name, base_url, scraper_cls, concurrency, max_pages = target
             async with community_sem:
+                if name == "fmkorea":
+                    fm_cd, fm_rem = is_fmkorea_cooldown_active()
+                    if fm_cd:
+                        logger.info(f"⏳ [{display_name}] HTTP 430 쿨다운 활성 중 ({fm_rem}초 남음) - 이번 사이클 건너뜀")
+                        await _send_feeder_heartbeat(
+                            http_client,
+                            name,
+                            display_name,
+                            "BLOCKED",
+                            fetched_count=0,
+                            inserted_count=0,
+                            error_detail=f"http_430_cooldown_{fm_rem}s",
+                        )
+                        return
                 try:
                     sc = scraper_cls(concurrency)
                     async with sc:
@@ -641,7 +699,14 @@ async def scrape_and_push_once():
                                     except Exception as _cl_err:
                                         logger.debug(f"[{display_name}] 0건 직접 재시도 실패: {_cl_err}")
                                 if not page_items:
+                                    if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):
+                                        record_fmkorea_430_cooldown(3600)
+                                        logger.warning(
+                                            f"⏳ [{display_name}] HTTP {sc._last_http_status} 감지 -> 60분 쿨다운 등록 후 중단"
+                                        )
                                     break
+                                if name == "fmkorea":
+                                    clear_fmkorea_430_cooldown()
 
                                 unseen_today_on_page = 0
                                 today_on_page = 0
@@ -871,6 +936,10 @@ async def scrape_and_push_once():
                                     "fmkorea.com" in item_url
                                     and _is_low_quality_image_url(cached_img_str)
                                 )
+                                is_short_ruli_cool_cache = (
+                                    ("ruliweb.com" in item_url or "coolenjoy.net" in item_url)
+                                    and (len(cached_html_str) < 100 or "출처: 쿨엔조이" in cached_html_str)
+                                )
                                 is_truncated_on_local = (
                                     (not IS_CLOUD_ENV)
                                     and (
@@ -878,6 +947,7 @@ async def scrape_and_push_once():
                                         or "<p>출처:" in cached_html_str
                                         or is_truncated_ppomppu
                                         or is_fmkorea_lowres_cache
+                                        or is_short_ruli_cool_cache
                                     )
                                 )
                                 retry_count = int(cached_detail.get("detail_retry_count") or 0)
@@ -1020,7 +1090,7 @@ async def scrape_and_push_once():
                                 if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url"))
                                 else 1
                             )
-                            target_details = items_needing_detail[:15] if IS_CLOUD_ENV else (items_needing_detail[:12] if name == "fmkorea" else items_needing_detail)
+                            target_details = items_needing_detail[:15] if IS_CLOUD_ENV else (items_needing_detail[:3] if name == "fmkorea" else items_needing_detail)
                             detail_sem = asyncio.Semaphore(1 if name == "fmkorea" else (3 if IS_CLOUD_ENV else 5))
                             fm_rate_limited = False
 
@@ -1035,6 +1105,7 @@ async def scrape_and_push_once():
                                         det = await sc.get_detail(it["url"], it.get("title", ""))
                                         if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):
                                             fm_rate_limited = True
+                                            record_fmkorea_430_cooldown(3600)
                                         if det:
                                             for k, v in det.items():
                                                 if k == "price" and (not v or v == 0) and it.get("price", 0) > 0:

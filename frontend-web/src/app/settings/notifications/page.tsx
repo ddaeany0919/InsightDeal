@@ -1208,7 +1208,7 @@ export default function NotificationSettingsPage() {
                     </span>
                   ) : (
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-sub)' }}>
-                      리워드·페이백 연동용
+                      키워드 알림 혜택 연동용
                     </span>
                   )}
                 </div>

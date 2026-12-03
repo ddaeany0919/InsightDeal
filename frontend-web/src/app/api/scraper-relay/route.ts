@@ -14,6 +14,7 @@ const ALLOWED_HOSTS = [
   "dealbada.com",
   "eomisae.co.kr",
   "coolenjoy.net",
+  "arca.live",
   "auction.co.kr",
   "gmarket.co.kr",
   "11st.co.kr",

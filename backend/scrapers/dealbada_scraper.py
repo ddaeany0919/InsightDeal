@@ -194,8 +194,10 @@ class DealbadaScraper(AsyncBaseScraper):
 
             for td in reversed(tds[:-1]):
                 t_val = td.get_text(" ", strip=True)
-                if re.match(r"^\d{1,2}:\d{2}(?::\d{2})?$", t_val) or re.match(
-                    r"^\d{2,4}[-./]\d{1,2}[-./]\d{1,2}$", t_val
+                if (
+                    re.match(r"^\d{1,2}:\d{2}(?::\d{2})?$", t_val)
+                    or re.match(r"^\d{2,4}[-./]\d{1,2}[-./]\d{1,2}$", t_val)
+                    or re.match(r"^\d{1,2}[-./]\d{1,2}$", t_val)
                 ):
                     posted_at = self.parse_time_str(t_val)
                     if posted_at:

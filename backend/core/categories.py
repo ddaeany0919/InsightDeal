@@ -33,6 +33,7 @@ STANDARD_SOURCES: list[str] = [
     "딜바다",
     "어미새",
     "쿨엔조이",
+    "아카라이브",
 ]
 
 _STANDARD_CATEGORY_KEYS: set[str] = {item["key"] for item in STANDARD_CATEGORIES}

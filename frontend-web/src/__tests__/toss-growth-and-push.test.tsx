@@ -644,6 +644,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
         expect(homeView.container.querySelector("header.navbar .nav-logo")).not.toBeNull();
       });
       expect(homeView.container.querySelector("header.navbar")).not.toHaveClass("navbar--toss");
+      expect(screen.queryByRole("tab", { name: /토스쇼핑 특가/ })).toBeNull();
       expect(screen.queryByRole("tab", { name: /토스쇼핑 300원/ })).toBeNull();
       expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
       homeView.unmount();

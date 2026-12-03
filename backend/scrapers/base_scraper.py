@@ -384,7 +384,12 @@ class AsyncBaseScraper(ABC):
                         return None
 
                     if response.status_code == 430:
-                        if "fmkorea" in url or "quasarzone" in url:
+                        if "fmkorea" in url:
+                            logger.warning(
+                                f"⏳ [{self.platform_name}] 에펨코리아 HTTP 430 보안/요청제한 응답 감지 -> 우회 없이 쿨다운 처리: {url}"
+                            )
+                            return None
+                        if "quasarzone" in url:
                             pw_html = await self._solve_playwright_stealth(url)
                             if pw_html:
                                 return pw_html
@@ -418,7 +423,7 @@ class AsyncBaseScraper(ABC):
                     response.raise_for_status()
                     return response.text
                 except Exception as e:
-                    if "quasarzone" in url or "fmkorea" in url:
+                    if "quasarzone" in url:
                         logger.info(f"🛡️ [{self.platform_name}] 직접 요청 오류({e}) -> Playwright Stealth 우회 시도: {url}")
                         pw_html = await self._solve_playwright_stealth(url)
                         if pw_html:
@@ -800,7 +805,7 @@ class AsyncBaseScraper(ABC):
 
         # 2. 외부 쇼핑몰 직접 파싱 시도
         is_community_internal = any(
-            x in (url or '') for x in ['ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'quasarzone.com', 'clien.net', 'ruliweb.com', 'bbasak.com']
+            x in (url or '') for x in ['ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'quasarzone.com', 'clien.net', 'ruliweb.com', 'bbasak.com', 'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'arca.live']
         )
         is_kr_mall_blocked_in_cloud = IS_CLOUD_ENV and any(
             x in (url or '').lower() for x in ['11st.co.kr', 'auction.co.kr', 'hmall.com', 'ssg.com']

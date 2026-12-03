@@ -29,6 +29,7 @@ from backend.scrapers.bbasak_parenting_scraper import BbasakParentingScraper
 from backend.scrapers.dealbada_scraper import DealbadaScraper
 from backend.scrapers.eomisae_scraper import EomisaeScraper
 from backend.scrapers.coolenjoy_scraper import CoolenjoyScraper
+from backend.scrapers.arcalive_scraper import ArcaliveScraper
 from backend.scrapers.fmkorea_trending_scraper import update_fmkorea_trending_keywords
 from backend.services.aggregator_service import AggregatorService
 
@@ -69,12 +70,14 @@ def _ensure_community_record_sync(community_name: str) -> tuple[int, str]:
                 "bbasak_domestic": "빠삭국내", "bbasak_overseas": "빠삭해외",
                 "bbasak_parenting": "빠삭육아", "ppomppu_overseas": "뽐뿌해외",
                 "dealbada": "딜바다", "eomisae": "어미새", "coolenjoy": "쿨엔조이",
+                "arcalive": "아카라이브",
             }
             display_name = name_map.get(community_name, community_name)
             url_map = {
                 "dealbada": "https://www.dealbada.com",
                 "eomisae": "https://eomisae.co.kr",
                 "coolenjoy": "https://coolenjoy.net",
+                "arcalive": "https://arca.live",
             }
             base_url = url_map.get(
                 community_name,
@@ -670,6 +673,8 @@ async def validate_closed_deals():
                                 req_headers["Referer"] = "https://eomisae.co.kr/"
                             elif "coolenjoy" in url:
                                 req_headers["Referer"] = "https://coolenjoy.net/"
+                            elif "arca.live" in url:
+                                req_headers["Referer"] = "https://arca.live/"
 
                             resp = await client.get(url, headers=req_headers)
                             if resp.status_code in [403, 430] and "ppomppu.co.kr" in url and "m.ppomppu.co.kr" not in url:
@@ -841,6 +846,7 @@ async def run_pipeline_job():
             scrape_community("dealbada", DealbadaScraper, pages_to_scrape),
             scrape_community("eomisae", EomisaeScraper, pages_to_scrape),
             scrape_community("coolenjoy", CoolenjoyScraper, pages_to_scrape),
+            scrape_community("arcalive", ArcaliveScraper, pages_to_scrape),
         ]
         
         results = await asyncio.gather(*tasks)

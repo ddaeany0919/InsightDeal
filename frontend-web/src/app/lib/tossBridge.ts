@@ -1260,7 +1260,7 @@ export async function disconnectTossLogin(
 }
 
 /**
- * 토스 로그인 세션 기준 리워드·페이백 요약 및 적립 내역을 조회합니다.
+ * 토스 로그인 세션 기준 사용자 상태 및 미션 참여 여부를 조회합니다.
  */
 export async function fetchTossMe(
   sessionToken?: string | null
@@ -1360,7 +1360,7 @@ export async function claimTossKeywordMission(
 }
 
 /**
- * 토스쇼핑 URL에 대한 300원 페이백 추적 링크를 생성합니다.
+ * 토스쇼핑 URL에 대한 제휴 아웃바운드(ShareLink) 추적 링크를 생성합니다.
  */
 export async function createTossPaybackLink(
   url: string,
@@ -1408,7 +1408,7 @@ export async function createTossPaybackLink(
         reward_krw: 300,
         message: extractApiErrorMessage(
           data,
-          "적립 링크를 생성하지 못했어요. 링크 주소를 다시 확인해 주세요."
+          "상품 링크를 열지 못했어요. 링크 주소를 다시 확인해 주세요."
         ),
       };
     }
@@ -1420,7 +1420,7 @@ export async function createTossPaybackLink(
 }
 
 /**
- * 토스쇼핑 300원 페이백 대상 핫딜 목록을 조회합니다.
+ * 토스쇼핑 특가 핫딜 목록을 조회합니다.
  */
 export async function fetchTossPaybackDeals(
   limit = 20

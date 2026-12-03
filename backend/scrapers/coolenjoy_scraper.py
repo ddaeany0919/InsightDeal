@@ -233,12 +233,46 @@ class CoolenjoyScraper(AsyncBaseScraper):
             if m_dt:
                 posted_at = self.parse_time_str(m_dt.group(1))
 
-        # 아웃링크 추출 (coolenjoy link2.php?linkp= 언랩 + 본문 외부 링크)
+        # 아웃링크 추출 (coolenjoy link2.php?linkp= 언랩 + link2.php 302 리다이렉트 추적 + 본문 외부 링크)
         outlinks: list[str] = []
         seen_links: set[str] = set()
 
-        def add_link(raw_href: Optional[str]) -> None:
+        async def resolve_link2_redirect(raw_href: Optional[str]) -> str:
+            if not raw_href or not self.client:
+                return ""
+            u = raw_href.strip()
+            if u.startswith("//"):
+                u = "https:" + u
+            elif u.startswith("/"):
+                u = urljoin("https://coolenjoy.net", u)
+            if "coolenjoy.net/bbs/link2.php" not in u.lower():
+                return ""
+            try:
+                res = await self.client.get(
+                    u,
+                    headers={
+                        "Referer": url,
+                        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                    },
+                    allow_redirects=False,
+                    timeout=6.0,
+                )
+                loc = (res.headers or {}).get("location") or (res.headers or {}).get("Location") or ""
+                loc = loc.strip()
+                if loc.startswith("//"):
+                    loc = "https:" + loc
+                elif loc.startswith("/"):
+                    loc = urljoin("https://coolenjoy.net", loc)
+                if loc.startswith(("http://", "https://")) and "coolenjoy.net" not in loc.lower():
+                    return loc
+            except Exception as redir_err:
+                logger.debug(f"[쿨엔조이] link2.php 리다이렉트 추적 실패 ({u}): {redir_err}")
+            return ""
+
+        async def add_link(raw_href: Optional[str]) -> None:
             unwrapped = _unwrap_coolenjoy_link(raw_href)
+            if not unwrapped and raw_href and "link2.php" in raw_href.lower():
+                unwrapped = await resolve_link2_redirect(raw_href)
             if not unwrapped or _IMAGE_EXT_RE.search(unwrapped.lower()):
                 return
             if unwrapped not in seen_links:
@@ -246,14 +280,20 @@ class CoolenjoyScraper(AsyncBaseScraper):
                 outlinks.append(unwrapped)
 
         con_el = soup.select_one("#bo_v_con, .bo_v_con")
-        for a in soup.select("#bo_v_link a[href], .view-link a[href]"):
-            add_link(a.get("href"))
+        for a in soup.select("#bo_v_link a[href], .view-link a[href], a[href*='link2.php']"):
+            await add_link(a.get("href"))
         if con_el:
             for a in con_el.select("a[href]"):
-                add_link(a.get("href"))
+                await add_link(a.get("href"))
             if not outlinks:
                 for raw_u in re.findall(r"https?://[^\s<>\"']+", con_el.get_text(" ")):
-                    add_link(raw_u)
+                    await add_link(raw_u)
+
+        # 실제 쇼핑몰 직링크가 있으면 오픈채팅/카카오채널 링크보다 우선 배치
+        if len(outlinks) > 1:
+            non_kakao = [u for u in outlinks if not any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
+            kakao_only = [u for u in outlinks if any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
+            outlinks = non_kakao + kakao_only
 
         # 본문 이미지
         body_images: list[str] = []

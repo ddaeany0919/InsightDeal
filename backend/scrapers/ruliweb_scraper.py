@@ -21,10 +21,12 @@ class RuliwebScraper(AsyncBaseScraper):
     async def parse_list(self, html: str) -> list[dict]:
         """루리웹 핫딜/예판 게시판 데이터 추출 (비동기 처리)"""
         soup = BeautifulSoup(html, 'html.parser')
-        post_rows = soup.select('tr.table_body.blocktarget:not(.notice):not(.best), a.board_list_item.deco:not(.notice)')
+        post_rows = soup.select('tr.table_body.blocktarget:not(.notice):not(.best):not(.daewon_ad), a.board_list_item.deco:not(.notice):not(.daewon_ad)')
         
         import asyncio
         async def process_row(row):
+            if 'daewon_ad' in (row.get('class') or []):
+                return None
             link_element = row.select_one('a.subject_link, a.board_list_item')
             if not link_element or not link_element.get('href'):
                 return None

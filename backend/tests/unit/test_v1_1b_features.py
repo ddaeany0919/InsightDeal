@@ -303,9 +303,9 @@ def test_p1_04_dnd_half_open_digest_idempotency_and_legacy_alter(unit_v11b_env, 
 
 
 def test_p1_05_microsecond_cursor_precision_invalid_cursor_and_11_sources(unit_v11b_env):
-    assert len(STANDARD_SOURCES) == 14
+    assert len(STANDARD_SOURCES) == 15
     assert STANDARD_SOURCES[3] == "뽐뿌해외"
-    assert STANDARD_SOURCES[-3:] == ["딜바다", "어미새", "쿨엔조이"]
+    assert STANDARD_SOURCES[-4:] == ["딜바다", "어미새", "쿨엔조이", "아카라이브"]
 
     client = unit_v11b_env.client
     SessionCls = unit_v11b_env.SessionCls
@@ -1531,7 +1531,7 @@ async def test_cloud_feeder_fresh_cache_skips_remote_preload(tmp_path, monkeypat
     os.utime(cache_path, (old_ts, old_ts))
     cf._SEEN_DETAIL_CACHE.clear()
     await cf._preload_existing_urls(FakeClient())
-    assert len(called_urls) == 13
+    assert len(called_urls) == 14
     assert all("limit=60&offset=0" in u for u in called_urls)
 
 

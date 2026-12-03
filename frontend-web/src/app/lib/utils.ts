@@ -129,6 +129,7 @@ const NON_MALL_WORDS = new Set([
   "딜바다",
   "어미새",
   "쿨엔조이",
+  "아카라이브",
   "먹거리",
   "식품",
   "음식",
@@ -288,7 +289,8 @@ export const inferShopFromUrl = (rawUrl?: string | null): string | null => {
     lower.includes("dealbada.com") ||
     lower.includes("eomisae.co.kr") ||
     lower.includes("coolenjoy.net") ||
-    lower.includes("damoang.net")
+    lower.includes("damoang.net") ||
+    lower.includes("arca.live")
   ) {
     return null;
   }
@@ -758,6 +760,7 @@ export const PLATFORMS = [
   "딜바다",
   "어미새",
   "쿨엔조이",
+  "아카라이브",
 ] as const;
 
 function isPrivateOrLoopbackHost(hostname: string): boolean {
@@ -922,6 +925,8 @@ export const apiUrl = (path: string): string => {
 export const BLOCKED_COMMUNITY_DOMAINS = [
   "damoang.net",
   "seorincomputer.co.kr",
+  "ac.arca.live",
+  "ac-o.arca.live",
 ];
 
 export const isBlockedCommunityUrl = (url: string): boolean => {
@@ -1108,7 +1113,7 @@ export const cleanOptionTitle = (rawName: string): string => {
     name = name.split(" - ").slice(1).join(" - ").trim();
   }
   const prefixRegex =
-    /^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|알리|네이버)\s*[-:·]\s*/i;
+    /^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|아카라이브|알리|네이버)\s*[-:·]\s*/i;
   while (prefixRegex.test(name)) {
     name = name.replace(prefixRegex, "").trim();
   }
@@ -2241,6 +2246,7 @@ export function getCommunityName(id?: number): string {
     11: "딜바다",
     12: "어미새",
     13: "쿨엔조이",
+    14: "아카라이브",
   };
   return map[id] || "핫딜";
 }

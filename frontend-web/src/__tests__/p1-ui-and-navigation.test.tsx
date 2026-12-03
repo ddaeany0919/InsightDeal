@@ -90,7 +90,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     expect(sysBtn).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("PLATFORMS 14종 순서(뽐뿌해외·딜바다·어미새·쿨엔조이 포함)가 정확히 일치하고 Home에서 서버 필터·하이드레이션을 수행한다", async () => {
+  it("PLATFORMS 15종 순서(뽐뿌해외·딜바다·어미새·쿨엔조이·아카라이브 포함)가 정확히 일치하고 Home에서 서버 필터·하이드레이션을 수행한다", async () => {
     expect(Array.from(PLATFORMS)).toEqual([
       "전체",
       "펨코",
@@ -106,6 +106,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
       "딜바다",
       "어미새",
       "쿨엔조이",
+      "아카라이브",
     ]);
 
     const hotDealCalls: string[] = [];

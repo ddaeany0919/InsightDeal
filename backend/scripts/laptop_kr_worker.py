@@ -119,16 +119,22 @@ def _resolve_community_name(site_name: str, post_url: str) -> str:
     if "clien.net" in url_low or "클리앙" in site_low:
         return "clien"
     if "bbasak.com" in url_low or "빠삭" in site_low:
-        return "bbasak"
+        if "bo_table=bbasak2" in url_low or "해외" in site_low:
+            return "bbasak_overseas"
+        if "bo_table=bbasak3" in url_low or "육아" in site_low:
+            return "bbasak_parenting"
+        return "bbasak_domestic"
     if "dealbada.com" in url_low or "딜바다" in site_low:
         return "dealbada"
     if "eomisae.co.kr" in url_low or "어미새" in site_low:
         return "eomisae"
     if "coolenjoy.net" in url_low or "쿨엔조이" in site_low:
         return "coolenjoy"
+    if "arca.live" in url_low or "아카" in site_low:
+        return "arcalive"
     if "ppomppu.co.kr" in url_low or "뽐뿌" in site_low or "알리" in site_low:
-        if "알리" in site_low:
-            return "alippomppu"
+        if "id=ppomppu8" in url_low or "알리" in site_low:
+            return "ali_ppomppu"
         if "id=ppomppu4" in url_low or "해외뽐뿌" in site_low:
             return "ppomppu_overseas"
         return "ppomppu"
@@ -163,6 +169,10 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
     fm_rate_limited = False
 
     from backend.scrapers.fmkorea_scraper import FmkoreaScraper
+    from backend.scripts.cloud_feeder import is_fmkorea_cooldown_active, record_fmkorea_430_cooldown
+
+    if is_fmkorea_cooldown_active()[0]:
+        fm_rate_limited = True
 
     async with _LaptopOgScraper("laptop_og", max_concurrent_requests=3) as scraper:
         for item in deals:
@@ -189,13 +199,14 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
                     new_img = await scraper.fetch_og_image(ecom_url)
                 except Exception:
                     new_img = None
-            elif "fmkorea.com" in post_url.lower() and not fm_rate_limited and fm_detail_attempts < 3:
+            elif "fmkorea.com" in post_url.lower() and not fm_rate_limited and fm_detail_attempts < 2:
                 fm_detail_attempts += 1
                 try:
                     async with FmkoreaScraper(7) as fm_sc:
                         det = await fm_sc.get_detail(post_url, title)
                         if getattr(fm_sc, "_last_http_status", None) in (429, 430):
                             fm_rate_limited = True
+                            record_fmkorea_430_cooldown(3600)
                         if isinstance(det, dict) and det:
                             cand_ecom = (det.get("ecommerce_link") or "").strip()
                             if cand_ecom:

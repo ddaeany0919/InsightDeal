@@ -71,6 +71,7 @@ if (!indexHtml.includes("brand-logo.png")) {
 const forbiddenTossMarkers = [
   "navbar--toss",
   "toss-keyword-mission-card",
+  "토스쇼핑 특가",
   "토스쇼핑 300원",
 ];
 for (const marker of forbiddenTossMarkers) {

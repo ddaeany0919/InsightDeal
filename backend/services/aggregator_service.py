@@ -1,6 +1,7 @@
 import os
 import asyncio
 import logging
+from typing import Optional
 from sqlalchemy.orm import Session, defer
 from sqlalchemy.sql import func
 from datetime import datetime, timezone
@@ -393,7 +394,7 @@ def extract_structured_multi_options(raw_title: str, content_html: str, default_
         return results
 
     url_pattern = re.compile(r'(https?://[^\s\)\"\'<>]+)')
-    community_hosts = ('ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com', 'quasarzone.com', 'clien.net', 'bbasak.com', 'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'daumcdn.net')
+    community_hosts = ('ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com', 'quasarzone.com', 'clien.net', 'bbasak.com', 'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'arca.live', 'daumcdn.net')
     image_exts = ('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp', '.svg', '.avif')
 
     raw_lines: list[str] = []
@@ -1465,7 +1466,7 @@ class AggregatorService:
         community_hosts = (
             'ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'ruliweb.com',
             'quasarzone.com', 'clien.net', 'bbasak.com',
-            'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net'
+            'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'arca.live'
         )
 
         url_counts: dict[str, int] = {}
@@ -1576,7 +1577,7 @@ class AggregatorService:
         if not u.startswith("http"):
             return u
         u_low = u.lower()
-        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
+        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live")):
             return u
         from backend.core.url_utils import (
             DEFAULT_COUPANG_LPTAG,
@@ -1654,7 +1655,7 @@ class AggregatorService:
         if not u.startswith("http"):
             return u
         u_low = u.lower()
-        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
+        if any(cd in u_low for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live")):
             return u
         from backend.core.url_utils import (
             DEFAULT_COUPANG_LPTAG,
@@ -1758,8 +1759,8 @@ class AggregatorService:
             final_price = title_price
             currency = title_currency
 
-        # 퀘이사존, 펨코, 쿨엔조이는 핫딜 게시판 전용 가격 컬럼이 정확하므로 우선시함 (단, 무료배포/무료게임 제외)
-        if not is_explicit_free_deal and community_name in ["quasarzone", "퀘이사존", "fmkorea", "펨코", "coolenjoy", "쿨엔조이"] and provided_price > 0:
+        # 퀘이사존, 펨코, 쿨엔조이, 아카라이브는 핫딜 게시판 전용 가격 컬럼이 정확하므로 우선시함 (단, 무료배포/무료게임 제외)
+        if not is_explicit_free_deal and community_name in ["quasarzone", "퀘이사존", "fmkorea", "펨코", "coolenjoy", "쿨엔조이", "arcalive", "아카라이브"] and provided_price > 0:
             final_price = provided_price
             currency = provided_currency
         elif not is_explicit_free_deal and provided_price > 0 and title_price > 0:
@@ -1897,8 +1898,9 @@ class AggregatorService:
         price = final_price
         
         # 🚨 스팸 및 공지사항 / 게시판 잡담·질문글 / URL만 적힌 글 필터링
+        # ('배대지', '폐업'은 해외직구 '배대지 무료/특가' 및 어미새 '폐업 세일' 정상 딜 오탐 방지를 위해 제외)
         spam_keywords = [
-            "공지", "질문", "투패", "몰테일", "폐업", "출고", "지연", "지쟈스", "배대지", "안내",
+            "공지", "질문", "투패", "몰테일", "출고", "지연", "지쟈스", "안내",
             "도와주세요", "어떤가요", "어디까지", "갈수있는데", "할수있는데", "가능할까요",
             "입고금지", "수익링크", "바이럴", "금지조치", "활동내역", "제재조치"
         ]
@@ -2047,7 +2049,7 @@ class AggregatorService:
             ul = u.lower()
             return any(cd in ul for cd in (
                 'fmkorea.com', 'ppomppu.co.kr', 'quasarzone.com', 'ruliweb.com', 'clien.net', 'bbasak.com',
-                'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net'
+                'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'arca.live'
             ))
 
         def _extract_real_post_image(c_html: str) -> str:
@@ -2349,19 +2351,63 @@ class AggregatorService:
         if existing_deals:
              # 이미 수집했던 글이거나, 클러스터링으로 묶인 글이라면 가격 등 메타정보 갱신 (Upsert)
              # 만약 AI가 다중 분할한 상품들이라면, 모든 split deal에 대해 종료 상태 등을 일괄 갱신합니다.
+             def _is_midnight_utc_or_kst(dt_val: datetime) -> bool:
+                 return dt_val.minute == 0 and dt_val.second == 0 and dt_val.hour in (0, 15)
+
+             def _to_naive_utc(dt_val: Optional[datetime]) -> Optional[datetime]:
+                 if not dt_val:
+                     return None
+                 if dt_val.tzinfo is not None:
+                     return dt_val.astimezone(timezone.utc).replace(tzinfo=None)
+                 return dt_val
+
+             def _extract_numeric_post_id(u_str: Optional[str]) -> int:
+                 if not u_str:
+                     return 0
+                 m_id = re.search(
+                     r"(?:[?&](?:no|wr_id|document_srl)=|/read/|/jirum/|/views/|/(?:os|fs)/|/b/hotdeal/)(\d+)",
+                     str(u_str),
+                 )
+                 return int(m_id.group(1)) if m_id else 0
+
+             posted_naive_dt = _to_naive_utc(posted_dt)
+             new_post_num_id = _extract_numeric_post_id(url)
              upsert_push_deal_ids: list[int] = []
              pending_price_history_ids: list[int] = []
              for idx_d, existing_deal in enumerate(existing_deals):
-                 # 새로 수집된 진짜 작성 시간 정보(posted_dt)가 존재하면, 기존의 잘못된 수집 시간을 진짜 시간으로 강제 갱신/보정
-                 if posted_dt:
-                     current_idx = existing_deal.indexed_at
-                     if not current_idx or current_idx != posted_dt:
-                         existing_deal.indexed_at = posted_dt
-
                  is_same_post_url = (existing_deal.post_link == url)
+                 old_post_num_id = _extract_numeric_post_id(existing_deal.post_link)
+                 current_idx_naive = _to_naive_utc(existing_deal.indexed_at)
+                 is_same_community_reupload = bool(
+                     not is_same_post_url
+                     and existing_deal.source_community_id == community_id
+                     and url
+                     and (
+                         (new_post_num_id > 0 and old_post_num_id > 0 and new_post_num_id > old_post_num_id)
+                         or (posted_naive_dt and current_idx_naive and posted_naive_dt > current_idx_naive)
+                     )
+                 )
+
+                 # 새로 수집된 진짜 작성 시간 정보(posted_dt)가 존재하면, 날짜-only 자정값의 과거 역행을 막고 정밀 시각만 반영
+                 if posted_naive_dt:
+                     if not current_idx_naive:
+                         existing_deal.indexed_at = posted_naive_dt
+                     elif is_same_community_reupload and posted_naive_dt > current_idx_naive and not _is_midnight_utc_or_kst(posted_naive_dt):
+                         existing_deal.indexed_at = posted_naive_dt
+                     elif _is_midnight_utc_or_kst(posted_naive_dt) and not _is_midnight_utc_or_kst(current_idx_naive):
+                         delta_sec = (current_idx_naive - posted_naive_dt).total_seconds()
+                         if not (0 <= delta_sec <= 36 * 3600):
+                             existing_deal.indexed_at = posted_naive_dt
+                     elif _is_midnight_utc_or_kst(current_idx_naive) and not _is_midnight_utc_or_kst(posted_naive_dt):
+                         existing_deal.indexed_at = posted_naive_dt
+                     elif is_same_post_url and current_idx_naive != posted_naive_dt:
+                         existing_deal.indexed_at = posted_naive_dt
+
+                 is_effective_reupload_refresh = bool(is_bundle_reupload_refresh or is_same_community_reupload)
                  is_recycled_post = False
-                 if is_bundle_reupload_refresh and url:
+                 if is_effective_reupload_refresh and url:
                      existing_deal.post_link = url
+                 if is_bundle_reupload_refresh and url:
                      existing_deal.ai_summary_status = "pending"
                      existing_deal.ai_summary_json = None
                      existing_deal.ai_summary_source_hash = None
@@ -2544,7 +2590,7 @@ class AggregatorService:
                  # 제목 갱신: 단일 상품이거나 동일 URL일 때
                  # 클러스터링(롤링 윈도우)된 경우, 새 핫딜 가격이 더 싸거나 동일 URL일 때만 원본 제목 갱신
                  old_price = int(existing_deal.price) if str(existing_deal.price).isdigit() else float('inf')
-                 if (is_same_post_url or is_bundle_reupload_refresh) and existing_deal.title != raw_title and not is_new_title_truncated:
+                 if (is_same_post_url or is_effective_reupload_refresh) and existing_deal.title != raw_title and not is_new_title_truncated:
                      existing_deal.title = raw_title
                      if normalized.name:
                          existing_deal.base_product_name = normalized.name
@@ -2558,7 +2604,7 @@ class AggregatorService:
                  # 가격 갱신 및 시세 이력 기록:
                  # 1) 더 저렴한 가격이 등장했을 때 대표 최저가 갱신 + 푸시 트리거 예약
                  # 2) 타 커뮤니티 병합 시 가격이 달라도(소폭 높더라도) 시세 등락 그래프를 위해 PriceHistory에는 기록
-                 if (is_same_post_url or is_bundle_reupload_refresh) and price > 0 and str(existing_deal.price) != str(price) and not (is_new_title_truncated and old_price != float('inf') and old_price > 0):
+                 if (is_same_post_url or is_effective_reupload_refresh) and price > 0 and str(existing_deal.price) != str(price) and not (is_new_title_truncated and old_price != float('inf') and old_price > 0):
                      existing_deal.price = str(price)
                      price_changed = True
                      if is_same_post_url and 0 < price < old_price and old_price != float('inf'):
@@ -2617,14 +2663,14 @@ class AggregatorService:
                          existing_deal.image_url = image_url
                     
                  new_ecom_cand = (scraped_data.get("ecommerce_link") or "").strip()
-                 if new_ecom_cand and not any(cd in new_ecom_cand.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
+                 if new_ecom_cand and not any(cd in new_ecom_cand.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live")):
                      old_ecom_curr = (existing_deal.ecommerce_link or "").strip().lower()
                      is_old_invalid_or_search = (
                          not old_ecom_curr
-                         or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net"))
+                         or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live"))
                          or any(sk in old_ecom_curr for sk in ("search?keyword=", "search/all?query=", "total-search?kwd=", "np/search?q=", "wholesale-"))
                      )
-                     if is_old_invalid_or_search or is_bundle_reupload_refresh:
+                     if is_old_invalid_or_search or is_effective_reupload_refresh:
                          existing_deal.ecommerce_link = await self._monetize_outbound_url_async(new_ecom_cand)
                  if existing_deal.ecommerce_link:
                      existing_deal.ecommerce_link = await self._monetize_outbound_url_async(existing_deal.ecommerce_link)
@@ -2654,7 +2700,7 @@ class AggregatorService:
                  if new_ch_str and (
                      not old_ch_str
                      or (is_old_rss_trunc and not is_new_rss_trunc)
-                     or (is_bundle_reupload_refresh and not is_new_rss_trunc)
+                     or (is_effective_reupload_refresh and not is_new_rss_trunc)
                      or ((is_same_post_url or lowest_price_dropped) and not is_new_rss_trunc and len(new_ch_str) > len(old_ch_str) + 40)
                  ):
                      existing_deal.content_html = content_html
@@ -2690,7 +2736,7 @@ class AggregatorService:
 
                  old_curr_norm = (getattr(existing_deal, 'currency', None) or 'KRW').strip().upper()
                  new_curr_norm = (currency or 'KRW').strip().upper()
-                 if (is_same_post_url or is_bundle_reupload_refresh) and old_curr_norm != new_curr_norm:
+                 if (is_same_post_url or is_effective_reupload_refresh) and old_curr_norm != new_curr_norm:
                      existing_deal.currency = new_curr_norm
                      await self._run_db_sync(
                          lambda did=existing_deal.id: self.db.query(PriceHistory).filter(PriceHistory.deal_id == did).delete(synchronize_session=False)
@@ -2705,7 +2751,11 @@ class AggregatorService:
                      existing_deal.model_code or "",
                  )
 
-                 existing_deal.is_closed = is_closed
+                 # 단조 종료 래치: 이미 종료된 딜은 동일 커뮤니티 재업로드/리프레시가 아닌 한 오래된 브릿지/RSS로 재오픈 금지
+                 if existing_deal.is_closed and not is_effective_reupload_refresh:
+                     existing_deal.is_closed = True
+                 else:
+                     existing_deal.is_closed = bool(is_closed)
 
                  # [다중 커뮤니티 병합 정보 저장]
                  if existing_deal.source_community_id != community_id:
@@ -2725,7 +2775,7 @@ class AggregatorService:
                      existing_deal.shipping_fee = shipping_fee or "정보 없음"
                  
                  import json
-                 new_opts_list = (scraped_data.get("options_data") or []) if (is_same_post_url or is_bundle_reupload_refresh or lowest_price_dropped or not existing_deal.options_data) else []
+                 new_opts_list = (scraped_data.get("options_data") or []) if (is_same_post_url or is_effective_reupload_refresh or lowest_price_dropped or not existing_deal.options_data) else []
                  if not content_html and existing_deal.content_html:
                      re_extracted = await run_in_threadpool(
                          extract_structured_multi_options,
@@ -2771,13 +2821,9 @@ class AggregatorService:
                          if multi_summary:
                              existing_deal.ai_summary = multi_summary
                  
-                 # 새로 수집된 날짜 정보가 존재하면 시간 정보가 더 구체적일 때만 업데이트
-                 if posted_dt:
-                     current_idx = existing_deal.indexed_at
-                     if not current_idx:
-                         existing_deal.indexed_at = posted_dt
-                     elif (current_idx.hour == 0 and current_idx.minute == 0) and (posted_dt.hour != 0 or posted_dt.minute != 0):
-                         existing_deal.indexed_at = posted_dt
+                 # 상단 날짜-only 보정 제거: 정밀한 기존 시각이 자정으로 롤백되지 않도록 상단 가드에 일임
+                 if posted_naive_dt and not existing_deal.indexed_at:
+                     existing_deal.indexed_at = posted_naive_dt
                  
                  # 지표 업데이트 (Continuous Upsert)
                  view_count = int(scraped_data.get("view_count", 0))
@@ -3117,7 +3163,7 @@ class AggregatorService:
                 # 아웃링크를 이상한 디코딩 주소로 억지 매핑하지 않고, 뽐뿌 상세 원본글 주소(url)로 강제 고정하여 복원성을 100% 사수한다!
                 # 🎯 단, 유효한 외부 쇼핑몰 아웃링크가 확보되었다면(뽐뿌 도메인이 아닌 외부 주소) 그 외부 주소를 사수한다!
                 raw_single_ecom = (scraped_data.get("ecommerce_link") or "").strip()
-                if any(cd in raw_single_ecom.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net")):
+                if any(cd in raw_single_ecom.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live")):
                     raw_single_ecom = ""
                 single_ecommerce_link = (await self._monetize_outbound_url_async(raw_single_ecom)) if raw_single_ecom else ""
 

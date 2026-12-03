@@ -3545,7 +3545,7 @@ export default function Home() {
                 }}
                 className={`toss-mode-tab ${activeTossTab === "payback" ? "is-active" : ""}`}
               >
-                <span>토스쇼핑 300원</span>
+                <span>토스쇼핑 특가</span>
               </button>
             </div>
           )}

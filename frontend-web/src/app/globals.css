@@ -5025,7 +5025,7 @@ mark.search-highlight {
   color: var(--text-main);
 }
 
-/* Toss MiniApp v12 모드 탭 · 15원 키워드 미션 카드 · 토스쇼핑 300원 페이백 */
+/* Toss MiniApp v12 모드 탭 · 5원 키워드 미션 카드 · 토스쇼핑 특가 */
 .toss-mode-tabs {
   display: inline-flex;
   align-items: center;
@@ -5548,6 +5548,12 @@ mark.search-highlight {
   font-size: 0.76rem;
   font-weight: 600;
   color: var(--secondary);
+}
+
+.toss-payback-deal-shipping {
+  font-size: 0.76rem;
+  font-weight: 500;
+  color: var(--text-sub);
 }
 
 .toss-payback-deal-buy {
