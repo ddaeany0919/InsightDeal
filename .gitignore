@@ -106,6 +106,8 @@ backend/.venv/
 ORIGINAL_REQUEST.md
 backend/logs/feeder_seen_cache.json
 backend/logs/relay_circuit_breaker.json
+backend/logs/fmkorea_430_cooldown.json
+backend/logs/fmkorea_poll_state.json
 frontend-web/.web-static-api-stash/
 
 # Backups & Keystore
