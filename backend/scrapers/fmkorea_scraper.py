@@ -25,6 +25,19 @@ def _is_lowres_fmkorea_img(src: str) -> bool:
     return any(tok in low for tok in _LOWRES_FMKOREA_IMG_TOKENS)
 
 
+def _infer_shop_fallback_currency(shop_name: str, full_title: str = "") -> str:
+    ctx = f"{shop_name} {full_title}".lower()
+    if any(jp in ctx for jp in ("아마존재팬", "아마존 재팬", "일마존", "amazon.co.jp", "라쿠텐")):
+        return "JPY"
+    if any(uk in ctx for uk in ("영마존", "amazon.co.uk")):
+        return "GBP"
+    if any(eu in ctx for eu in ("독마존", "amazon.de", "프마존", "amazon.fr")):
+        return "EUR"
+    if any(us in ctx for us in ("아마존", "amazon", "뉴에그", "newegg", "이베이", "ebay", "베스트바이", "bestbuy", "b&h")):
+        return "USD"
+    return "KRW"
+
+
 class FmkoreaScraper(AsyncBaseScraper):
     def __init__(self, community_id: int):
         # 펨코는 Cloudflare 방어가 강하므로 동시성을 1로 제한하고 딜레이를 대폭 늘립니다.
@@ -115,28 +128,35 @@ class FmkoreaScraper(AsyncBaseScraper):
             
             info_div = row.select_one('.hotdeal_info')
             if info_div:
+                price_text = ""
                 spans = info_div.select('span')
                 for span in spans:
                     text = span.get_text(strip=True)
                     if '쇼핑몰' in text:
                         strong = span.select_one('.strong')
-                        if strong: shop_name = strong.get_text(strip=True)
+                        if strong:
+                            shop_name = strong.get_text(strip=True)
                     elif '가격' in text:
                         strong = span.select_one('.strong')
                         if strong:
-                            from backend.core.deal_normalizer import parse_price_string
                             price_text = strong.get_text(strip=True)
-                            p_val, p_curr = parse_price_string(
-                                price_text,
-                                allow_bare_number=True,
-                                context_hint=full_title,
-                            )
-                            if p_val > 0:
-                                extracted_price = p_val
-                                extracted_currency = p_curr
                     elif '배송비' in text:
                         strong = span.select_one('.strong')
-                        if strong: shipping_fee = strong.get_text(strip=True)
+                        if strong:
+                            shipping_fee = strong.get_text(strip=True)
+
+                if price_text:
+                    from backend.core.deal_normalizer import parse_price_string
+                    fb_curr = _infer_shop_fallback_currency(shop_name, full_title)
+                    p_val, p_curr = parse_price_string(
+                        price_text,
+                        fallback_currency=fb_curr,
+                        allow_bare_number=True,
+                        context_hint=f"{full_title} {shop_name}".strip(),
+                    )
+                    if p_val > 0:
+                        extracted_price = p_val
+                        extracted_currency = p_curr
             
             if "(0원)" in full_title and extracted_price == 0:
                 extracted_price = 0
@@ -362,6 +382,7 @@ class FmkoreaScraper(AsyncBaseScraper):
         for table in soup.select('table'):
             text = table.get_text()
             if '쇼핑몰' in text and '가격' in text:
+                table_price_raw = ""
                 for tr in table.select('tr'):
                     th = tr.select_one('th')
                     td = tr.select_one('td')
@@ -369,54 +390,62 @@ class FmkoreaScraper(AsyncBaseScraper):
                         th_text = th.get_text(strip=True)
                         td_text = td.get_text(strip=True)
                         if '가격' in th_text:
-                            parsed_p, parsed_c = parse_price_string(
-                                td_text,
-                                allow_bare_number=True,
-                                context_hint=full_title or "",
-                            )
-                            if parsed_p > 0:
-                                price_fallback = parsed_p
-                                currency_fallback = parsed_c
-                                is_price_resolved = True
-                            else:
-                                td_no_ship = re.sub(r'무료\s*배송|무배|배송비\s*무료', ' ', td_text, flags=re.IGNORECASE)
-                                if re.search(r'(?:^|\D)0\s*원|무료|공짜|나눔|\bfree\b', td_no_ship, re.IGNORECASE):
-                                    price_fallback = 0
-                                    currency_fallback = "KRW"
-                                    is_price_resolved = True
+                            table_price_raw = td_text
                         elif '배송' in th_text:
                             shipping_fee = td_text
                         elif '쇼핑몰' in th_text:
                             shop_name = td_text.split('[')[0].strip()
+                if table_price_raw:
+                    fb_curr = _infer_shop_fallback_currency(shop_name, full_title or "")
+                    parsed_p, parsed_c = parse_price_string(
+                        table_price_raw,
+                        fallback_currency=fb_curr,
+                        allow_bare_number=True,
+                        context_hint=f"{full_title or ''} {shop_name}".strip(),
+                    )
+                    if parsed_p > 0:
+                        price_fallback = parsed_p
+                        currency_fallback = parsed_c
+                        is_price_resolved = True
+                    else:
+                        td_no_ship = re.sub(r'무료\s*배송|무배|배송비\s*무료', ' ', table_price_raw, flags=re.IGNORECASE)
+                        if re.search(r'(?:^|\D)0\s*원|무료|공짜|나눔|\bfree\b', td_no_ship, re.IGNORECASE):
+                            price_fallback = 0
+                            currency_fallback = "KRW"
+                            is_price_resolved = True
                 break
                 
         # 2. div.hotdeal_info 방식의 핫딜 정보 파싱
         if not is_price_resolved or not shipping_fee:
             hotdeal_info = soup.select_one('.hotdeal_info')
             if hotdeal_info:
+                info_price_raw = ""
                 for span in hotdeal_info.select('span'):
                     span_text = span.get_text(strip=True)
                     if '가격:' in span_text:
-                        price_raw = span_text.split(':', 1)[-1].strip()
-                        parsed_p, parsed_c = parse_price_string(
-                            price_raw,
-                            allow_bare_number=True,
-                            context_hint=full_title or "",
-                        )
-                        if parsed_p > 0:
-                            price_fallback = parsed_p
-                            currency_fallback = parsed_c
-                            is_price_resolved = True
-                        else:
-                            raw_no_ship = re.sub(r'무료\s*배송|무배|배송비\s*무료', ' ', price_raw, flags=re.IGNORECASE)
-                            if re.search(r'(?:^|\D)0\s*원|무료|공짜|나눔|\bfree\b', raw_no_ship, re.IGNORECASE):
-                                price_fallback = 0
-                                currency_fallback = "KRW"
-                                is_price_resolved = True
+                        info_price_raw = span_text.split(':', 1)[-1].strip()
                     elif '배송:' in span_text:
                         shipping_fee = span_text.replace('배송:', '').replace('배송 :', '').strip()
                     elif '쇼핑몰:' in span_text:
                         shop_name = span_text.replace('쇼핑몰:', '').replace('쇼핑몰 :', '').strip()
+                if info_price_raw:
+                    fb_curr = _infer_shop_fallback_currency(shop_name, full_title or "")
+                    parsed_p, parsed_c = parse_price_string(
+                        info_price_raw,
+                        fallback_currency=fb_curr,
+                        allow_bare_number=True,
+                        context_hint=f"{full_title or ''} {shop_name}".strip(),
+                    )
+                    if parsed_p > 0:
+                        price_fallback = parsed_p
+                        currency_fallback = parsed_c
+                        is_price_resolved = True
+                    else:
+                        raw_no_ship = re.sub(r'무료\s*배송|무배|배송비\s*무료', ' ', info_price_raw, flags=re.IGNORECASE)
+                        if re.search(r'(?:^|\D)0\s*원|무료|공짜|나눔|\bfree\b', raw_no_ship, re.IGNORECASE):
+                            price_fallback = 0
+                            currency_fallback = "KRW"
+                            is_price_resolved = True
         
         body_text = ""
         content_areas = soup.select('article .xe_content, .rd_body .xe_content')

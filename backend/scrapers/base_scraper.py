@@ -728,7 +728,8 @@ class AsyncBaseScraper(ABC):
                 '_next/static/og/', 'nplus-store/og_', 'default_og', 'og_default', 'og_image_default', 'shopv.pstatic.net/web/r/',
                 'lookaside.fbsbx.com', 'facebook.com', 'instagram.com',
                 'close.jpg', 'close.png', 'close.gif', 'tvcast', 'sstatic/search', 'cafefiles.naver', '아이콘',
-                'skin/', 'customizing/', 'sns_', 'bnr_', 'design/', 'popup/'
+                'skin/', 'customizing/', 'sns_', 'bnr_', 'design/', 'popup/',
+                'sprites/', 'nav-sprite', '/gno/',
             ]
             return not any(tok in low for tok in bad_tokens)
 
@@ -803,14 +804,22 @@ class AsyncBaseScraper(ABC):
                     return full_src
             return None
 
-        # 2. 외부 쇼핑몰 직접 파싱 시도
+        # 2. 외부 쇼핑몰 직접 파싱 시도 (검색 폴백 URL·커뮤니티 내부 링크는 제외)
+        from backend.core.url_utils import is_search_or_community_url
         is_community_internal = any(
             x in (url or '') for x in ['ppomppu.co.kr', 'fmkorea.com', 'fmkorea.org', 'quasarzone.com', 'clien.net', 'ruliweb.com', 'bbasak.com', 'dealbada.com', 'eomisae.co.kr', 'coolenjoy.net', 'arca.live']
         )
         is_kr_mall_blocked_in_cloud = IS_CLOUD_ENV and any(
             x in (url or '').lower() for x in ['11st.co.kr', 'auction.co.kr', 'hmall.com', 'ssg.com']
         )
-        if url and url.startswith('http') and not is_community_internal and not is_kr_mall_blocked_in_cloud and self.client:
+        if (
+            url
+            and url.startswith('http')
+            and not is_community_internal
+            and not is_search_or_community_url(url)
+            and not is_kr_mall_blocked_in_cloud
+            and self.client
+        ):
             candidate_urls = [url]
             st11_m = re.search(r'11st\.co\.kr/products/([0-9]+)', url)
             if st11_m:

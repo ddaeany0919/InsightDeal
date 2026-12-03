@@ -596,6 +596,49 @@ def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
     assert is_fmkorea_poll_due(now_ts=2000.0 + delay + 1) == (True, 0)
 
 
+@pytest.mark.asyncio
+async def test_fmkorea_glued_779usd_and_shop_currency_fallback_parsing():
+    from backend.core.deal_normalizer import parse_title_price_and_shipping
+
+    assert parse_price_string("779USD", allow_bare_number=True) == (77900, "USD")
+    assert parse_price_string("199.99USD", allow_bare_number=True) == (19999, "USD")
+    assert parse_price_string("89EUR", allow_bare_number=True) == (8900, "EUR")
+    assert parse_price_string("35GBP", allow_bare_number=True) == (3500, "GBP")
+    assert parse_price_string("3980JPY", allow_bare_number=True) == (3980, "JPY")
+    assert parse_price_string("189CNY", allow_bare_number=True) == (18900, "CNY")
+    assert parse_price_string("779.99원", allow_bare_number=True) == (0, "KRW")
+    assert parse_price_string("779.99원", fallback_currency="USD", allow_bare_number=True) == (77999, "USD")
+    assert parse_title_price_and_shipping("[아마존] 맥미니 M6 기본 (779USD) (유료)")[:2] == (77900, "USD")
+
+    sc = FmkoreaScraper(community_id=6)
+    list_html = """
+    <ul>
+      <li class="li">
+        <a class="hotdeal_var8" href="/10620898537">맥미니 M6 기본 <span class="comment_count">[30]</span></a>
+        <div class="hotdeal_info">
+          <span>쇼핑몰: <span class="strong">아마존</span></span>
+          <span>가격: <span class="strong">779USD</span></span>
+          <span>배송비: <span class="strong">유료</span></span>
+        </div>
+      </li>
+      <li class="li">
+        <a class="hotdeal_var8" href="/10620898538">베어 넘버 아마존 테스트</a>
+        <div class="hotdeal_info">
+          <span>가격: <span class="strong">499</span></span>
+          <span>쇼핑몰: <span class="strong">아마존</span></span>
+          <span>배송비: <span class="strong">무료</span></span>
+        </div>
+      </li>
+    </ul>
+    """
+    items = await sc.parse_list(list_html)
+    assert len(items) == 2
+    assert items[0]["price"] == 77900
+    assert items[0]["currency"] == "USD"
+    assert items[1]["price"] == 49900
+    assert items[1]["currency"] == "USD"
+
+
 def test_deal_normalizer_gbp_parsing_and_formatting():
     assert parse_price_string("£35") == (3500, "GBP")
     assert parse_price_string("35£") == (3500, "GBP")

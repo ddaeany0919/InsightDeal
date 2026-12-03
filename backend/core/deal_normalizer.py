@@ -1042,15 +1042,16 @@ def parse_price_string(
     ctx_low = f"{s_no_ship} {context_hint}".lower()
 
     # 1) 외화 명시 기호/단위 판별 (USD / EUR / GBP / JPY / CNY)
+    # 숫자 바로 뒤 영문 통화코드(779USD, 89EUR 등)는 '\b'가 매칭되지 않으므로 알파벳 경계 lookaround 사용
     is_usd = bool(
         "$" in s_no_ship
-        or re.search(r"\busd\b|달러", s_no_ship, re.IGNORECASE)
+        or re.search(r"(?<![a-z])usd(?![a-z])|달러", s_no_ship, re.IGNORECASE)
         or re.search(r"\d\s*불(?!가|량|능|편|안|발|포함|투명|필요|완전|만)", s_no_ship)
     )
-    is_eur = bool("€" in s_no_ship or re.search(r"\beur\b|유로", s_no_ship, re.IGNORECASE))
-    is_gbp = bool("£" in s_no_ship or re.search(r"\bgbp\b|파운드", s_no_ship, re.IGNORECASE))
+    is_eur = bool("€" in s_no_ship or re.search(r"(?<![a-z])eur(?![a-z])|유로", s_no_ship, re.IGNORECASE))
+    is_gbp = bool("£" in s_no_ship or re.search(r"(?<![a-z])gbp(?![a-z])|파운드", s_no_ship, re.IGNORECASE))
     is_jpy = bool(
-        re.search(r"\bjpy\b|엔(?!진|터|드|젤)|円", s_no_ship, re.IGNORECASE)
+        re.search(r"(?<![a-z])jpy(?![a-z])|엔(?!진|터|드|젤)|円", s_no_ship, re.IGNORECASE)
         or (("¥" in s_no_ship or "￥" in s_no_ship) and any(jp in ctx_low for jp in ("amazon.co.jp", "아마존재팬", "일본", "라쿠텐", "jpy")))
     )
     is_cny = bool(
@@ -1058,7 +1059,7 @@ def parse_price_string(
         and (
             "¥" in s_no_ship
             or "￥" in s_no_ship
-            or re.search(r"\b(?:cny|rmb)\b|위안", s_no_ship, re.IGNORECASE)
+            or re.search(r"(?<![a-z])(?:cny|rmb)(?![a-z])|위안", s_no_ship, re.IGNORECASE)
         )
     )
 
@@ -1114,6 +1115,11 @@ def parse_price_string(
             lambda m: m.group(1).replace(".", ","),
             s_no_ship,
         )
+        m_dec_won = re.search(r"([0-9]+(?:,[0-9]{3})*\.[0-9]{1,2})\s*(?:원|₩|￦)", s_won_norm)
+        if m_dec_won:
+            if fallback_currency in ("USD", "EUR", "GBP", "CNY"):
+                return round(float(m_dec_won.group(1).replace(",", "")) * 100), fallback_currency
+            return 0, fallback_currency
         m_won = re.search(r"([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)", s_won_norm)
         if m_won:
             val = int(m_won.group(1).replace(",", ""))
@@ -1133,11 +1139,11 @@ def parse_price_string(
         if m_bare:
             tok = m_bare.group(1).replace(",", "")
             if "." in tok:
-                if fallback_currency in ("USD", "EUR", "CNY"):
+                if fallback_currency in ("USD", "EUR", "GBP", "CNY"):
                     return round(float(tok) * 100), fallback_currency
                 return 0, fallback_currency
             val = int(tok)
-            if fallback_currency in ("USD", "EUR", "CNY"):
+            if fallback_currency in ("USD", "EUR", "GBP", "CNY"):
                 return val * 100, fallback_currency
             return val, fallback_currency
 
@@ -1334,8 +1340,8 @@ _MSRP_PAREN_MASK_RE = re.compile(
     re.IGNORECASE,
 )
 _TITLE_NONZERO_PRICE_RE = re.compile(
-    r"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|달러|\d*불(?!가|량|능)|유로|파운드|위안|엔|円|€|£|\$|¥|￥|\b(?:USD|EUR|GBP|CNY|RMB|JPY)\b)"
-    r"|(?:[$€£¥￥]|GBP|EUR|USD)\s*[1-9][\d,.]*",
+    r"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|달러|\d*불(?!가|량|능)|유로|파운드|위안|엔|円|€|£|\$|¥|￥|(?<![a-z])(?:USD|EUR|GBP|CNY|RMB|JPY)(?![a-z]))"
+    r"|(?:[$€£¥￥]|(?<![a-z])(?:GBP|EUR|USD)(?![a-z]))\s*[1-9][\d,.]*",
     re.IGNORECASE,
 )
 _TITLE_FREE_RE_1 = re.compile(

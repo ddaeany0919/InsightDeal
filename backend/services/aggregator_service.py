@@ -2031,6 +2031,7 @@ class AggregatorService:
                 'd2w999htn2iva3.cloudfront.net', 'nplus-store/og_', '_next/static/og_',
                 'blogfiles.naver.net', 'postfiles.pstatic.net', 'mblogthumb-phinf',
                 'cafeptthumb', 'blogpfthumb', 'influencer-phinf', 'clip-service-phinf',
+                'nav-sprite', '/gno/sprites/', 'sprites/',
             ))
 
         def _is_search_fallback_img(u: str) -> bool:

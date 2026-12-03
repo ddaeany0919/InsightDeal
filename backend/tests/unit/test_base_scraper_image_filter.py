@@ -235,3 +235,36 @@ async def test_fetch_og_image_never_uses_daum_naver_bing_web_search_guess(monkey
         fallback_title="벨루가 퓨어웨이브 맥세이프 홀더 베이스",
     )
     assert selected is None
+
+
+@pytest.mark.asyncio
+async def test_fetch_og_image_skips_search_fallback_urls_and_rejects_amazon_nav_sprites():
+    scraper = _DummyImageFilterScraper()
+    mock_client = MagicMock()
+    amazon_sprite_html = """
+    <html>
+      <head>
+        <meta property="og:image" content="https://m.media-amazon.com/images/G/01/gno/sprites/nav-sprite-global-1x-reorg-privacy._CB779528203_.png" />
+      </head>
+      <body>
+        <img src="https://m.media-amazon.com/images/G/01/gno/sprites/nav-sprite-global-1x-reorg-privacy._CB779528203_.png" />
+      </body>
+    </html>
+    """
+    mock_client.get = AsyncMock(
+        return_value=_make_mock_html_response("https://www.amazon.com/dp/B0HGGJZ92H", amazon_sprite_html)
+    )
+    scraper.client = mock_client
+
+    # 1) 검색 폴백 URL(amazon.com/s?k=...)은 외부 요청 자체를 0회로 스킵해야 함
+    res_search = await scraper.fetch_og_image(
+        "https://www.amazon.com/s?k=%EB%A7%A5%EB%AF%B8%EB%8B%88+M6+%EA%B8%B0%EB%B3%B8",
+        fallback_title="맥미니 M6 기본",
+    )
+    assert res_search is None
+    assert mock_client.get.await_count == 0
+
+    # 2) 직접 상품 URL에서도 Amazon nav-sprite / gno / sprites/ 배너는 거부해야 함
+    res_dp = await scraper.fetch_og_image("https://www.amazon.com/dp/B0HGGJZ92H", fallback_title="맥미니 M6 기본")
+    assert res_dp is None
+    assert mock_client.get.await_count == 1
