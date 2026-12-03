@@ -131,6 +131,19 @@ class DatabaseManager:
         if self.engine is None:
             return
         from sqlalchemy import inspect
+        from backend.database.models import TossPaybackClick, TossRewardClaim, TossUserSession
+
+        # 신규 토스 로그인/리워드/클릭 테이블이 기존 DB에 없을 경우 안전하게 additive 생성
+        for tbl in (
+            TossUserSession.__table__,
+            TossRewardClaim.__table__,
+            TossPaybackClick.__table__,
+        ):
+            try:
+                tbl.create(bind=self.engine, checkfirst=True)
+            except Exception as e:
+                logger.warning(f"토스 테이블 자동 생성 스킵 ({tbl.name}): {e}")
+
         inspector = inspect(self.engine)
         existing_tables = set(inspector.get_table_names())
         is_sqlite = (self.engine.dialect.name == "sqlite")
@@ -158,6 +171,23 @@ class DatabaseManager:
                 ("dnd_settings_json", "TEXT", "TEXT"),
                 ("web_push_subscription", "TEXT", "TEXT"),
                 ("toss_anon_key", "VARCHAR(255)", "VARCHAR(255)"),
+            ],
+            "toss_user_sessions": [
+                ("device_uuid", "VARCHAR(100)", "VARCHAR(100)"),
+                ("last_seen_at", "TIMESTAMP NULL", "TIMESTAMPTZ NULL"),
+                ("unlinked_at", "TIMESTAMP NULL", "TIMESTAMPTZ NULL"),
+            ],
+            "toss_reward_claims": [
+                ("promotion_code", "VARCHAR(128)", "VARCHAR(128)"),
+                ("partner_ref_id", "VARCHAR(128)", "VARCHAR(128)"),
+                ("order_id", "VARCHAR(128)", "VARCHAR(128)"),
+                ("order_amount_krw", "INTEGER", "INTEGER"),
+                ("deal_id", "INTEGER", "INTEGER"),
+                ("reason", "VARCHAR(255)", "VARCHAR(255)"),
+                ("paid_at", "TIMESTAMP NULL", "TIMESTAMPTZ NULL"),
+            ],
+            "toss_payback_clicks": [
+                ("deal_id", "INTEGER", "INTEGER"),
             ],
         }
 
@@ -239,6 +269,8 @@ class DatabaseManager:
             "CREATE INDEX IF NOT EXISTS idx_price_history_deal_checked ON price_history (deal_id, checked_at DESC)",
             "CREATE INDEX IF NOT EXISTS idx_wishlist_user_active ON wishlist (user_id, is_active, alert_enabled)",
             "CREATE INDEX IF NOT EXISTS idx_notif_alerts_dnd_digest ON notification_alerts (user_id, dnd_suppressed, digest_sent_at)",
+            "CREATE INDEX IF NOT EXISTS idx_toss_reward_claims_user_created ON toss_reward_claims (user_key, created_at DESC)",
+            "CREATE INDEX IF NOT EXISTS idx_toss_payback_clicks_user_created ON toss_payback_clicks (user_key, created_at DESC)",
         ]
         created_count = 0
         for stmt in index_statements:

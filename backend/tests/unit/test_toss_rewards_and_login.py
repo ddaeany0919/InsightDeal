@@ -1,0 +1,686 @@
+# -*- coding: utf-8 -*-
+import base64
+from datetime import datetime, timedelta, timezone
+import json
+import os
+import sys
+
+import httpx
+import pytest
+import requests
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+_TEST_DIR = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_DIR = os.path.dirname(os.path.dirname(_TEST_DIR))
+_PROJECT_ROOT = os.path.dirname(_BACKEND_DIR)
+for _p in (_PROJECT_ROOT, _BACKEND_DIR):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
+
+from backend.core import url_utils
+from backend.database.models import (
+    Base as CommunityBase,
+    Community,
+    Deal,
+    DeviceToken,
+    PushKeyword,
+    TossPaybackClick,
+    TossRewardClaim,
+    TossUserSession,
+)
+from backend.database.session import DatabaseManager, get_db, get_db_session
+from backend.main import app
+from backend.models.wishlist_models import Base as WishlistBase
+from backend.services import toss_rewards_service as trs
+
+
+@pytest.fixture()
+def isolated_toss_rewards_env(tmp_path, monkeypatch):
+    engine = create_engine(
+        "sqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    CommunityBase.metadata.create_all(bind=engine)
+    WishlistBase.metadata.create_all(bind=engine)
+    SessionCls = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
+
+    cert_file = tmp_path / "client.crt"
+    key_file = tmp_path / "client.key"
+    cert_file.write_text("dummy-cert", encoding="utf-8")
+    key_file.write_text("dummy-key", encoding="utf-8")
+
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("ENABLE_SCHEDULER", "false")
+    monkeypatch.setenv("TOSS_MTLS_CERT_PATH", str(cert_file))
+    monkeypatch.setenv("TOSS_MTLS_KEY_PATH", str(key_file))
+    monkeypatch.setenv("TOSS_SESSION_SECRET", "unit-test-toss-session-secret-12345")
+    monkeypatch.delenv("TOSS_PROMO_KEYWORD_CODE", raising=False)
+    monkeypatch.delenv("TOSS_PROMO_PAYBACK_CODE", raising=False)
+    monkeypatch.delenv("TOSS_UNLINK_BASIC_AUTH", raising=False)
+    monkeypatch.delenv("TOSS_SHARELINK_WEBHOOK_SECRET", raising=False)
+
+    seed_db = SessionCls()
+    seed_db.add(Community(id=1, name="ppomppu", display_name="뽐뿌", base_url="https://www.ppomppu.co.kr"))
+    seed_db.commit()
+    seed_db.close()
+
+    def override_get_db():
+        db = SessionCls()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_db_session] = override_get_db
+
+    with TestClient(app) as client:
+        yield client, SessionCls
+
+    app.dependency_overrides.clear()
+    engine.dispose()
+
+
+def _install_mock_toss_http(monkeypatch, handler):
+    orig_client_cls = httpx.Client
+
+    def fake_client_factory(*args, **kwargs):
+        return orig_client_cls(transport=httpx.MockTransport(handler))
+
+    monkeypatch.setattr(trs.httpx, "Client", fake_client_factory)
+
+
+def test_login_token_exchange_session_verification_and_no_pii_stored(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    seen_requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_requests.append((request.method, str(request.url), dict(request.headers)))
+        if request.url.path.endswith("/user/oauth2/generate-token"):
+            body = json.loads(request.content.decode("utf-8"))
+            assert body == {"authorizationCode": "auth-code-xyz", "referrer": "DEFAULT"}
+            return httpx.Response(
+                200,
+                json={"resultType": "SUCCESS", "success": {"accessToken": "toss-access-999"}},
+            )
+        if request.url.path.endswith("/user/oauth2/login-me"):
+            assert request.headers.get("authorization") == "Bearer toss-access-999"
+            return httpx.Response(
+                200,
+                json={
+                    "resultType": "SUCCESS",
+                    "success": {
+                        "userKey": 4455667788,
+                        "name": "홍길동",
+                        "email": "hong@example.com",
+                        "phone": "010-1234-5678",
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected path: {request.url.path}")
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    res = client.post(
+        "/api/toss/auth/login",
+        json={"authorization_code": "auth-code-xyz", "referrer": "DEFAULT", "device_uuid": "dev-toss-1"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    assert data["authenticated"] is True
+    assert data["user_key_masked"] == "445***788"
+    assert data["keyword_mission_claimed"] is False
+    assert data["payback_summary"] == {
+        "min_order_krw": 10000,
+        "reward_krw": 300,
+        "pending_count": 0,
+        "paid_count": 0,
+        "paid_total_krw": 0,
+    }
+    session_token = data["session_token"]
+    assert session_token.startswith("ts1.")
+    assert trs.verify_toss_session_token(session_token) == "4455667788"
+
+    # DB에는 user_key와 device_uuid만 저장되고 PII 컬럼이 없음을 확인
+    db = SessionCls()
+    try:
+        sess_row = db.query(TossUserSession).filter(TossUserSession.user_key == "4455667788").first()
+        assert sess_row is not None
+        assert sess_row.device_uuid == "dev-toss-1"
+        col_names = {c.name for c in TossUserSession.__table__.columns}
+        assert col_names.isdisjoint({"email", "phone", "name", "ci"})
+    finally:
+        db.close()
+
+    # /api/toss/me 정상 조회 및 변조/누락 토큰 401 검증
+    me_ok = client.get("/api/toss/me", headers={"X-Toss-Session": session_token})
+    assert me_ok.status_code == 200
+    me_data = me_ok.json()
+    assert me_data["authenticated"] is True
+    assert me_data["keyword_mission_reward_krw"] == 15
+    assert me_data["payback_min_order_krw"] == 10000
+    assert me_data["payback_reward_krw"] == 300
+
+    assert client.get("/api/toss/me").status_code == 401
+    tampered = session_token[:-4] + ("0000" if not session_token.endswith("0000") else "1111")
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tampered}).status_code == 401
+
+
+def test_session_secret_derivation_fallback(monkeypatch):
+    monkeypatch.delenv("TOSS_SESSION_SECRET", raising=False)
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-secret-for-test")
+    tok = trs.create_toss_session_token("user-999")
+    assert trs.verify_toss_session_token(tok) == "user-999"
+
+    # ADMIN_API_KEY가 달라지면 기존 토큰 검증 실패
+    monkeypatch.setenv("ADMIN_API_KEY", "different-admin-secret")
+    with pytest.raises(trs.TossAuthError):
+        trs.verify_toss_session_token(tok)
+
+
+def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        promo_calls.append((
+            str(request.url),
+            request.headers.get("userkey"),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "promo-tx-1"}})
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    # 1) 프로모션 코드 미설정 유저: pending 상태로 안전 보류
+    tok_pending_user = trs.create_toss_session_token("user-pending-1")
+    res_p = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "삼다수", "device_uuid": "dev-p-1"},
+        headers={"X-Toss-Session": tok_pending_user},
+    )
+    assert res_p.status_code == 200
+    bp = res_p.json()
+    assert bp["ok"] is True
+    assert bp["keyword"] == "삼다수"
+    assert bp["rewarded"] is False
+    assert bp["reward_status"] == "pending"
+    assert bp["amount_krw"] == 15
+    assert len(promo_calls) == 0
+
+    # 2) 프로모션 코드 설정 유저: execute-promotion 15원 지급 + user_key당 1회 중복 차단
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_15")
+    tok_paid_user = trs.create_toss_session_token("user-paid-1")
+
+    res1 = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "생수", "device_uuid": "dev-paid-1"},
+        headers={"X-Toss-Session": tok_paid_user},
+    )
+    assert res1.status_code == 200
+    b1 = res1.json()
+    assert b1["ok"] is True
+    assert b1["keyword"] == "생수"
+    assert b1["rewarded"] is True
+    assert b1["reward_status"] == "paid"
+    assert b1["amount_krw"] == 15
+    assert len(promo_calls) == 1
+    assert promo_calls[0][0].endswith("/api-partner/v1/apps-in-toss/promotion/execute-promotion")
+    assert promo_calls[0][1] == "user-paid-1"
+    assert promo_calls[0][2] == {"promotionCode": "PROMO_KW_15", "amount": 15}
+
+    # 다른 키워드로 2번째 요청해도 키워드 알림은 등록되나 리워드는 1회 제한
+    res2 = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "햇반", "device_uuid": "dev-paid-1"},
+        headers={"X-Toss-Session": tok_paid_user},
+    )
+    assert res2.status_code == 200
+    b2 = res2.json()
+    assert b2["ok"] is True
+    assert b2["keyword"] == "햇반"
+    assert b2["rewarded"] is False
+    assert b2["reward_status"] == "already_claimed"
+    assert b2["amount_krw"] == 0
+    assert len(promo_calls) == 1
+
+    # 잘못된 키워드(빈 값, 제어문자, 101자) 거부
+    assert client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "   "},
+        headers={"X-Toss-Session": tok_paid_user},
+    ).status_code == 400
+    assert client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "생수\x00"},
+        headers={"X-Toss-Session": tok_paid_user},
+    ).status_code == 400
+    assert client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "a" * 101},
+        headers={"X-Toss-Session": tok_paid_user},
+    ).status_code == 400
+
+    db = SessionCls()
+    try:
+        dev = db.query(DeviceToken).filter(DeviceToken.device_uuid == "dev-paid-1").first()
+        assert dev is not None
+        kws = {k.keyword for k in db.query(PushKeyword).filter(PushKeyword.device_token_id == dev.id).all()}
+        assert kws == {"생수", "햇반"}
+    finally:
+        db.close()
+
+
+def test_toss_shopping_host_allowlist_ssrf_and_sharelink_origin_url(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    tok = trs.create_toss_session_token("user-shop-1")
+
+    blocked_urls = [
+        "https://www.coupang.com/vp/products/123",
+        "https://smartstore.naver.com/shop/products/123",
+        "https://service.toss.im/admin",
+        "https://service.toss.im/shopping-discovery-evil/i/1",
+        "https://toss.shopping.evil.com/i/123",
+        "https://evil-toss.shopping/i/123",
+        "http://127.0.0.1/i/123",
+        "http://localhost:8080/i/123",
+        "http://169.254.169.254/latest/meta-data",
+        "http://0177.0.0.1/i/123",
+        "https://user:pass@toss.shopping/i/123",
+        "javascript:alert(1)",
+    ]
+    for bad_url in blocked_urls:
+        r = client.post(
+            "/api/toss/payback/link",
+            json={"url": bad_url},
+            headers={"X-Toss-Session": tok},
+        )
+        assert r.status_code == 400, f"Expected 400 for {bad_url}, got {r.status_code}"
+
+    # ShareLink 미설정 시에도 origin 대상 URL에 partner_ref_id + referrer=affiliate 안전 부착
+    monkeypatch.delenv("TOSS_SHARELINK_ACCESS_KEY", raising=False)
+    r_ok1 = client.post(
+        "/api/toss/payback/link",
+        json={"url": "https://toss.shopping/i/289214771?foo=bar", "deal_id": 42},
+        headers={"X-Toss-Session": tok},
+    )
+    assert r_ok1.status_code == 200
+    d1 = r_ok1.json()
+    assert d1["ok"] is True
+    assert d1["min_order_krw"] == 10000
+    assert d1["reward_krw"] == 300
+    assert f"partner_ref_id={d1['partner_ref_id']}" in d1["tracking_url"]
+    assert "referrer=affiliate" in d1["tracking_url"]
+    assert "foo=bar" in d1["tracking_url"]
+
+    # ShareLink 설정 시 originUrl에 partner_ref_id 부착 검증
+    url_utils._TOSS_OAUTH_TOKEN_CACHE.clear()
+    url_utils._TOSS_SHARELINK_CACHE.clear()
+    url_utils._TOSS_SHARELINK_ORIGIN_CACHE.clear()
+    monkeypatch.setenv("TOSS_SHARELINK_ACCESS_KEY", "ak_1")
+    monkeypatch.setenv("TOSS_SHARELINK_SECRET_KEY", "sk_1")
+    monkeypatch.setenv("TOSS_SHARELINK_PUBLISHER_ID", "pub_1")
+
+    def fake_requests_post(url, data=None, json=None, headers=None, timeout=None):
+        class _R:
+            def __init__(self, code, body):
+                self.status_code = code
+                self._body = body
+
+            def json(self):
+                return self._body
+
+        if "oauth2.cert.toss.im/token" in url:
+            return _R(200, {"access_token": "sl_tok", "expires_in": 7200})
+        if "sharelink.toss.im/openapi/links" in url:
+            return _R(
+                200,
+                {
+                    "resultType": "SUCCESS",
+                    "success": {
+                        "shortUrl": "https://toss.shopping/_m/t2656116827",
+                        "originUrl": "https://service.toss.im/shopping-discovery/c/2656116827?k=abc&referrer=affiliate",
+                    },
+                },
+            )
+        raise AssertionError(f"Unexpected requests.post URL: {url}")
+
+    monkeypatch.setattr(requests, "post", fake_requests_post)
+    r_ok2 = client.post(
+        "/api/toss/payback/link",
+        json={"url": "https://service.toss.im/shopping-discovery/c/2656116827"},
+        headers={"X-Toss-Session": tok},
+    )
+    assert r_ok2.status_code == 200
+    d2 = r_ok2.json()
+    assert d2["tracking_url"].startswith("https://service.toss.im/shopping-discovery/c/2656116827")
+    assert f"partner_ref_id={d2['partner_ref_id']}" in d2["tracking_url"]
+    assert "referrer=affiliate" in d2["tracking_url"]
+    assert "k=abc" in d2["tracking_url"]
+
+    db = SessionCls()
+    try:
+        click_row = db.query(TossPaybackClick).filter(TossPaybackClick.partner_ref_id == d2["partner_ref_id"]).first()
+        assert click_row is not None
+        assert click_row.user_key == "user-shop-1"
+    finally:
+        db.close()
+
+
+def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolated_toss_rewards_env, monkeypatch):
+    client, _ = isolated_toss_rewards_env
+    monkeypatch.setenv("TOSS_PROMO_PAYBACK_CODE", "PROMO_PAYBACK_300")
+    monkeypatch.setenv("TOSS_SHARELINK_WEBHOOK_SECRET", "wh-secret-999")
+
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        promo_calls.append((request.headers.get("userkey"), json.loads(request.content.decode("utf-8"))))
+        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "pb-tx"}})
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    tok = trs.create_toss_session_token("user-pb-1")
+    link_res = client.post(
+        "/api/toss/payback/link",
+        json={"url": "https://toss.shopping/i/777777", "deal_id": 101},
+        headers={"X-Toss-Session": tok},
+    )
+    ref_id = link_res.json()["partner_ref_id"]
+
+    # 웹훅 시크릿 불일치/누락 401
+    assert client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-1", "order_status": "구매확정", "order_amount_krw": 15000},
+    ).status_code == 401
+    assert client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-1", "order_status": "구매확정", "order_amount_krw": 15000},
+        headers={"Authorization": "Bearer wrong-secret"},
+    ).status_code == 401
+
+    wh_headers = {"Authorization": "Bearer wh-secret-999"}
+
+    # 1) 10,000원 이상 구매확정 -> 300원 지급
+    r_paid = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-10000", "order_status": "구매확정", "order_amount_krw": 10000},
+        headers=wh_headers,
+    )
+    assert r_paid.status_code == 200
+    assert r_paid.json()["status"] == "paid"
+    assert r_paid.json()["amount_krw"] == 300
+    assert len(promo_calls) == 1
+    assert promo_calls[0][0] == "user-pb-1"
+    assert promo_calls[0][1] == {"promotionCode": "PROMO_PAYBACK_300", "amount": 300}
+
+    # 동일 order_id 재전송 -> 멱등 처리 (중복 지급 0회)
+    r_dup = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-10000", "order_status": "CONFIRMED", "order_amount_krw": 10000},
+        headers=wh_headers,
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["idempotent"] is True
+    assert r_dup.json()["status"] == "paid"
+    assert len(promo_calls) == 1
+
+    # 2) 10,000원 미만(9,999원) 구매확정 -> rejected 0원
+    r_low = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partnerRefId": ref_id, "orderId": "ord-9999", "orderStatus": "CONFIRMED", "orderAmountKrw": 9999},
+        headers=wh_headers,
+    )
+    assert r_low.status_code == 200
+    assert r_low.json()["status"] == "rejected"
+    assert r_low.json()["amount_krw"] == 0
+    assert len(promo_calls) == 1
+
+    # 3) 취소/환불 -> canceled 0원
+    r_cancel = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-cancel", "order_status": "취소", "order_amount_krw": 25000},
+        headers=wh_headers,
+    )
+    assert r_cancel.status_code == 200
+    assert r_cancel.json()["status"] == "canceled"
+    assert r_cancel.json()["amount_krw"] == 0
+
+    # 4) 결제완료 후 추후 취소 전이도 canceled / 0원으로 전환
+    r_wait = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-later-cancel", "order_status": "결제완료", "order_amount_krw": 18000},
+        headers=wh_headers,
+    )
+    assert r_wait.status_code == 200
+    assert r_wait.json()["status"] == "pending"
+    r_later_cancel = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-later-cancel", "order_status": "CANCELED", "order_amount_krw": 18000},
+        headers=wh_headers,
+    )
+    assert r_later_cancel.status_code == 200
+    assert r_later_cancel.json()["status"] == "canceled"
+    assert r_later_cancel.json()["amount_krw"] == 0
+
+    me = client.get("/api/toss/me", headers={"X-Toss-Session": tok}).json()
+    assert me["paid_total_krw"] == 300
+    assert me["payback_summary"]["paid_count"] == 1
+
+
+def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_15")
+    monkeypatch.setenv("TOSS_PROMO_PAYBACK_CODE", "PROMO_PB_300")
+
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        promo_calls.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    user_key = "user-cap-1"
+    tok = trs.create_toss_session_token(user_key)
+    link_res = client.post(
+        "/api/toss/payback/link",
+        json={"url": "https://toss.shopping/i/888"},
+        headers={"X-Toss-Session": tok},
+    )
+    ref_id = link_res.json()["partner_ref_id"]
+
+    now_utc_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+    yesterday_utc_naive = now_utc_naive - timedelta(days=2)
+
+    db = SessionCls()
+    try:
+        # 어제 적립(한도 미포함) + 오늘 이미 4800원 적립(paid 4500 + pending 300)
+        db.add_all([
+            TossRewardClaim(
+                user_key=user_key,
+                claim_type="shopping_payback",
+                dedup_key="order:old-1",
+                amount_krw=3000,
+                status="paid",
+                created_at=yesterday_utc_naive,
+            ),
+            TossRewardClaim(
+                user_key=user_key,
+                claim_type="shopping_payback",
+                dedup_key="order:today-1",
+                amount_krw=4500,
+                status="paid",
+                created_at=now_utc_naive,
+            ),
+            TossRewardClaim(
+                user_key=user_key,
+                claim_type="shopping_payback",
+                dedup_key="order:today-2",
+                amount_krw=300,
+                status="pending",
+                created_at=now_utc_naive,
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    # 4800 + 300 = 5100 > 5000 -> 페이백 거부 (API 미호출)
+    r_pb = client.post(
+        "/api/toss/sharelink/order-event",
+        json={"partner_ref_id": ref_id, "order_id": "ord-over-cap", "order_status": "구매확정", "order_amount_krw": 20000},
+    )
+    assert r_pb.status_code == 200
+    assert r_pb.json()["status"] == "rejected"
+    assert r_pb.json()["reason"] == "daily_cap_exceeded"
+    assert r_pb.json()["amount_krw"] == 0
+    assert len(promo_calls) == 0
+
+    # 4800 + 15 = 4815 <= 5000 -> 15원 키워드 미션은 통과!
+    r_kw = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "커피"},
+        headers={"X-Toss-Session": tok},
+    )
+    assert r_kw.status_code == 200
+    assert r_kw.json()["reward_status"] == "paid"
+    assert r_kw.json()["amount_krw"] == 15
+    assert len(promo_calls) == 1
+
+    # 일일 총합 4990원으로 올린 뒤 새 유저 아닌 다른 15원 요청도 5005 > 5000이면 차단 확인
+    db = SessionCls()
+    try:
+        db.add(
+            TossRewardClaim(
+                user_key="user-cap-2",
+                claim_type="shopping_payback",
+                dedup_key="order:cap2-1",
+                amount_krw=4990,
+                status="paid",
+                created_at=now_utc_naive,
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+    tok2 = trs.create_toss_session_token("user-cap-2")
+    r_kw2 = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "생수"},
+        headers={"X-Toss-Session": tok2},
+    )
+    assert r_kw2.status_code == 200
+    assert r_kw2.json()["rewarded"] is False
+    assert r_kw2.json()["reward_status"] == "rejected"
+    assert r_kw2.json()["amount_krw"] == 0
+    assert len(promo_calls) == 1
+
+
+def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_toss_rewards_env, tmp_path, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    monkeypatch.setenv("TOSS_UNLINK_BASIC_AUTH", "toss_partner:super_secret_pw")
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "SECRET_PROMO_CODE_SHOULD_NOT_LEAK")
+
+    # /api/toss/status 는 불리언만 반환하고 시크릿/경로/코드 미노출
+    st = client.get("/api/toss/status")
+    assert st.status_code == 200
+    st_json = st.json()
+    assert st_json["ok"] is True
+    assert st_json["mtls_configured"] is True
+    assert st_json["keyword_promo_configured"] is True
+    assert st_json["unlink_auth_configured"] is True
+    assert all(isinstance(v, bool) for v in st_json.values())
+    assert "SECRET_PROMO_CODE_SHOULD_NOT_LEAK" not in st.text
+    assert "super_secret_pw" not in st.text
+
+    # /api/toss/payback/deals 활성 토스쇼핑 딜만 반환
+    db = SessionCls()
+    try:
+        db.add_all([
+            Deal(
+                source_community_id=1,
+                title="[토스쇼핑] 삼다수 2L 24병",
+                post_link="https://www.ppomppu.co.kr/1",
+                ecommerce_link="https://toss.shopping/i/111222",
+                shop_name="토스쇼핑",
+                price="14900",
+                is_closed=False,
+            ),
+            Deal(
+                source_community_id=1,
+                title="[토스쇼핑] 종료된 딜",
+                post_link="https://www.ppomppu.co.kr/2",
+                ecommerce_link="https://toss.shopping/i/333444",
+                shop_name="토스쇼핑",
+                price="12900",
+                is_closed=True,
+            ),
+            Deal(
+                source_community_id=1,
+                title="[쿠팡] 타 쇼핑몰 딜",
+                post_link="https://www.ppomppu.co.kr/3",
+                ecommerce_link="https://www.coupang.com/vp/products/555",
+                shop_name="쿠팡",
+                price="15900",
+                is_closed=False,
+            ),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    deals_res = client.get("/api/toss/payback/deals?limit=10")
+    assert deals_res.status_code == 200
+    deals_data = deals_res.json()
+    assert deals_data["min_order_krw"] == 10000
+    assert deals_data["reward_krw"] == 300
+    assert len(deals_data["deals"]) == 1
+    assert deals_data["deals"][0]["title"] == "[토스쇼핑] 삼다수 2L 24병"
+
+    # Unlink Basic Auth 검증 및 세션 무효화
+    tok = trs.create_toss_session_token("user-unlink-1")
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok}).status_code == 200
+
+    assert client.post("/api/toss/unlink", json={"userKey": "user-unlink-1"}).status_code == 401
+    wrong_b64 = base64.b64encode(b"toss_partner:wrong").decode("ascii")
+    assert client.post(
+        "/api/toss/unlink",
+        json={"userKey": "user-unlink-1"},
+        headers={"Authorization": f"Basic {wrong_b64}"},
+    ).status_code == 401
+
+    good_b64 = base64.b64encode(b"toss_partner:super_secret_pw").decode("ascii")
+    unlink_ok = client.post(
+        "/api/toss/unlink",
+        json={"userKey": "user-unlink-1", "referrer": "UNLINK"},
+        headers={"Authorization": f"Basic {good_b64}"},
+    )
+    assert unlink_ok.status_code == 200
+    assert unlink_ok.json()["unlinked"] is True
+
+    # unlink 이후 기존 X-Toss-Session 사용 차단
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok}).status_code == 401
+
+    db = SessionCls()
+    try:
+        sess = db.query(TossUserSession).filter(TossUserSession.user_key == "user-unlink-1").first()
+        assert sess is not None and sess.unlinked_at is not None
+    finally:
+        db.close()
+
+    # SQLite additive auto-migration 검증
+    legacy_db_path = tmp_path / "legacy_insight_deal.db"
+    monkeypatch.setenv("DATABASE_URL", f"sqlite:///{legacy_db_path}")
+    mgr = DatabaseManager()
+    try:
+        mgr.ensure_schema_migrations()
+        tables = set(inspect(mgr.engine).get_table_names())
+        assert {"toss_user_sessions", "toss_reward_claims", "toss_payback_clicks"}.issubset(tables)
+    finally:
+        mgr.close_all_connections()

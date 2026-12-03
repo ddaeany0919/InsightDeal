@@ -1,0 +1,316 @@
+import base64
+import hmac
+import logging
+import os
+from typing import Any, Optional
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
+from pydantic import BaseModel
+from sqlalchemy import or_
+from sqlalchemy.orm import Session
+
+from backend.core.url_utils import is_safe_external_url, is_toss_shopping_url
+from backend.core.utils import to_utc_iso
+from backend.database import models
+from backend.database.session import get_db_session
+from backend.services.toss_rewards_service import (
+    PAYBACK_MIN_ORDER_KRW,
+    PAYBACK_REWARD_KRW,
+    TossAuthError,
+    TossConfigError,
+    TossUpstreamError,
+    TossValidationError,
+    claim_keyword_mission,
+    create_payback_tracking_link,
+    create_toss_session_token,
+    exchange_toss_login_code,
+    get_toss_rewards_status,
+    get_user_rewards_summary,
+    handle_toss_order_event,
+    is_toss_user_unlinked,
+    mark_toss_user_unlinked,
+    mask_user_key,
+    upsert_toss_user_session,
+    verify_toss_session_token,
+)
+
+router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+class TossLoginReq(BaseModel):
+    authorization_code: Optional[str] = None
+    authorizationCode: Optional[str] = None
+    referrer: str = "DEFAULT"
+    device_uuid: Optional[str] = None
+    deviceUuid: Optional[str] = None
+
+
+class TossKeywordMissionReq(BaseModel):
+    keyword: str
+    device_uuid: Optional[str] = None
+    deviceUuid: Optional[str] = None
+
+
+class TossPaybackLinkReq(BaseModel):
+    url: str
+    deal_id: Optional[int] = None
+    dealId: Optional[int] = None
+
+
+def require_toss_session(
+    x_toss_session: Optional[str] = Header(default=None, alias="X-Toss-Session"),
+    db: Session = Depends(get_db_session),
+) -> str:
+    try:
+        user_key = verify_toss_session_token(x_toss_session)
+    except TossAuthError as exc:
+        raise HTTPException(status_code=401, detail=str(exc))
+    if is_toss_user_unlinked(db, user_key):
+        raise HTTPException(status_code=401, detail="Toss session has been unlinked")
+    return user_key
+
+
+def _verify_basic_auth_header(auth_header: Optional[str], expected_raw: str) -> bool:
+    raw = (auth_header or "").strip()
+    if not raw.lower().startswith("basic "):
+        return False
+    provided_b64 = raw[6:].strip()
+    expected = expected_raw.strip()
+    if expected.lower().startswith("basic "):
+        expected_b64 = expected[6:].strip()
+    elif ":" in expected:
+        expected_b64 = base64.b64encode(expected.encode("utf-8")).decode("ascii")
+    else:
+        expected_b64 = expected
+    return hmac.compare_digest(provided_b64, expected_b64)
+
+
+def _verify_webhook_secret(request: Request) -> None:
+    expected = os.getenv("TOSS_SHARELINK_WEBHOOK_SECRET", "").strip()
+    if not expected:
+        env = os.getenv("ENV", "development").strip().lower()
+        if env in ("production", "prod") or env.startswith("prod"):
+            raise HTTPException(
+                status_code=503,
+                detail="TOSS_SHARELINK_WEBHOOK_SECRET is not configured",
+            )
+        return
+
+    auth_hdr = (request.headers.get("authorization") or "").strip()
+    bearer_token = ""
+    if auth_hdr.lower().startswith("bearer "):
+        bearer_token = auth_hdr[7:].strip()
+
+    provided = (
+        bearer_token
+        or (request.headers.get("x-toss-webhook-secret") or "").strip()
+        or (request.headers.get("x-sharelink-secret") or "").strip()
+        or (request.headers.get("x-webhook-secret") or "").strip()
+    )
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(status_code=401, detail="Invalid webhook secret")
+
+
+@router.post("/auth/login")
+def toss_auth_login(
+    req: TossLoginReq,
+    db: Session = Depends(get_db_session),
+):
+    code = (req.authorization_code or req.authorizationCode or "").strip()
+    device_uuid = (req.device_uuid or req.deviceUuid or "").strip() or None
+    try:
+        user_key = exchange_toss_login_code(code, referrer=req.referrer)
+    except TossValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except TossConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except TossUpstreamError as exc:
+        raise HTTPException(status_code=502, detail=str(exc))
+
+    upsert_toss_user_session(db, user_key, device_uuid=device_uuid)
+    session_token = create_toss_session_token(user_key)
+    summary = get_user_rewards_summary(db, user_key)
+    return {
+        "authenticated": True,
+        "user_key_masked": summary["user_key_masked"],
+        "session_token": session_token,
+        "keyword_mission_claimed": summary["keyword_mission_claimed"],
+        "payback_summary": summary["payback_summary"],
+    }
+
+
+@router.get("/me")
+def toss_get_me(
+    user_key: str = Depends(require_toss_session),
+    db: Session = Depends(get_db_session),
+):
+    return get_user_rewards_summary(db, user_key)
+
+
+@router.post("/unlink")
+def toss_unlink_callback(
+    request: Request,
+    payload: Optional[dict[str, Any]] = Body(default=None),
+    userKey: Optional[str] = Query(default=None),
+    user_key_query: Optional[str] = Query(default=None, alias="user_key"),
+    x_toss_session: Optional[str] = Header(default=None, alias="X-Toss-Session"),
+    db: Session = Depends(get_db_session),
+):
+    expected_basic = os.getenv("TOSS_UNLINK_BASIC_AUTH", "").strip()
+    session_user_key: Optional[str] = None
+    if expected_basic:
+        if not _verify_basic_auth_header(request.headers.get("authorization"), expected_basic):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid Basic Auth credentials",
+                headers={"WWW-Authenticate": "Basic"},
+            )
+    else:
+        if x_toss_session and x_toss_session.strip():
+            try:
+                session_user_key = verify_toss_session_token(x_toss_session)
+            except TossAuthError as exc:
+                raise HTTPException(status_code=401, detail=str(exc))
+        else:
+            env = os.getenv("ENV", "development").strip().lower()
+            if env in ("production", "prod") or env.startswith("prod"):
+                raise HTTPException(
+                    status_code=503,
+                    detail="TOSS_UNLINK_BASIC_AUTH is not configured",
+                )
+
+    body = payload if isinstance(payload, dict) else {}
+    raw_user_key = (
+        body.get("userKey")
+        if body.get("userKey") is not None
+        else (
+            body.get("user_key")
+            if body.get("user_key") is not None
+            else (userKey or user_key_query or session_user_key)
+        )
+    )
+    target_user_key = str(raw_user_key or "").strip()
+    if not target_user_key:
+        raise HTTPException(status_code=400, detail="userKey is required")
+
+    mark_toss_user_unlinked(db, target_user_key)
+    return {
+        "ok": True,
+        "unlinked": True,
+        "user_key_masked": mask_user_key(target_user_key),
+    }
+
+
+@router.post("/missions/keyword-alert")
+def toss_keyword_alert_mission(
+    req: TossKeywordMissionReq,
+    user_key: str = Depends(require_toss_session),
+    db: Session = Depends(get_db_session),
+):
+    device_uuid = (req.device_uuid or req.deviceUuid or "").strip() or None
+    try:
+        return claim_keyword_mission(
+            db,
+            user_key=user_key,
+            keyword=req.keyword,
+            device_uuid=device_uuid,
+        )
+    except TossValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/payback/link")
+def toss_create_payback_link(
+    req: TossPaybackLinkReq,
+    user_key: str = Depends(require_toss_session),
+    db: Session = Depends(get_db_session),
+):
+    deal_id = req.deal_id if req.deal_id is not None else req.dealId
+    try:
+        return create_payback_tracking_link(
+            db,
+            user_key=user_key,
+            target_url=req.url,
+            deal_id=deal_id,
+        )
+    except TossValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/payback/deals")
+def toss_get_payback_deals(
+    limit: int = Query(default=20, ge=1, le=50),
+    db: Session = Depends(get_db_session),
+):
+    rows = (
+        db.query(models.Deal)
+        .filter(
+            models.Deal.is_closed == False,  # noqa: E712
+            models.Deal.ecommerce_link.isnot(None),
+            or_(
+                models.Deal.ecommerce_link.ilike("%toss.shopping%"),
+                models.Deal.ecommerce_link.ilike("%service.toss.im/shopping-discovery%"),
+                models.Deal.ecommerce_link.ilike("%sharelink.toss.im%"),
+                models.Deal.shop_name == "토스쇼핑",
+            ),
+        )
+        .order_by(models.Deal.indexed_at.desc(), models.Deal.id.desc())
+        .limit(min(100, limit * 2))
+        .all()
+    )
+
+    deals: list[dict[str, Any]] = []
+    for d in rows:
+        link = (d.ecommerce_link or "").strip()
+        is_allowed_sharelink = False
+        if link:
+            if is_toss_shopping_url(link):
+                is_allowed_sharelink = True
+            elif is_safe_external_url(link) and "sharelink.toss.im" in link.lower():
+                is_allowed_sharelink = True
+        if not is_allowed_sharelink:
+            continue
+
+        deals.append(
+            {
+                "id": d.id,
+                "title": d.title,
+                "price": d.price,
+                "shipping_fee": d.shipping_fee,
+                "shop_name": d.shop_name or "토스쇼핑",
+                "image_url": d.image_url,
+                "ecommerce_link": link,
+                "post_link": d.post_link,
+                "category": d.category,
+                "indexed_at": to_utc_iso(d.indexed_at),
+                "min_order_krw": PAYBACK_MIN_ORDER_KRW,
+                "reward_krw": PAYBACK_REWARD_KRW,
+            }
+        )
+        if len(deals) >= limit:
+            break
+
+    return {
+        "deals": deals,
+        "min_order_krw": PAYBACK_MIN_ORDER_KRW,
+        "reward_krw": PAYBACK_REWARD_KRW,
+    }
+
+
+@router.post("/sharelink/order-event")
+def toss_sharelink_order_event(
+    request: Request,
+    payload: dict[str, Any] = Body(...),
+    db: Session = Depends(get_db_session),
+):
+    _verify_webhook_secret(request)
+    try:
+        return handle_toss_order_event(db, payload)
+    except TossValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.get("/status")
+def toss_runtime_status():
+    return get_toss_rewards_status()

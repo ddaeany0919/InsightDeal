@@ -138,9 +138,35 @@ _LINKPRICE_PROBE_SESSION = None
 _LINKPRICE_SESSION_LOCK = threading.Lock()
 _TOSS_SHARELINK_LOCK = threading.Lock()
 _TOSS_SHARELINK_CACHE: dict[str, tuple[str | None, float]] = {}
+_TOSS_SHARELINK_ORIGIN_CACHE: dict[str, tuple[str | None, float]] = {}
 _TOSS_SHARELINK_POS_TTL_SEC = 86400.0
 _TOSS_SHARELINK_NEG_TTL_SEC = 1800.0
 _TOSS_OAUTH_TOKEN_CACHE: dict[tuple[str, str], tuple[str, float]] = {}
+
+
+def is_toss_shopping_url(url: str) -> bool:
+    """
+    SSRF 기본 검증(is_safe_external_url)을 통과하고
+    토스쇼핑 공식 도메인(toss.shopping 또는 service.toss.im/shopping-discovery)에 해당하는지 검증합니다.
+    """
+    if not is_safe_external_url(url):
+        return False
+    try:
+        parsed = urlparse(url.strip())
+        if parsed.scheme not in ("http", "https"):
+            return False
+        raw_host = (parsed.hostname or "").strip()
+        host = raw_host.encode("idna").decode("ascii").lower().strip(".")
+        if host == "toss.shopping" or host.endswith(".toss.shopping"):
+            return True
+        path_lower = (parsed.path or "").lower()
+        if host == "service.toss.im" and (
+            path_lower == "/shopping-discovery" or path_lower.startswith("/shopping-discovery/")
+        ):
+            return True
+        return False
+    except Exception:
+        return False
 
 
 def is_toss_sharelink_configured() -> bool:
@@ -223,28 +249,31 @@ def _get_toss_sharelink_access_token(timeout: float = 4.0) -> str:
     return ""
 
 
-def create_toss_sharelink(toss_url: str, timeout: float = 3.5) -> str:
-    """토스쇼핑 상품 URL을 쉐어링크 공식 Open API(`POST /openapi/links`)로 수익화 링크(`shortUrl`)로 변환합니다."""
+def create_toss_sharelink_details(toss_url: str, timeout: float = 3.5) -> dict[str, str]:
+    """토스쇼핑 상품 URL을 쉐어링크 공식 Open API(`POST /openapi/links`)로 변환하여 shortUrl/originUrl을 반환합니다."""
+    empty = {"short_url": "", "origin_url": ""}
     if not toss_url or not is_toss_sharelink_configured():
-        return ""
+        return empty
     pub_id = os.getenv("TOSS_SHARELINK_PUBLISHER_ID", "").strip()
     taca_item_id, taca_id = extract_toss_shopping_product_ref(toss_url)
     if taca_item_id is None and taca_id is None:
-        return ""
+        return empty
 
     cache_key = f"{pub_id}:{'item:' + str(taca_item_id) if taca_item_id is not None else 'taca:' + str(taca_id)}"
     now = time.time()
     cached = _TOSS_SHARELINK_CACHE.get(cache_key)
+    cached_origin = _TOSS_SHARELINK_ORIGIN_CACHE.get(cache_key)
     if cached is not None:
         c_url, c_ts = cached
         if c_url and (now - c_ts) < _TOSS_SHARELINK_POS_TTL_SEC:
-            return c_url
+            o_url = cached_origin[0] if (cached_origin and cached_origin[0]) else ""
+            return {"short_url": c_url, "origin_url": o_url}
         if c_url is None and (now - c_ts) < _TOSS_SHARELINK_NEG_TTL_SEC:
-            return ""
+            return empty
 
     token = _get_toss_sharelink_access_token(timeout=timeout)
     if not token:
-        return ""
+        return empty
 
     attempts: list[dict] = []
     if taca_item_id is not None:
@@ -273,11 +302,16 @@ def create_toss_sharelink(toss_url: str, timeout: float = 3.5) -> str:
             if data.get("resultType") == "SUCCESS":
                 success_obj = data.get("success") or data.get("data") or data
                 short_url = str(success_obj.get("shortUrl") or "").strip() if isinstance(success_obj, dict) else ""
-                if short_url:
+                origin_url = str(success_obj.get("originUrl") or "").strip() if isinstance(success_obj, dict) else ""
+                if short_url or origin_url:
+                    now_ts = time.time()
                     if len(_TOSS_SHARELINK_CACHE) > 4096:
                         _TOSS_SHARELINK_CACHE.clear()
-                    _TOSS_SHARELINK_CACHE[cache_key] = (short_url, time.time())
-                    return short_url
+                    if len(_TOSS_SHARELINK_ORIGIN_CACHE) > 4096:
+                        _TOSS_SHARELINK_ORIGIN_CACHE.clear()
+                    _TOSS_SHARELINK_CACHE[cache_key] = (short_url or None, now_ts)
+                    _TOSS_SHARELINK_ORIGIN_CACHE[cache_key] = (origin_url or None, now_ts)
+                    return {"short_url": short_url, "origin_url": origin_url}
             else:
                 err_code = str((data.get("error") or {}).get("errorCode") or "")
                 if err_code in ("SHARELINK_OPENAPI_ACCESS_DENIED", "SHARELINK_MAINTENANCE_ISSUE_BLOCKED"):
@@ -285,10 +319,19 @@ def create_toss_sharelink(toss_url: str, timeout: float = 3.5) -> str:
         except Exception:
             continue
 
+    now_ts = time.time()
     if len(_TOSS_SHARELINK_CACHE) > 4096:
         _TOSS_SHARELINK_CACHE.clear()
-    _TOSS_SHARELINK_CACHE[cache_key] = (None, time.time())
-    return ""
+    if len(_TOSS_SHARELINK_ORIGIN_CACHE) > 4096:
+        _TOSS_SHARELINK_ORIGIN_CACHE.clear()
+    _TOSS_SHARELINK_CACHE[cache_key] = (None, now_ts)
+    _TOSS_SHARELINK_ORIGIN_CACHE[cache_key] = (None, now_ts)
+    return empty
+
+
+def create_toss_sharelink(toss_url: str, timeout: float = 3.5) -> str:
+    """토스쇼핑 상품 URL을 쉐어링크 공식 Open API(`POST /openapi/links`)로 수익화 링크(`shortUrl`)로 변환합니다."""
+    return create_toss_sharelink_details(toss_url, timeout=timeout)["short_url"]
 
 
 def _get_linkprice_probe_session():

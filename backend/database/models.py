@@ -652,4 +652,69 @@ class UserFeedback(Base):
     created_at = Column(TIMESTAMP(timezone=True), server_default=func.now(), default=func.now(), index=True)
 
 
+class TossUserSession(Base):
+    """[Apps in Toss] 토스 로그인 userKey 세션 매핑 테이블 (PII 미저장)"""
+    __tablename__ = "toss_user_sessions"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_key = Column(String(128), unique=True, index=True, nullable=False)
+    device_uuid = Column(String(100), nullable=True, index=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    last_seen_at = Column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        onupdate=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+    )
+    unlinked_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class TossRewardClaim(Base):
+    """[Apps in Toss] 키워드 미션(15원) 및 토스쇼핑 페이백(300원) 리워드 원장 테이블"""
+    __tablename__ = "toss_reward_claims"
+
+    id = Column(Integer, primary_key=True, index=True)
+    user_key = Column(String(128), index=True, nullable=False)
+    claim_type = Column(String(40), nullable=False, index=True)  # "keyword_mission" | "shopping_payback"
+    dedup_key = Column(String(255), unique=True, nullable=False)  # e.g. "kw:<user_key>" | "order:<order_id>"
+    amount_krw = Column(Integer, nullable=False)
+    status = Column(String(32), nullable=False, default="pending", index=True)  # pending|paid|failed|rejected|canceled
+    promotion_code = Column(String(128), nullable=True)
+    partner_ref_id = Column(String(128), nullable=True, index=True)
+    order_id = Column(String(128), nullable=True, index=True)
+    order_amount_krw = Column(Integer, nullable=True)
+    deal_id = Column(Integer, nullable=True)
+    reason = Column(String(255), nullable=True)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        index=True,
+    )
+    paid_at = Column(TIMESTAMP(timezone=True), nullable=True)
+
+
+class TossPaybackClick(Base):
+    """[Apps in Toss] 토스쇼핑 페이백 추적 링크 클릭 매핑 테이블"""
+    __tablename__ = "toss_payback_clicks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    partner_ref_id = Column(String(128), unique=True, nullable=False, index=True)
+    user_key = Column(String(128), index=True, nullable=False)
+    deal_id = Column(Integer, nullable=True)
+    target_url = Column(String(2048), nullable=False)
+    tracking_url = Column(String(2048), nullable=False)
+    created_at = Column(
+        TIMESTAMP(timezone=True),
+        server_default=func.now(),
+        default=lambda: datetime.now(timezone.utc).replace(tzinfo=None),
+        index=True,
+    )
+
+
+
 

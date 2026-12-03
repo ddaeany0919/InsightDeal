@@ -37,7 +37,7 @@ from typing import Optional
 import weakref
 import httpx
 from backend.core.url_utils import is_public_ip as _is_public_ip, is_safe_external_url as _is_safe_external_url
-from backend.routers import wishlist, community, health, push, admin, auth, users, coupang
+from backend.routers import wishlist, community, health, push, admin, auth, users, coupang, toss
 for _router_mod_name, _router_mod in (
     ("wishlist", wishlist),
     ("community", community),
@@ -47,6 +47,7 @@ for _router_mod_name, _router_mod in (
     ("auth", auth),
     ("users", users),
     ("coupang", coupang),
+    ("toss", toss),
 ):
     sys.modules.setdefault(f"routers.{_router_mod_name}", _router_mod)
 
@@ -118,6 +119,7 @@ app.add_middleware(
         "X-Admin-Key",
         "X-Device-Token",
         "X-Feeder-Token",
+        "X-Toss-Session",
     ],
 )
 
@@ -130,6 +132,7 @@ app.include_router(health.router, prefix="/api/health", tags=["health"])
 app.include_router(push.router, prefix="/api/push", tags=["push"])
 app.include_router(users.router, prefix="/api/users", tags=["users"])
 app.include_router(coupang.router, prefix="/api/coupang", tags=["coupang"])
+app.include_router(toss.router, prefix="/api/toss", tags=["toss"])
 app.include_router(admin.router, prefix="/admin", tags=["admin"])
 app.include_router(auth.router, prefix="/api/auth", tags=["auth"])
 
