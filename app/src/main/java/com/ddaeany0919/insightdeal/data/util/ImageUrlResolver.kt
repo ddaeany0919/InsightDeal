@@ -74,7 +74,7 @@ object ImageUrlResolver {
 
     /**
      * 펨코 목록 전용 초저화질(70x50 등) 크롭 썸네일 여부 판별 (프록시 래핑 URL 포함).
-     * 확대 시 모자이크처럼 뭉개지므로 null을 반환해 깔끔한 쇼핑몰 브랜드 플레이스홀더로 대체한다.
+     * UI에서는 확대 시 모자이크 뭉개짐을 막기 위해 원본 크기(70x50) 무확대 인셋으로 배치한다.
      */
     fun isLowResFmkoreaThumbnail(url: String): Boolean {
         val decoded = runCatching { URLDecoder.decode(url, "UTF-8") }.getOrDefault(url)
@@ -107,11 +107,6 @@ object ImageUrlResolver {
         // data: URI 등 특수 스킴은 그대로 반환
         if (trimmed.startsWith("data:", ignoreCase = true)) {
             return trimmed
-        }
-
-        // 펨코 초저화질(70x50 등) 목록 썸네일은 모자이크 뭉개짐 방지를 위해 브랜드 플레이스홀더로 폴백
-        if (isLowResFmkoreaThumbnail(trimmed)) {
-            return null
         }
 
         // 1. 프로토콜 생략 URL (//cdn.example.com/...) -> https:// 결합 + 저해상도 kakaocdn 업그레이드
@@ -151,6 +146,11 @@ object ImageUrlResolver {
             host.contains("wsrv.nl") ||
             (host.isNotEmpty() && host == cleanBaseHost && isKnownBackendAssetOrProxyPath(pathAndQuery))
         ) {
+            return ensureHttpsForExternal(normalizedInput)
+        }
+
+        // 3-b. 펨코 목록 전용 초저화질(70x50 등) 썸네일은 wsrv.nl 강제 확대 없이 직접 HTTPS 로드 (UI 무확대 인셋 배치)
+        if (isLowResFmkoreaThumbnail(normalizedInput)) {
             return ensureHttpsForExternal(normalizedInput)
         }
 
@@ -202,10 +202,6 @@ object ImageUrlResolver {
 
         if (trimmed.startsWith("data:", ignoreCase = true)) {
             return trimmed
-        }
-
-        if (isLowResFmkoreaThumbnail(trimmed)) {
-            return null
         }
 
         val normalizedInput = upgradeLowresImageUrl(

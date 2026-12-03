@@ -2158,33 +2158,46 @@ fun HomeScreen(
                                                                 textStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF9FAFB))
                                                             )
                                                         } else {
-                                                            SubcomposeAsyncImage(
-                                                                model = imageRequest,
-                                                                contentDescription = null,
+                                                            val isLowResPickInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(pick.imageUrl.orEmpty())
+                                                            val pickThumbBg = if (isDark) Color(0xFF1F242D) else STUDIO_THUMB_LIGHT_BG
+                                                            Box(
                                                                 modifier = Modifier
                                                                     .height(100.dp)
                                                                     .fillMaxWidth()
-                                                                    .background(if (isDark) Color(0xFF1F242D) else STUDIO_THUMB_LIGHT_BG)
+                                                                    .background(pickThumbBg)
                                                                     .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
-                                                                colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = pick.isClosed),
-                                                                contentScale = ContentScale.Crop,
-                                                                onError = {
-                                                                    if (
-                                                                        fallbackPickUrl != null &&
-                                                                        activePickUrl != fallbackPickUrl &&
-                                                                        !activePickUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true)
-                                                                    ) {
-                                                                        activePickUrl = fallbackPickUrl
+                                                                contentAlignment = Alignment.Center
+                                                            ) {
+                                                                SubcomposeAsyncImage(
+                                                                    model = imageRequest,
+                                                                    contentDescription = null,
+                                                                    modifier = if (isLowResPickInset) {
+                                                                        Modifier
+                                                                            .size(width = 70.dp, height = 50.dp)
+                                                                            .clip(RoundedCornerShape(6.dp))
+                                                                    } else {
+                                                                        Modifier.fillMaxSize()
+                                                                    },
+                                                                    colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = pick.isClosed),
+                                                                    contentScale = if (isLowResPickInset) ContentScale.Fit else ContentScale.Crop,
+                                                                    onError = {
+                                                                        if (
+                                                                            fallbackPickUrl != null &&
+                                                                            activePickUrl != fallbackPickUrl &&
+                                                                            !activePickUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true)
+                                                                        ) {
+                                                                            activePickUrl = fallbackPickUrl
+                                                                        }
+                                                                    },
+                                                                    error = {
+                                                                        BrandPlaceholder(
+                                                                            siteName = pick.siteName,
+                                                                            modifier = Modifier.fillMaxSize(),
+                                                                            textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                                                                        )
                                                                     }
-                                                                },
-                                                                error = {
-                                                                    BrandPlaceholder(
-                                                                        siteName = pick.siteName,
-                                                                        modifier = Modifier.fillMaxSize(),
-                                                                        textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
-                                                                    )
-                                                                }
-                                                            )
+                                                                )
+                                                            }
                                                         }
                                                         Column(Modifier.padding(10.dp)) {
                                                             val cardSourceLabel = resolvedPickTitle.shopBadge?.takeIf { it.isNotBlank() }
@@ -4575,16 +4588,25 @@ fun DealCardComposable(
                                     textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                                 )
                             } else {
+                                val isLowResInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(deal.imageUrl.orEmpty())
                                 SubcomposeAsyncImage(
                                     model = imageRequest,
                                     contentDescription = null,
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(thumbBg, thumbShape)
-                                        .clip(thumbShape)
-                                        .alpha(if (deal.isClosed) 0.72f else 1f),
+                                    modifier = if (isLowResInset) {
+                                        Modifier
+                                            .align(Alignment.Center)
+                                            .size(width = 70.dp, height = 50.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .alpha(if (deal.isClosed) 0.72f else 1f)
+                                    } else {
+                                        Modifier
+                                            .fillMaxSize()
+                                            .background(thumbBg, thumbShape)
+                                            .clip(thumbShape)
+                                            .alpha(if (deal.isClosed) 0.72f else 1f)
+                                    },
                                     colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = deal.isClosed),
-                                    contentScale = ContentScale.Crop,
+                                    contentScale = if (isLowResInset) ContentScale.Fit else ContentScale.Crop,
                                     onError = {
                                         if (!activeImageUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
                                             fallbackProxyUrl != null &&
@@ -6146,15 +6168,23 @@ fun CompactDealCardComposable(
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
+                        val isLowResCompactInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(deal.imageUrl.orEmpty())
                         SubcomposeAsyncImage(
                             model = imageRequest,
                             contentDescription = null,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(thumbBg, thumbShape)
-                                .clip(thumbShape),
+                            modifier = if (isLowResCompactInset) {
+                                Modifier
+                                    .align(Alignment.Center)
+                                    .sizeIn(maxWidth = 56.dp, maxHeight = 40.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                            } else {
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(thumbBg, thumbShape)
+                                    .clip(thumbShape)
+                            },
                             colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = deal.isClosed),
-                            contentScale = ContentScale.Crop,
+                            contentScale = if (isLowResCompactInset) ContentScale.Fit else ContentScale.Crop,
                             onError = {
                                 if (!activeImageUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
                                     fallbackProxyUrl != null &&
