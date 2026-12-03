@@ -2561,6 +2561,27 @@ mark.search-highlight {
   transform: scale(1.035);
 }
 
+.deal-image-wrapper.is-lowres-inset {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--thumb-frame-bg);
+}
+
+.deal-image.is-lowres-inset {
+  width: auto;
+  height: auto;
+  max-width: 70px;
+  max-height: 50px;
+  object-fit: contain;
+  border-radius: 6px;
+  mix-blend-mode: normal;
+}
+
+.deal-card:hover .deal-image.is-lowres-inset {
+  transform: none;
+}
+
 /* 좌상단 핵심 배지 최대 1개 ('종료' 차분한 다크 캡슐 vs '인기' 고대비 오렌지-레드) + 다중 옵션 배지 */
 .deal-thumb-badge {
   position: absolute;

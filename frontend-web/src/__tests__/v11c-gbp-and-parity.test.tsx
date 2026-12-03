@@ -2,8 +2,10 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import DeviceSyncModal from "@/app/components/DeviceSyncModal";
+import DealCard from "@/app/components/DealCard";
 import EulaModal from "@/app/components/EulaModal";
 import PrivacyModal from "@/app/components/PrivacyModal";
+import type { Deal } from "@/app/lib/types";
 import {
   estimateKrwFromForeign,
   extractPriceFromTitle,
@@ -65,17 +67,65 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
     expect(dialog).not.toHaveTextContent(/안드로이드 앱/);
   });
 
-  it("펨코 _70x50.crop.webp 초저화질 썸네일은 빈 문자열로 반환해 브랜드 플레이스홀더를 표시하고 고화질 URL은 유지한다", () => {
+  it("펨코 _70x50.crop.webp 썸네일은 원본 URL을 통과시키되 DealCard에 무확대 인셋(.is-lowres-inset) 클래스를 적용한다", () => {
     const lowres =
       "https://image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=202612";
     const hd =
       "https://image.fmkorea.com/files/attach/new5/20261201/10612871171_hd.jpg.webp";
 
     expect(isLowresFmkoreaThumbUrl(lowres)).toBe(true);
-    expect(getProxyImageUrl(lowres)).toBe("");
-    expect(getFallbackProxyImageUrl(lowres)).toBe("");
-
+    expect(getProxyImageUrl(lowres)).toBe(lowres);
+    expect(getFallbackProxyImageUrl(lowres)).toContain("/api/proxy-image?url=");
     expect(isLowresFmkoreaThumbUrl(hd)).toBe(false);
-    expect(getProxyImageUrl(hd)).toContain("10612871171_hd.jpg.webp");
+
+    const baseDeal: Deal = {
+      id: 31336,
+      title: "[쿠팡] 저당 현미곤약밥 150g 30개",
+      price: "25900",
+      currency: "KRW",
+      shop_name: "쿠팡",
+      shipping_fee: "무료",
+      category: "식품",
+      community_name: "펨코",
+      post_link: "https://www.fmkorea.com/10621452216",
+      image_url: lowres,
+      indexed_at: new Date().toISOString(),
+      isClosed: false,
+      honeyScore: 12,
+    } as Deal;
+
+    const { container, rerender } = render(
+      <DealCard
+        deal={baseDeal}
+        appliedSearch=""
+        isMounted={true}
+        currentTime={Date.now()}
+        isWishlisted={false}
+        isAlertSet={false}
+        onSelectDeal={vi.fn()}
+        onToggleAlert={vi.fn()}
+        onToggleWishlist={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+    expect(container.querySelector(".deal-image-wrapper.is-lowres-inset")).not.toBeNull();
+    expect(container.querySelector("img.deal-image.is-lowres-inset")).not.toBeNull();
+
+    rerender(
+      <DealCard
+        deal={{ ...baseDeal, id: 31338, image_url: hd }}
+        appliedSearch=""
+        isMounted={true}
+        currentTime={Date.now()}
+        isWishlisted={false}
+        isAlertSet={false}
+        onSelectDeal={vi.fn()}
+        onToggleAlert={vi.fn()}
+        onToggleWishlist={vi.fn()}
+        onShowToast={vi.fn()}
+      />
+    );
+    expect(container.querySelector(".deal-image-wrapper.is-lowres-inset")).toBeNull();
+    expect(container.querySelector("img.deal-image.is-lowres-inset")).toBeNull();
   });
 });

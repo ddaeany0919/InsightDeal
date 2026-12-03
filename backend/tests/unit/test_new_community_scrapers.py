@@ -597,7 +597,7 @@ def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_fmkorea_parse_list_drops_lowres_70x50_thumb_and_cloud_skips_fmkorea():
+async def test_fmkorea_parse_list_preserves_70x50_inset_thumb_and_cloud_skips_fmkorea():
     import inspect
 
     sc = FmkoreaScraper(community_id=6)
@@ -613,8 +613,8 @@ async def test_fmkorea_parse_list_drops_lowres_70x50_thumb_and_cloud_skips_fmkor
         </div>
       </li>
       <li class="li">
-        <img class="thumb" src="//image.fmkorea.com/files/attach/new5/20261203/999_hd.jpg.webp" />
-        <a class="hotdeal_var8" href="/10621459999">고화질 테스트 상품 <span class="comment_count">[2]</span></a>
+        <img class="thumb" src="//image.fmkorea.com/common/blank_icon.png" />
+        <a class="hotdeal_var8" href="/10621459999">로고 제외 테스트 상품 <span class="comment_count">[2]</span></a>
         <div class="hotdeal_info">
           <span>쇼핑몰: <span class="strong">지마켓</span></span>
           <span>가격: <span class="strong">15,000원</span></span>
@@ -625,8 +625,8 @@ async def test_fmkorea_parse_list_drops_lowres_70x50_thumb_and_cloud_skips_fmkor
     """
     items = await sc.parse_list(list_html)
     assert len(items) == 2
-    assert items[0]["image_url"] == ""
-    assert items[1]["image_url"] == "https://image.fmkorea.com/files/attach/new5/20261203/999_hd.jpg.webp"
+    assert items[0]["image_url"] == "https://image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=202612"
+    assert items[1]["image_url"] == ""
 
     src = inspect.getsource(scheduler_cloud_feeder.scrape_and_push_once)
     assert 'if IS_CLOUD_ENV:' in src and 'KR 워커 전담' in src

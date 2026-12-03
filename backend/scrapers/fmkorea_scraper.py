@@ -111,7 +111,7 @@ class FmkoreaScraper(AsyncBaseScraper):
                 elif image_url and not image_url.startswith('http'):
                     image_url = urljoin("https://www.fmkorea.com/", image_url)
 
-            # 만약 썸네일 주소가 펨코리아 아이콘, 투명 기프, 빈 로고, 또는 _70x50 초저화질 크롭이면 비움 처리
+            # 만약 썸네일 주소가 펨코리아 아이콘, 투명 기프, 빈 로고 등 유효하지 않은 정보라면 비움 처리 (단, _70x50 목록 썸네일은 무확대 인셋 표출용으로 보존)
             if image_url:
                 img_url_lower = image_url.lower()
                 # 'fmkorea'는 도메인 주소에 포함되므로 필터 키워드에서 제외하여 정상적인 이미지 URL이 유실되는 버그를 방지합니다.
@@ -119,7 +119,6 @@ class FmkoreaScraper(AsyncBaseScraper):
                     any(x in img_url_lower for x in ['transparent', 'blank', 'logo', 'icon', 'empty'])
                     or image_url.startswith('data:')
                     or 'base64' in img_url_lower
-                    or _is_lowres_fmkorea_img(image_url)
                 ):
                     image_url = ""
 

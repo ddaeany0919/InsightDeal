@@ -991,6 +991,8 @@ export const isLowresFmkoreaThumbUrl = (url: string): boolean => {
   );
 };
 
+export const isLowResFmkoreaThumbnail = isLowresFmkoreaThumbUrl;
+
 export const upgradeLowresImageUrl = (url: string): string => {
   if (!url) return url;
   return url.replace(
@@ -1006,7 +1008,7 @@ export const getProxyImageUrl = (
   void options;
   if (!url) return "";
   const trimmed = upgradeLowresImageUrl(url.trim());
-  if (!trimmed || isLowresFmkoreaThumbUrl(trimmed)) return "";
+  if (!trimmed) return "";
 
   if (
     trimmed.startsWith("/api/proxy-image") ||
@@ -1036,7 +1038,7 @@ export const getFallbackProxyImageUrl = (
 ): string => {
   if (!rawUrl) return "";
   const trimmed = upgradeLowresImageUrl(rawUrl.trim());
-  if (!trimmed || isLowresFmkoreaThumbUrl(trimmed)) return "";
+  if (!trimmed) return "";
   if (
     trimmed.startsWith("/api/proxy-image") ||
     trimmed.startsWith("/api/image-proxy") ||
