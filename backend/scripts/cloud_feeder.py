@@ -653,7 +653,7 @@ async def scrape_and_push_once():
                         logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 20~30분 분산) - 이번 사이클 건너뜀")
                         return
                     next_delay = schedule_next_fmkorea_poll()
-                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 신규 최대 5건 상세)")
+                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 신규+이월 최대 6건 상세)")
                     if not os.environ.get("PYTEST_CURRENT_TEST"):
                         jitter_sec = random.uniform(5.0, 45.0)
                         logger.info(f"⏳ [{display_name}] 요청 시각 분산 지터 {jitter_sec:.1f}초 대기 후 목록 조회")
@@ -1027,6 +1027,30 @@ async def scrape_and_push_once():
                                     item["_detail_last_attempt_ts"] = cached_detail["detail_last_attempt_ts"]
                                     items_needing_detail.append(item)
                                     continue
+
+                                is_fmkorea_carryover_missing_ecom = (
+                                    name == "fmkorea"
+                                    and (not IS_CLOUD_ENV)
+                                    and item_page_no == 1
+                                    and (not new_closed)
+                                    and (not old_closed)
+                                    and is_old_ecom_empty_or_search
+                                    and (not is_new_ecom_valid_direct)
+                                    and retry_count < 1
+                                )
+                                if is_fmkorea_carryover_missing_ecom:
+                                    cached_title_co = str(cached_detail.get("title") or "").strip()
+                                    if cached_title_co and not str(item.get("title") or "").strip():
+                                        item["title"] = cached_title_co
+                                    if int(item.get("price") or 0) <= 0 and int(cached_detail.get("price") or 0) > 0:
+                                        item["price"] = int(cached_detail["price"])
+                                        if cached_detail.get("currency"):
+                                            item["currency"] = cached_detail["currency"]
+                                    if not item.get("shipping_fee") and cached_detail.get("shipping_fee"):
+                                        item["shipping_fee"] = cached_detail["shipping_fee"]
+                                    item["_is_fmkorea_carryover"] = True
+                                    items_needing_detail.append(item)
+                                    continue
                                 status_changed = (
                                     (new_closed and not old_closed)
                                     or (new_hot and not old_hot)
@@ -1149,15 +1173,16 @@ async def scrape_and_push_once():
                             else:
                                 enriched.append(item)
 
-                        # 3. 비동기 병렬 상세 페칭 (이미지 누락 뽐뿌 건 우선 배치 + 클라우드 동시 3개 제한)
+                        # 3. 비동기 병렬 상세 페칭 (진짜 신규 최우선 + 펨코 6건 상한 및 이월 1회 보강)
                         if items_needing_detail:
                             items_needing_detail.sort(
-                                key=lambda it: 0
-                                if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url"))
-                                else 1
+                                key=lambda it: (
+                                    1 if it.get("_is_fmkorea_carryover") else 0,
+                                    0 if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url")) else 1,
+                                )
                             )
                             target_details = (
-                                ([] if IS_CLOUD_ENV else items_needing_detail[:5])
+                                ([] if IS_CLOUD_ENV else items_needing_detail[:6])
                                 if name == "fmkorea"
                                 else (items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail)
                             )
@@ -1166,18 +1191,30 @@ async def scrape_and_push_once():
 
                             async def fetch_one_detail(it):
                                 nonlocal fm_rate_limited
+                                is_carryover = bool(it.pop("_is_fmkorea_carryover", False))
                                 if fm_rate_limited and name == "fmkorea":
-                                    return it
+                                    return None if is_carryover else it
                                 async with detail_sem:
                                     if fm_rate_limited and name == "fmkorea":
-                                        return it
+                                        return None if is_carryover else it
                                     if name == "fmkorea" and not os.environ.get("PYTEST_CURRENT_TEST"):
-                                        await asyncio.sleep(random.uniform(6.0, 12.0))
+                                        await asyncio.sleep(random.uniform(8.0, 14.0))
                                     try:
                                         det = await sc.get_detail(it["url"], it.get("title", ""))
-                                        if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):
+                                        fm_status = getattr(sc, "_last_http_status", None)
+                                        if name == "fmkorea" and fm_status in (429, 430):
                                             fm_rate_limited = True
                                             record_fmkorea_430_cooldown(3600)
+                                            return None if is_carryover else it
+                                        if name == "fmkorea":
+                                            prev_c = _SEEN_DETAIL_CACHE.get((cache_pf, it["url"]), {})
+                                            next_cnt = int(prev_c.get("detail_retry_count") or 0) + 1
+                                            now_ts_fm = int(time.time())
+                                            it["_detail_retry_count"] = next_cnt
+                                            it["_detail_last_attempt_ts"] = now_ts_fm
+                                            if prev_c:
+                                                prev_c["detail_retry_count"] = next_cnt
+                                                prev_c["detail_last_attempt_ts"] = now_ts_fm
                                         if det:
                                             for k, v in det.items():
                                                 if k == "price" and (not v or v == 0) and it.get("price", 0) > 0:
@@ -1232,7 +1269,10 @@ async def scrape_and_push_once():
                             for r in detail_results:
                                 if isinstance(r, dict):
                                     enriched.append(r)
-                            overflow_items = items_needing_detail[len(target_details):]
+                            overflow_items = [
+                                it for it in items_needing_detail[len(target_details):]
+                                if not it.pop("_is_fmkorea_carryover", False)
+                            ]
                             if overflow_items:
                                 async def fill_overflow_image(it):
                                     if not it.get("image_url") or _is_low_quality_image_url(it.get("image_url")):
@@ -1254,6 +1294,7 @@ async def scrape_and_push_once():
                         final_enriched = []
                         transient_retry_meta = {}
                         for item in enriched:
+                            item.pop("_is_fmkorea_carryover", None)
                             cache_key = (cache_pf, item["url"])
                             if "_detail_retry_count" in item or "_detail_last_attempt_ts" in item:
                                 transient_retry_meta[cache_key] = (

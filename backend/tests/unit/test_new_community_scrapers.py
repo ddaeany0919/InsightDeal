@@ -630,9 +630,201 @@ async def test_fmkorea_parse_list_preserves_70x50_inset_thumb_and_cloud_skips_fm
 
     src = inspect.getsource(scheduler_cloud_feeder.scrape_and_push_once)
     assert 'if IS_CLOUD_ENV:' in src and 'KR 워커 전담' in src
-    assert 'items_needing_detail[:5]' in src
+    assert 'items_needing_detail[:6]' in src
+    assert 'random.uniform(8.0, 14.0)' in src
     assert 'asyncio.Semaphore(1 if name == "fmkorea"' in src
     assert 'record_fmkorea_430_cooldown(3600)' in src
+
+
+@pytest.mark.asyncio
+async def test_fmkorea_kr_detail_cap_6_and_carryover_once_with_cloud_skip(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    import backend.scheduler.cloud_feeder as cf
+    import backend.scrapers.fmkorea_scraper as fm_mod
+
+    cf._SEEN_DETAIL_CACHE.clear()
+    monkeypatch.setattr(cf, "IS_CLOUD_ENV", False)
+    monkeypatch.setattr(cf, "_CACHE_FILE", str(tmp_path / "seen_cache.json"))
+    monkeypatch.setattr(cf, "_FMKOREA_COOLDOWN_FILE", str(tmp_path / "fm_cd.json"))
+    monkeypatch.setattr(cf, "_FMKOREA_POLL_STATE_FILE", str(tmp_path / "fm_poll.json"))
+    monkeypatch.setattr(cf, "is_fmkorea_poll_due", lambda now_ts=None: (True, 0))
+    monkeypatch.setattr(cf, "schedule_next_fmkorea_poll", lambda *a, **k: 1500)
+
+    # 펨코 외 타 커뮤니티 스킵 (fmkorea 단독 검증)
+    list_items_holder = {"items": []}
+    detail_calls = []
+    pushed_deals = []
+
+    class _FakeFmkoreaScraper:
+        list_url = "https://www.fmkorea.com/hotdeal"
+
+        def __init__(self, cid=6):
+            self.community_id = cid
+            self.platform_name = "펨코"
+            self._last_http_status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        async def fetch_html(self, url: str) -> str:
+            return "<ul></ul>"
+
+        async def parse_list(self, html: str) -> list[dict]:
+            return [dict(x) for x in list_items_holder["items"]]
+
+        async def run(self, url: str) -> list[dict]:
+            if "page=" in url and not url.endswith("page=1"):
+                return []
+            return [dict(x) for x in list_items_holder["items"]]
+
+        async def get_detail(self, url: str, full_title: str = "") -> dict:
+            detail_calls.append(url)
+            self._last_http_status = 200
+            item_id = url.rstrip("/").split("/")[-1]
+            return {
+                "ecommerce_link": f"https://www.lotteon.com/p/product/LO{item_id}",
+                "image_url": f"https://image.fmkorea.com/files/attach/new5/20261203/{item_id}_hd.jpg.webp",
+                "content_html": f"<p>상세본문 {item_id}</p>",
+                "is_closed": False,
+            }
+
+        async def fetch_og_image(self, url: str = "", fallback_title: str = "") -> str:
+            return ""
+
+    class _DummyResp:
+        def __init__(self, status_code=200, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def json(self):
+            return self._payload
+
+    class _FakeHttpxClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def get(self, url, **kw):
+            return _DummyResp(200, {"deals": []})
+
+        async def post(self, url, **kw):
+            body = kw.get("json") or {}
+            if "deals" in body:
+                for d in body["deals"]:
+                    pushed_deals.append(d)
+                return _DummyResp(200, {"processed": len(body["deals"])})
+            return _DummyResp(200, {"status": "ok"})
+
+    # scrape_and_push_once 내부 타 스크래퍼를 비워 펨코만 실행되도록 경량 더미 교체
+    class _EmptyOtherScraper:
+        list_url = "https://example.invalid/list"
+
+        def __init__(self, cid=1):
+            pass
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self, *a):
+            return None
+        async def fetch_html(self, url: str) -> str:
+            return ""
+        async def parse_list(self, html: str) -> list[dict]:
+            return []
+        async def run(self, url: str) -> list[dict]:
+            return []
+
+    import backend.scrapers.ppomppu_scraper as pp_mod
+    import backend.scrapers.quasarzone_scraper as qz_mod
+    import backend.scrapers.alippomppu_scraper as ali_mod
+    import backend.scrapers.ppomppu_overseas_scraper as po_mod
+    import backend.scrapers.ruliweb_scraper as ru_mod
+    import backend.scrapers.clien_scraper as cl_mod
+    import backend.scrapers.bbasak_domestic_scraper as bd_mod
+    import backend.scrapers.bbasak_overseas_scraper as bo_mod
+    import backend.scrapers.bbasak_parenting_scraper as bp_mod
+    import backend.scrapers.dealbada_scraper as db_mod
+    import backend.scrapers.eomisae_scraper as eo_mod
+    import backend.scrapers.coolenjoy_scraper as co_mod
+    import backend.scrapers.arcalive_scraper as ar_mod
+
+    monkeypatch.setattr(fm_mod, "FmkoreaScraper", _FakeFmkoreaScraper)
+    for mod, cls_name in (
+        (pp_mod, "PpomppuScraper"),
+        (qz_mod, "QuasarzoneScraper"),
+        (ali_mod, "AlippomppuScraper"),
+        (po_mod, "PpomppuOverseasScraper"),
+        (ru_mod, "RuliwebScraper"),
+        (cl_mod, "ClienScraper"),
+        (bd_mod, "BbasakDomesticScraper"),
+        (bo_mod, "BbasakOverseasScraper"),
+        (bp_mod, "BbasakParentingScraper"),
+        (db_mod, "DealbadaScraper"),
+        (eo_mod, "EomisaeScraper"),
+        (co_mod, "CoolenjoyScraper"),
+        (ar_mod, "ArcaliveScraper"),
+    ):
+        monkeypatch.setattr(mod, cls_name, _EmptyOtherScraper)
+
+    import httpx as real_httpx
+    monkeypatch.setattr(real_httpx, "AsyncClient", _FakeHttpxClient)
+    monkeypatch.setattr(cf, "_preload_existing_urls", AsyncMock(return_value=None))
+    monkeypatch.setattr(cf, "_fetch_jsmon_and_hotgusa_enrichment", AsyncMock(return_value={}))
+    monkeypatch.setattr(cf, "_save_local_seen_cache", lambda: None)
+    monkeypatch.setattr(cf.asyncio, "sleep", AsyncMock(return_value=None))
+
+    def _mk_fm(idx: int):
+        return {
+            "url": f"https://www.fmkorea.com/10629000{idx:02d}",
+            "title": f"펨코 테스트 딜 {idx}",
+            "price": 15000,
+            "currency": "KRW",
+            "shop_name": "롯데온",
+            "image_url": f"https://image.fmkorea.com/filesn/cache/thumb/20261203/{idx}_70x50.crop.webp",
+            "ecommerce_link": "",
+            "is_closed": False,
+        }
+
+    # Cycle 1: 신규 8건 -> 상한 6건만 상세 호출, 나머지 2건(07, 08)은 detail_retry_count=0 이월 대기
+    list_items_holder["items"] = [_mk_fm(i) for i in range(1, 9)]
+    await cf.scrape_and_push_once()
+    assert len(detail_calls) == 6
+    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(1, 7)]
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 0
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900008")]["detail_retry_count"] == 0
+
+    # Cycle 2: 신규 6건(09~14) + 이월 후보(07, 08) 동시 존재 -> 신규 6건 최우선 소진, 07·08 밀려서 기회 보존(retry=0)
+    detail_calls.clear()
+    list_items_holder["items"] = [_mk_fm(i) for i in range(9, 15)] + [_mk_fm(7), _mk_fm(8)]
+    await cf.scrape_and_push_once()
+    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(9, 15)]
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 0
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900008")]["detail_retry_count"] == 0
+
+    # Cycle 3: 신규 3건(15~17) + 이월 후보(07, 08) -> 신규 3건 먼저 + 남는 슬롯에 07·08 1회 이월 보강(총 5건)
+    detail_calls.clear()
+    list_items_holder["items"] = [_mk_fm(i) for i in range(15, 18)] + [_mk_fm(7), _mk_fm(8)]
+    await cf.scrape_and_push_once()
+    assert detail_calls == (
+        [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(15, 18)]
+        + ["https://www.fmkorea.com/1062900007", "https://www.fmkorea.com/1062900008"]
+    )
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 1
+    assert "LO1062900007" in cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["ecommerce_link"]
+
+    # Cycle 4: IS_CLOUD_ENV=True면 펨코 0회 완전 스킵
+    detail_calls.clear()
+    monkeypatch.setattr(cf, "IS_CLOUD_ENV", True)
+    list_items_holder["items"] = [_mk_fm(18)]
+    await cf.scrape_and_push_once()
+    assert detail_calls == []
+    cf._SEEN_DETAIL_CACHE.clear()
 
 
 @pytest.mark.asyncio
