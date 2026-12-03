@@ -12,6 +12,10 @@ import TermsPage from "@/app/terms/page";
 import PrivacyPage from "@/app/privacy/page";
 import HeaderMoreMenu from "@/app/components/HeaderMoreMenu";
 import {
+  formatDisplayShippingFee,
+  getProxyImageUrl,
+} from "@/app/lib/utils";
+import {
   checkTossLoginIntegrated,
   clearTossSessionToken,
   disconnectTossLogin,
@@ -704,5 +708,92 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(screen.queryByText(/300원/)).toBeNull();
     expect(screen.queryByText(/페이백/)).toBeNull();
     privacyView.unmount();
+  });
+
+  it("bbasak.com 썸네일은 백엔드 이미지 프록시로 직행하고 '정보 없음'/'확인 필요' 배송비 문자열은 숨긴다", async () => {
+    installTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    localStorage.setItem("insightdeal_toss_session_token", "existing_sess_token");
+    expect(
+      getProxyImageUrl("https://bbasak.com/data_new/file/bbasak1/sample.jpg")
+    ).toContain("/api/proxy-image?url=https%3A%2F%2Fbbasak.com");
+    expect(formatDisplayShippingFee("정보 없음")).toBeNull();
+    expect(formatDisplayShippingFee("확인 필요")).toBeNull();
+    expect(formatDisplayShippingFee("무료배송")).toBe("무료배송");
+
+    installHomeAndTossFetchMock({ keywordMissionClaimed: true });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/toss/me")) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            keyword_mission_claimed: true,
+            keyword_mission_reward_krw: 5,
+            payback_min_order_krw: 10000,
+            payback_reward_krw: 300,
+            pending_count: 0,
+            paid_total_krw: 0,
+            claims: [],
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/toss/payback/deals")) {
+        return new Response(
+          JSON.stringify({
+            deals: [
+              {
+                id: 9901,
+                title: "[빠삭] 애슐리 볶음밥 3종 세트",
+                price: 21800,
+                currency: "KRW",
+                shop_name: "지마켓",
+                shipping_fee: "정보 없음",
+                image_url: "https://bbasak.com/data_new/file/bbasak1/9901.jpg",
+                ecommerce_url: "https://item.gmarket.co.kr/Item?goodscode=9901",
+              },
+              {
+                id: 9902,
+                title: "[빠삭] 삼다수 2L",
+                price: 12000,
+                currency: "KRW",
+                shop_name: "쿠팡",
+                shipping_fee: "무료배송",
+                image_url: "https://cdn.example.com/ok.jpg",
+                ecommerce_url: "https://www.coupang.com/vp/products/9902",
+              },
+            ],
+            min_order_krw: 10000,
+            reward_krw: 300,
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/api/community/hot-deals") || url.includes("/api/deals")) {
+        return new Response(JSON.stringify({ deals: [], total_count: 0, has_more: false }), { status: 200 });
+      }
+      if (url.includes("/api/user/sync")) {
+        return new Response(JSON.stringify({ ok: true, wishlists: [], alerts: [] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    render(<Home />);
+    const shoppingTabBtn = await screen.findByRole("tab", { name: /토스쇼핑 특가/ });
+    fireEvent.click(shoppingTabBtn);
+
+    const dealsList = await screen.findByTestId("toss-payback-deals-list");
+    await waitFor(() => {
+      expect(screen.getByText("[빠삭] 애슐리 볶음밥 3종 세트")).toBeInTheDocument();
+    });
+
+    const imgs = dealsList.querySelectorAll("img.toss-payback-deal-thumb");
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0].getAttribute("src")).toContain(
+      "/api/proxy-image?url=https%3A%2F%2Fbbasak.com%2Fdata_new%2Ffile%2Fbbasak1%2F9901.jpg"
+    );
+    expect(dealsList).not.toHaveTextContent("정보 없음");
+    expect(dealsList).toHaveTextContent("무료배송");
   });
 });

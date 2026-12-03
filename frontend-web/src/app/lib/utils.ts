@@ -927,11 +927,39 @@ export const BLOCKED_COMMUNITY_DOMAINS = [
   "seorincomputer.co.kr",
   "ac.arca.live",
   "ac-o.arca.live",
+  "bbasak.com",
 ];
 
 export const isBlockedCommunityUrl = (url: string): boolean => {
   const lower = url.toLowerCase();
   return BLOCKED_COMMUNITY_DOMAINS.some((domain) => lower.includes(domain));
+};
+
+const _UNKNOWN_SHIPPING_VALUES = new Set([
+  "정보없음",
+  "확인필요",
+  "배송비확인",
+  "가격확인",
+  "미정",
+  "없음",
+  "null",
+  "undefined",
+  "none",
+  "n/a",
+  "-",
+  "--",
+]);
+
+export const formatDisplayShippingFee = (
+  raw: string | null | undefined
+): string | null => {
+  if (!raw) return null;
+  const decoded = decodeHtmlEntities(String(raw)).trim();
+  const compact = decoded.replace(/\s+/g, "").toLowerCase();
+  if (!decoded || _UNKNOWN_SHIPPING_VALUES.has(compact)) {
+    return null;
+  }
+  return decoded;
 };
 
 const _KAKAOCDN_LOWRES_RE =

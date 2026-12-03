@@ -165,14 +165,6 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
         return 0
 
     upgrades: list[dict] = []
-    fm_detail_attempts = 0
-    fm_rate_limited = False
-
-    from backend.scrapers.fmkorea_scraper import FmkoreaScraper
-    from backend.scripts.cloud_feeder import is_fmkorea_cooldown_active, record_fmkorea_430_cooldown
-
-    if is_fmkorea_cooldown_active()[0]:
-        fm_rate_limited = True
 
     async with _LaptopOgScraper("laptop_og", max_concurrent_requests=3) as scraper:
         for item in deals:
@@ -194,31 +186,12 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
             recovered_ecom = ecom_url
             recovered_body = ""
 
+            # 에펨코리아는 목록 전용 수집 원칙을 유지하기 위해 상세 페이지 OG 보강 요청을 생략
             if ecom_url:
                 try:
                     new_img = await scraper.fetch_og_image(ecom_url)
                 except Exception:
                     new_img = None
-            elif "fmkorea.com" in post_url.lower() and not fm_rate_limited and fm_detail_attempts < 2:
-                fm_detail_attempts += 1
-                try:
-                    async with FmkoreaScraper(7) as fm_sc:
-                        det = await fm_sc.get_detail(post_url, title)
-                        if getattr(fm_sc, "_last_http_status", None) in (429, 430):
-                            fm_rate_limited = True
-                            record_fmkorea_430_cooldown(3600)
-                        if isinstance(det, dict) and det:
-                            cand_ecom = (det.get("ecommerce_link") or "").strip()
-                            if cand_ecom:
-                                recovered_ecom = cand_ecom
-                            cand_img = (det.get("image_url") or "").strip()
-                            if cand_img and not _is_low_quality_or_missing_image(cand_img):
-                                new_img = cand_img
-                            elif recovered_ecom:
-                                new_img = await scraper.fetch_og_image(recovered_ecom)
-                            recovered_body = (det.get("content_html") or "").strip()
-                except Exception:
-                    pass
 
             if new_img and not _is_low_quality_or_missing_image(new_img) and new_img != item.get("image_url"):
                 community_name = _resolve_community_name(site_name, post_url)

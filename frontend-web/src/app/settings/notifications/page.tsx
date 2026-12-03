@@ -1565,7 +1565,7 @@ export default function NotificationSettingsPage() {
                   placeholder={
                     isTossMiniApp
                       ? '키워드 입력 (예: 제로콜라)'
-                      : '예: 제로콜라 :15000 / 아이폰 -케이스'
+                      : '예: 제로콜라 :15000 / -케이스'
                   }
                   aria-label="알림 키워드 입력"
                   style={{

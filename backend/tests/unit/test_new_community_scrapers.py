@@ -15,7 +15,9 @@ from backend.scheduler.cloud_feeder import (
     _extract_board_and_post_id,
     clear_fmkorea_430_cooldown,
     is_fmkorea_cooldown_active,
+    is_fmkorea_poll_due,
     record_fmkorea_430_cooldown,
+    schedule_next_fmkorea_poll,
 )
 from backend.scrapers.arcalive_scraper import ArcaliveScraper
 from backend.scrapers.bbasak_base_scraper import BbasakBaseScraper
@@ -575,6 +577,23 @@ def test_fmkorea_chrome_ua_and_cloud_feeder_cooldown_helpers(tmp_path, monkeypat
     clear_fmkorea_430_cooldown()
     assert not cooldown_file.exists()
     assert is_fmkorea_cooldown_active(now_ts=1050.0) == (False, 0)
+
+
+def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
+    poll_file = tmp_path / "fmkorea_poll_state.json"
+    monkeypatch.setattr(scheduler_cloud_feeder, "_FMKOREA_POLL_STATE_FILE", str(poll_file))
+    monkeypatch.setattr(scripts_cloud_feeder, "_FMKOREA_POLL_STATE_FILE", str(poll_file))
+
+    assert is_fmkorea_poll_due(now_ts=2000.0) == (True, 0)
+    delay = schedule_next_fmkorea_poll(now_ts=2000.0)
+    assert 120 <= delay <= 480
+    assert poll_file.exists()
+
+    due, wait_sec = is_fmkorea_poll_due(now_ts=2050.0)
+    assert due is False
+    assert wait_sec == delay - 50
+
+    assert is_fmkorea_poll_due(now_ts=2000.0 + delay + 1) == (True, 0)
 
 
 def test_deal_normalizer_gbp_parsing_and_formatting():

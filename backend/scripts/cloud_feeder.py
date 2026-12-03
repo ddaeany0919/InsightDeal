@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+import random
 import re
 import sys
 import time
@@ -171,6 +172,55 @@ def clear_fmkorea_430_cooldown() -> None:
             os.remove(_FMKOREA_COOLDOWN_FILE)
         except OSError:
             pass
+
+
+_FMKOREA_POLL_STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "fmkorea_poll_state.json")
+FMKOREA_POLL_MIN_SEC = max(120, int(os.environ.get("FMKOREA_POLL_MIN_SEC", "120") or "120"))
+FMKOREA_POLL_MAX_SEC = max(FMKOREA_POLL_MIN_SEC, int(os.environ.get("FMKOREA_POLL_MAX_SEC", "480") or "480"))
+
+
+def is_fmkorea_poll_due(now_ts: float | None = None) -> tuple[bool, int]:
+    """에펨코리아 2~8분(120~480초) 랜덤 폴링 주기 도래 여부 및 남은 대기 초 반환."""
+    now = time.time() if now_ts is None else float(now_ts)
+    if not os.path.exists(_FMKOREA_POLL_STATE_FILE):
+        return (True, 0)
+    try:
+        import json
+        with open(_FMKOREA_POLL_STATE_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        next_allowed_ts = float((data or {}).get("next_allowed_ts") or 0.0)
+        if next_allowed_ts > now:
+            return (False, int(next_allowed_ts - now))
+    except Exception:
+        pass
+    return (True, 0)
+
+
+def schedule_next_fmkorea_poll(
+    min_sec: int | None = None,
+    max_sec: int | None = None,
+    now_ts: float | None = None,
+) -> int:
+    """다음 에펨코리아 폴링 시각을 [min_sec, max_sec](기본 120~480초) 랜덤 간격으로 예약."""
+    import json
+    lo = max(120, FMKOREA_POLL_MIN_SEC if min_sec is None else int(min_sec))
+    hi = max(lo, FMKOREA_POLL_MAX_SEC if max_sec is None else int(max_sec))
+    delay = random.randint(lo, hi)
+    now = time.time() if now_ts is None else float(now_ts)
+    try:
+        os.makedirs(os.path.dirname(_FMKOREA_POLL_STATE_FILE), exist_ok=True)
+        with open(_FMKOREA_POLL_STATE_FILE, "w", encoding="utf-8") as f:
+            json.dump(
+                {
+                    "next_allowed_ts": now + float(delay),
+                    "scheduled_at": now,
+                    "delay_sec": delay,
+                },
+                f,
+            )
+    except Exception as exc:
+        logger.debug(f"[펨코] 다음 폴링 시각 저장 실패: {exc}")
+    return delay
 
 _LOW_QUALITY_IMG_TOKENS = (
     "filesn/cache/thumb",
@@ -556,7 +606,7 @@ async def scrape_and_push_once():
     today_start_utc_iso = today_start_kst.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
 
     targets = [
-        ("fmkorea", "펨코", "https://www.fmkorea.com/hotdeal", FmkoreaScraper, 6, 1 if IS_CLOUD_ENV else 2),
+        ("fmkorea", "펨코", "https://www.fmkorea.com/hotdeal", FmkoreaScraper, 6, 1),
         ("ppomppu", "뽐뿌", "https://www.ppomppu.co.kr/zboard/zboard.php?id=ppomppu", PpomppuScraper, 1, 1 if IS_CLOUD_ENV else 14),
         ("quasarzone", "퀘이사존", "https://quasarzone.com/bbs/qb_saleinfo", QuasarzoneScraper, 5, 1 if IS_CLOUD_ENV else 3),
         ("ali_ppomppu", "알리뽐뿌", "https://www.ppomppu.co.kr/zboard/zboard.php?id=ppomppu8", AlippomppuScraper, 4, 1 if IS_CLOUD_ENV else 5),
@@ -595,6 +645,12 @@ async def scrape_and_push_once():
                             error_detail=f"http_430_cooldown_{fm_rem}s",
                         )
                         return
+                    fm_due, fm_wait = is_fmkorea_poll_due()
+                    if not fm_due:
+                        logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 2~8분 분산) - 이번 사이클 건너뜀")
+                        return
+                    next_delay = schedule_next_fmkorea_poll()
+                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (2~8분 분산, 목록 전용)")
                 try:
                     sc = scraper_cls(concurrency)
                     async with sc:
@@ -932,16 +988,14 @@ async def scrape_and_push_once():
                                     ("ruliweb.com" in item_url)
                                     and bool(re.search(r"(?:\.{2,}|…)\s*$", cached_title_str))
                                 )
-                                is_fmkorea_lowres_cache = (
-                                    "fmkorea.com" in item_url
-                                    and _is_low_quality_image_url(cached_img_str)
-                                )
+                                is_fmkorea_lowres_cache = False  # 에펨코리아는 목록 전용 수집으로 상세 재요청 비활성화
                                 is_short_ruli_cool_cache = (
                                     ("ruliweb.com" in item_url or "coolenjoy.net" in item_url)
                                     and (len(cached_html_str) < 100 or "출처: 쿨엔조이" in cached_html_str)
                                 )
                                 is_truncated_on_local = (
                                     (not IS_CLOUD_ENV)
+                                    and name != "fmkorea"
                                     and (
                                         cached_title_str.endswith("...")
                                         or "<p>출처:" in cached_html_str
@@ -952,9 +1006,10 @@ async def scrape_and_push_once():
                                 )
                                 retry_count = int(cached_detail.get("detail_retry_count") or 0)
                                 last_attempt_ts = float(cached_detail.get("detail_last_attempt_ts") or 0.0)
-                                max_retry_cap = 6 if is_fmkorea_lowres_cache else 2
+                                max_retry_cap = 2
                                 can_retry_truncated = (
-                                    retry_count < max_retry_cap
+                                    name != "fmkorea"
+                                    and retry_count < max_retry_cap
                                     and (time.time() - last_attempt_ts) >= 1800
                                     and not is_relay_blocked(item_url)[0]
                                 )
@@ -1078,6 +1133,10 @@ async def scrape_and_push_once():
                             if is_multi_title or item_title.strip().endswith("..."):
                                 need_detail = True
 
+                            if name == "fmkorea" or "fmkorea.com" in item_url:
+                                # 에펨코리아는 목록(1페이지) 전용 수집으로 상세 요청 0회 고정
+                                need_detail = False
+
                             if need_detail:
                                 items_needing_detail.append(item)
                             else:
@@ -1090,7 +1149,7 @@ async def scrape_and_push_once():
                                 if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url"))
                                 else 1
                             )
-                            target_details = items_needing_detail[:15] if IS_CLOUD_ENV else (items_needing_detail[:3] if name == "fmkorea" else items_needing_detail)
+                            target_details = [] if name == "fmkorea" else (items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail)
                             detail_sem = asyncio.Semaphore(1 if name == "fmkorea" else (3 if IS_CLOUD_ENV else 5))
                             fm_rate_limited = False
 

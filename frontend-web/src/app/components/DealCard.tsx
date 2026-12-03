@@ -6,9 +6,9 @@ import type { Deal, DealSource } from "../lib/types";
 import {
   computeShippingTotal,
   computeUnitPriceBadge,
-  decodeHtmlEntities,
   estimateKrwFromForeign,
   extractPaymentConditionBadge,
+  formatDisplayShippingFee,
   formatPrice,
   formatRelativeTimeKo,
   getOptionSources,
@@ -144,9 +144,7 @@ export default function DealCard({
   });
   const titleWithoutShop = stripLeadingShopBracket(deal.title, shopBadge);
   const { cleanTitle: displayTitle } = stripPromoPrefixForDisplay(titleWithoutShop);
-  const displayShipping = deal.shipping_fee
-    ? decodeHtmlEntities(deal.shipping_fee)
-    : null;
+  const displayShipping = formatDisplayShippingFee(deal.shipping_fee);
   const formattedPriceRaw = deal.isFree
     ? "0원 (무료)"
     : formatPrice(deal.price, deal.currency, deal.title);

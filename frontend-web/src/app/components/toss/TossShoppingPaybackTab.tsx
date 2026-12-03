@@ -16,6 +16,7 @@ import {
 } from "../../lib/tossBridge";
 import {
   decodeHtmlEntities,
+  formatDisplayShippingFee,
   formatPrice,
   getProxyImageUrl,
   tryApplyFallbackProxyImage,
@@ -272,11 +273,14 @@ export default function TossShoppingPaybackTab({
                         <strong className="toss-payback-deal-price">
                           {priceText || "가격 확인"}
                         </strong>
-                        {deal.shipping_fee ? (
-                          <span className="toss-payback-deal-shipping">
-                            {deal.shipping_fee}
-                          </span>
-                        ) : null}
+                        {(() => {
+                          const shippingText = formatDisplayShippingFee(deal.shipping_fee);
+                          return shippingText ? (
+                            <span className="toss-payback-deal-shipping">
+                              {shippingText}
+                            </span>
+                          ) : null;
+                        })()}
                       </div>
                       <button
                         type="button"
