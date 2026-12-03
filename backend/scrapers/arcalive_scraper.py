@@ -250,7 +250,12 @@ class ArcaliveScraper(AsyncBaseScraper):
             return {"is_closed": True}
 
         soup = self._parse_soup(html)
-        is_closed = bool(soup.select_one(".title-row .close-deal, .close-deal, .deal-close"))
+        # 하단 채널 목록의 다른 게시글(.deal-close)에 오탐 매칭되지 않도록 현재 글 헤더(.title-row) 내부로 스코프 제한
+        is_closed = bool(
+            soup.select_one(
+                ".article-head .title-row.close-deal, .article-head .title-row .close-deal, .title-row.close-deal, .title-row .close-deal"
+            )
+        )
 
         # 제목 및 카테고리
         parsed_title = full_title

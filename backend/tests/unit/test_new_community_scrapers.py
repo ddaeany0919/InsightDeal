@@ -362,6 +362,39 @@ async def test_arcalive_get_detail_unwraps_unsafelink_options_closed_and_priorit
 
 
 @pytest.mark.asyncio
+async def test_arcalive_get_detail_ignores_bottom_list_deal_close():
+    open_detail_html = """
+    <html>
+      <body>
+        <div class="title-row">
+          <div class="title">
+            <span class="category-badge">식품</span>
+            [롯데온] 단감 10kg 랜덤과 (9,040원/무료)
+          </div>
+        </div>
+        <div class="article-info"><time datetime="2026-12-03T07:12:07.000Z"></time></div>
+        <div class="fr-view article-content"><p>신선한 단감입니다.</p></div>
+        <div class="list-table">
+          <div class="vrow hybrid">
+            <div class="vrow-top deal deal-close">
+              <a class="title hybrid-title" href="/b/hotdeal/191045938">하단 목록의 다른 종료 딜</a>
+            </div>
+          </div>
+        </div>
+      </body>
+    </html>
+    """
+    sc = ArcaliveScraper()
+
+    async def fake_fetch(_url):
+        return open_detail_html
+
+    sc.fetch_html = fake_fetch
+    detail = await sc.get_detail("https://arca.live/b/hotdeal/191073831", "[롯데온] 단감 10kg 랜덤과")
+    assert detail["is_closed"] is False
+
+
+@pytest.mark.asyncio
 async def test_coolenjoy_get_detail_unwraps_link2_redirect_and_prefers_real_mall_over_kakao():
     detail_html = """
     <h1 id="bo_v_title"><span class="bo_v_cate">가전 |</span> [쿠팡] 게이밍 헤드셋 특가</h1>
