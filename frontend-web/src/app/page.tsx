@@ -42,6 +42,8 @@ import {
   normalizePriceRange,
 } from "./lib/utils";
 import {
+  fetchTossMe,
+  getStoredTossSessionToken,
   hasTossBridge,
   isTossMiniAppEnv,
   logTossScreen,
@@ -50,6 +52,9 @@ import {
   maybeShowTossInterstitialOnDetailClose,
   requestTossPushAgreement,
   syncTossAnonymousKeyToBackend,
+  type TossAppLoginResult,
+  type TossKeywordMissionResponse,
+  type TossMeResponse,
 } from "./lib/tossBridge";
 
 import PrivacyModal from "./components/PrivacyModal";
@@ -63,6 +68,8 @@ import DealCard from "./components/DealCard";
 import FeedbackModal from "./components/FeedbackModal";
 import TossAdBanner from "./components/TossAdBanner";
 import HomeKeywordOnboardingBanner from "./components/HomeKeywordOnboardingBanner";
+import TossKeywordMissionCard from "./components/toss/TossKeywordMissionCard";
+import TossShoppingPaybackTab from "./components/toss/TossShoppingPaybackTab";
 import RecentDealsTray from "./components/RecentDealsTray";
 import HeaderSearchPopover from "./components/HeaderSearchPopover";
 import HeaderMoreMenu from "./components/HeaderMoreMenu";
@@ -272,6 +279,9 @@ export default function Home() {
   const [isTossMiniApp, setIsTossMiniApp] = useState(
     process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true"
   );
+  const [activeTossTab, setActiveTossTab] = useState<"feed" | "payback">("feed");
+  const [tossMe, setTossMe] = useState<TossMeResponse | null>(null);
+  const [tossMissionClaimed, setTossMissionClaimed] = useState(false);
 
   const [hasMore, setHasMore] = useState(true);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
@@ -589,6 +599,98 @@ export default function Home() {
       toastTimerRef.current = null;
     }, 2500);
   }, []);
+
+  const refreshTossMe = useCallback(
+    async (
+      sessionTokenOverride?: string | null
+    ): Promise<TossMeResponse | null> => {
+      if (!isTossMiniApp && !isTossMiniAppEnv()) return null;
+      const token = (
+        sessionTokenOverride ??
+        getStoredTossSessionToken() ??
+        ""
+      ).trim();
+      if (!token) {
+        setTossMe(null);
+        return null;
+      }
+      const me = await fetchTossMe(token);
+      setTossMe(me);
+      if (me?.keyword_mission_claimed) {
+        setTossMissionClaimed(true);
+      }
+      return me;
+    },
+    [isTossMiniApp]
+  );
+
+  const handleTossLoginSuccess = useCallback(
+    (loginRes: TossAppLoginResult) => {
+      if (loginRes.keywordMissionClaimed) {
+        setTossMissionClaimed(true);
+      }
+      if (loginRes.sessionToken) {
+        void refreshTossMe(loginRes.sessionToken);
+      }
+    },
+    [refreshTossMe]
+  );
+
+  const handleTossMissionClaimed = useCallback(
+    (_keyword: string, _res: TossKeywordMissionResponse) => {
+      void _keyword;
+      void _res;
+      setTossMissionClaimed(true);
+      void refreshTossMe();
+    },
+    [refreshTossMe]
+  );
+
+  const handleTossMissionKeywordRegistered = useCallback((cleanKw: string) => {
+    if (typeof window !== "undefined") {
+      let parsed: { id: string; keyword: string; is_active?: boolean }[] = [];
+      try {
+        const saved = localStorage.getItem("insightdeal_web_keywords");
+        const rawParsed = saved ? JSON.parse(saved) : [];
+        if (Array.isArray(rawParsed)) {
+          parsed = rawParsed;
+        }
+      } catch {
+        parsed = [];
+      }
+      const alreadySaved = parsed.some(
+        (k) =>
+          String(k.keyword || "").trim().toLowerCase() ===
+          cleanKw.toLowerCase()
+      );
+      const updated = alreadySaved
+        ? parsed
+        : [
+            ...parsed,
+            { id: Date.now().toString(), keyword: cleanKw, is_active: true },
+          ];
+      if (!alreadySaved) {
+        try {
+          localStorage.setItem(
+            "insightdeal_web_keywords",
+            JSON.stringify(updated)
+          );
+        } catch {}
+      }
+      setRegisteredKeywords(
+        updated
+          .map((k) => String(k.keyword || "").trim())
+          .filter((k) => k.length > 0)
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isTossMiniApp) return;
+    if (getStoredTossSessionToken()) {
+      void refreshTossMe();
+    }
+  }, [isTossMiniApp, refreshTossMe]);
 
   const handleInstallApp = async () => {
     if (deferredPrompt) {
@@ -1995,6 +2097,9 @@ export default function Home() {
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (activeTossTab !== "feed") {
+      setActiveTossTab("feed");
+    }
     clearSearchDebounce();
     isComposingRef.current = false;
     const trimmed = searchQuery.trim();
@@ -3371,7 +3476,54 @@ export default function Home() {
         <section style={{ padding: "4px 0 80px 0" }}>
           <h1 className="sr-only">실시간 핫딜 모아보기</h1>
 
-          <div className="category-action-bar">
+          {isTossMiniApp && (
+            <div
+              className="toss-mode-tabs"
+              role="tablist"
+              aria-label="얼만데 토스 미니앱 메뉴"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTossTab === "feed"}
+                onClick={() => {
+                  setActiveTossTab("feed");
+                  logTossScreen("home_feed_view", { tab: "실시간 핫딜" });
+                }}
+                className={`toss-mode-tab ${activeTossTab === "feed" ? "is-active" : ""}`}
+              >
+                <span>실시간 핫딜</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeTossTab === "payback"}
+                onClick={() => {
+                  setActiveTossTab("payback");
+                  logTossScreen("toss_shopping_payback_view");
+                  if (getStoredTossSessionToken()) {
+                    void refreshTossMe();
+                  }
+                }}
+                className={`toss-mode-tab ${activeTossTab === "payback" ? "is-active" : ""}`}
+              >
+                <span>토스쇼핑 300원</span>
+                <span className="toss-mode-tab__pill">+300원</span>
+              </button>
+            </div>
+          )}
+
+          {isTossMiniApp && activeTossTab === "payback" ? (
+            <TossShoppingPaybackTab
+              isTossMiniApp={isTossMiniApp}
+              tossMe={tossMe}
+              onRefreshMe={refreshTossMe}
+              onLoginSuccess={handleTossLoginSuccess}
+              onShowToast={showToast}
+            />
+          ) : (
+            <>
+              <div className="category-action-bar">
             <CategoryTabSlider
               categories={categories}
               selectedCategories={selectedCategories}
@@ -3490,6 +3642,17 @@ export default function Home() {
                 <span>초기화</span>
               </button>
             </div>
+          )}
+
+          {isTossMiniApp && (
+            <TossKeywordMissionCard
+              isTossMiniApp={isTossMiniApp}
+              missionClaimed={tossMissionClaimed}
+              onLoginSuccess={handleTossLoginSuccess}
+              onMissionClaimed={handleTossMissionClaimed}
+              onKeywordRegistered={handleTossMissionKeywordRegistered}
+              onShowToast={showToast}
+            />
           )}
 
           <RecentDealsTray
@@ -3868,6 +4031,8 @@ export default function Home() {
                 </div>
               )}
             </div>
+          )}
+            </>
           )}
         </section>
 
