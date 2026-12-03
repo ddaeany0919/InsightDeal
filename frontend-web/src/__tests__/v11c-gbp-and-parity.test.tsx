@@ -8,6 +8,9 @@ import {
   estimateKrwFromForeign,
   extractPriceFromTitle,
   formatPrice,
+  getFallbackProxyImageUrl,
+  getProxyImageUrl,
+  isLowresFmkoreaThumbUrl,
 } from "@/app/lib/utils";
 
 describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문구 분기", () => {
@@ -60,5 +63,19 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
     const dialog = screen.getByRole("dialog");
     expect(dialog).toHaveTextContent(/백업하고 복원하세요/);
     expect(dialog).not.toHaveTextContent(/안드로이드 앱/);
+  });
+
+  it("펨코 _70x50.crop.webp 초저화질 썸네일은 빈 문자열로 반환해 브랜드 플레이스홀더를 표시하고 고화질 URL은 유지한다", () => {
+    const lowres =
+      "https://image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=202612";
+    const hd =
+      "https://image.fmkorea.com/files/attach/new5/20261201/10612871171_hd.jpg.webp";
+
+    expect(isLowresFmkoreaThumbUrl(lowres)).toBe(true);
+    expect(getProxyImageUrl(lowres)).toBe("");
+    expect(getFallbackProxyImageUrl(lowres)).toBe("");
+
+    expect(isLowresFmkoreaThumbUrl(hd)).toBe(false);
+    expect(getProxyImageUrl(hd)).toContain("10612871171_hd.jpg.webp");
   });
 });

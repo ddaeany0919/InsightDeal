@@ -586,7 +586,7 @@ def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
 
     assert is_fmkorea_poll_due(now_ts=2000.0) == (True, 0)
     delay = schedule_next_fmkorea_poll(now_ts=2000.0)
-    assert 120 <= delay <= 480
+    assert 1200 <= delay <= 1800
     assert poll_file.exists()
 
     due, wait_sec = is_fmkorea_poll_due(now_ts=2050.0)
@@ -594,6 +594,42 @@ def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
     assert wait_sec == delay - 50
 
     assert is_fmkorea_poll_due(now_ts=2000.0 + delay + 1) == (True, 0)
+
+
+@pytest.mark.asyncio
+async def test_fmkorea_parse_list_drops_lowres_70x50_thumb_and_cloud_skips_fmkorea():
+    import inspect
+
+    sc = FmkoreaScraper(community_id=6)
+    list_html = """
+    <ul>
+      <li class="li">
+        <img class="thumb" src="//image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=202612" />
+        <a class="hotdeal_var8" href="/10621452216">저당 현미곤약밥 150g 30개 <span class="comment_count">[5]</span></a>
+        <div class="hotdeal_info">
+          <span>쇼핑몰: <span class="strong">쿠팡</span></span>
+          <span>가격: <span class="strong">25,900원</span></span>
+          <span>배송비: <span class="strong">무료</span></span>
+        </div>
+      </li>
+      <li class="li">
+        <img class="thumb" src="//image.fmkorea.com/files/attach/new5/20261203/999_hd.jpg.webp" />
+        <a class="hotdeal_var8" href="/10621459999">고화질 테스트 상품 <span class="comment_count">[2]</span></a>
+        <div class="hotdeal_info">
+          <span>쇼핑몰: <span class="strong">지마켓</span></span>
+          <span>가격: <span class="strong">15,000원</span></span>
+          <span>배송비: <span class="strong">무료</span></span>
+        </div>
+      </li>
+    </ul>
+    """
+    items = await sc.parse_list(list_html)
+    assert len(items) == 2
+    assert items[0]["image_url"] == ""
+    assert items[1]["image_url"] == "https://image.fmkorea.com/files/attach/new5/20261203/999_hd.jpg.webp"
+
+    src = inspect.getsource(scheduler_cloud_feeder.scrape_and_push_once)
+    assert 'if IS_CLOUD_ENV:' in src and 'KR 워커 전담' in src
 
 
 @pytest.mark.asyncio

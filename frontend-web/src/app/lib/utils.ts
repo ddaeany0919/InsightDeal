@@ -980,6 +980,17 @@ export const formatDisplayShippingFee = (
 const _KAKAOCDN_LOWRES_RE =
   /^(https?:\/\/search\d*\.kakaocdn\.net\/argon\/)(?:130x130(?:_\d+_[a-zA-Z0-9]+)?|200x200(?:_\d+_[a-zA-Z0-9]+)?|320x320(?:_\d+_[a-zA-Z0-9]+)?|0x\d+(?:_\d+_[a-zA-Z0-9]+)?|656x0(?:_\d+_[a-zA-Z0-9]+)?)(\/[^?\s]+)/i;
 
+export const isLowresFmkoreaThumbUrl = (url: string): boolean => {
+  const low = (url || "").toLowerCase();
+  if (!low.includes("fmkorea.com")) return false;
+  return (
+    low.includes("_70x50") ||
+    low.includes("crop.webp") ||
+    low.includes("filesn/cache/thumb") ||
+    low.includes("modules/document/thumb.php")
+  );
+};
+
 export const upgradeLowresImageUrl = (url: string): string => {
   if (!url) return url;
   return url.replace(
@@ -995,7 +1006,7 @@ export const getProxyImageUrl = (
   void options;
   if (!url) return "";
   const trimmed = upgradeLowresImageUrl(url.trim());
-  if (!trimmed) return "";
+  if (!trimmed || isLowresFmkoreaThumbUrl(trimmed)) return "";
 
   if (
     trimmed.startsWith("/api/proxy-image") ||
@@ -1025,7 +1036,7 @@ export const getFallbackProxyImageUrl = (
 ): string => {
   if (!rawUrl) return "";
   const trimmed = upgradeLowresImageUrl(rawUrl.trim());
-  if (!trimmed) return "";
+  if (!trimmed || isLowresFmkoreaThumbUrl(trimmed)) return "";
   if (
     trimmed.startsWith("/api/proxy-image") ||
     trimmed.startsWith("/api/image-proxy") ||

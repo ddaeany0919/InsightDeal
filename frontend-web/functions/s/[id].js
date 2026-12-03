@@ -68,7 +68,15 @@ function cleanDisplayShippingFee(raw) {
 
 function resolveProxyOgImage(imageUrl, backendOrigin, siteOrigin) {
   const raw = String(imageUrl || "").trim();
-  if (!/^https?:\/\//i.test(raw)) {
+  const low = raw.toLowerCase();
+  if (
+    !/^https?:\/\//i.test(raw) ||
+    (low.includes("fmkorea.com") &&
+      (low.includes("_70x50") ||
+        low.includes("crop.webp") ||
+        low.includes("filesn/cache/thumb") ||
+        low.includes("modules/document/thumb.php")))
+  ) {
     return `${siteOrigin}/brand-logo.png`;
   }
   if (raw.startsWith("https://") && /quasarzone\.com/i.test(raw)) {

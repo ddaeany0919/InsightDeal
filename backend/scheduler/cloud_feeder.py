@@ -175,12 +175,12 @@ def clear_fmkorea_430_cooldown() -> None:
 
 
 _FMKOREA_POLL_STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "fmkorea_poll_state.json")
-FMKOREA_POLL_MIN_SEC = max(120, int(os.environ.get("FMKOREA_POLL_MIN_SEC", "120") or "120"))
-FMKOREA_POLL_MAX_SEC = max(FMKOREA_POLL_MIN_SEC, int(os.environ.get("FMKOREA_POLL_MAX_SEC", "480") or "480"))
+FMKOREA_POLL_MIN_SEC = max(120, int(os.environ.get("FMKOREA_POLL_MIN_SEC", "1200") or "1200"))
+FMKOREA_POLL_MAX_SEC = max(FMKOREA_POLL_MIN_SEC, int(os.environ.get("FMKOREA_POLL_MAX_SEC", "1800") or "1800"))
 
 
 def is_fmkorea_poll_due(now_ts: float | None = None) -> tuple[bool, int]:
-    """에펨코리아 2~8분(120~480초) 랜덤 폴링 주기 도래 여부 및 남은 대기 초 반환."""
+    """에펨코리아 20~30분(1200~1800초) 랜덤 폴링 주기 도래 여부 및 남은 대기 초 반환."""
     now = time.time() if now_ts is None else float(now_ts)
     if not os.path.exists(_FMKOREA_POLL_STATE_FILE):
         return (True, 0)
@@ -201,7 +201,7 @@ def schedule_next_fmkorea_poll(
     max_sec: int | None = None,
     now_ts: float | None = None,
 ) -> int:
-    """다음 에펨코리아 폴링 시각을 [min_sec, max_sec](기본 120~480초) 랜덤 간격으로 예약."""
+    """다음 에펨코리아 폴링 시각을 [min_sec, max_sec](기본 1200~1800초) 랜덤 간격으로 예약."""
     import json
     lo = max(120, FMKOREA_POLL_MIN_SEC if min_sec is None else int(min_sec))
     hi = max(lo, FMKOREA_POLL_MAX_SEC if max_sec is None else int(max_sec))
@@ -632,6 +632,9 @@ async def scrape_and_push_once():
             name, display_name, base_url, scraper_cls, concurrency, max_pages = target
             async with community_sem:
                 if name == "fmkorea":
+                    if IS_CLOUD_ENV:
+                        logger.info(f"⏭️ [{display_name}] 클라우드(해외 IP) 환경에서는 펨코 수집 생략 (KR 워커 전담)")
+                        return
                     fm_cd, fm_rem = is_fmkorea_cooldown_active()
                     if fm_cd:
                         logger.info(f"⏳ [{display_name}] HTTP 430 쿨다운 활성 중 ({fm_rem}초 남음) - 이번 사이클 건너뜀")
@@ -647,10 +650,14 @@ async def scrape_and_push_once():
                         return
                     fm_due, fm_wait = is_fmkorea_poll_due()
                     if not fm_due:
-                        logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 2~8분 분산) - 이번 사이클 건너뜀")
+                        logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 20~30분 분산) - 이번 사이클 건너뜀")
                         return
                     next_delay = schedule_next_fmkorea_poll()
-                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (2~8분 분산, 목록 전용)")
+                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 목록 전용)")
+                    if not os.environ.get("PYTEST_CURRENT_TEST"):
+                        jitter_sec = random.uniform(5.0, 45.0)
+                        logger.info(f"⏳ [{display_name}] 요청 시각 분산 지터 {jitter_sec:.1f}초 대기 후 목록 조회")
+                        await asyncio.sleep(jitter_sec)
                 try:
                     sc = scraper_cls(concurrency)
                     async with sc:
