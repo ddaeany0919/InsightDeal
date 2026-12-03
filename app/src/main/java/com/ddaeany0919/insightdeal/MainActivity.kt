@@ -549,10 +549,20 @@ fun BottomNavigationBar(navController: androidx.navigation.NavController, homeVi
                         )
                     },
                     label = {
+                        val density = androidx.compose.ui.platform.LocalDensity.current
+                        val cappedFontScale = density.fontScale.coerceAtMost(1.25f)
+                        val baseSize = MaterialTheme.typography.labelSmall.fontSize.value
+                        val adjustedSizeSp = androidx.compose.ui.unit.TextUnit(
+                            value = (baseSize * (cappedFontScale / density.fontScale.coerceAtLeast(1f))),
+                            type = androidx.compose.ui.unit.TextUnitType.Sp
+                        )
                         Text(
                             text = item.title,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            style = MaterialTheme.typography.labelSmall
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = adjustedSizeSp),
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                         )
                     },
                     selected = selected,

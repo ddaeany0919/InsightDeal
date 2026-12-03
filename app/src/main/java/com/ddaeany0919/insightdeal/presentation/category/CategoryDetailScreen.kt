@@ -115,7 +115,8 @@ fun CategoryDetailScreen(
                                         val isCommunityPost = listOf(
                                             "ppomppu.co.kr", "fmkorea.com", "quasarzone.com",
                                             "ruliweb.com", "clien.net", "bbasak.com",
-                                            "dealbada.com", "eomisae.co.kr", "coolenjoy.net"
+                                            "dealbada.com", "eomisae.co.kr", "coolenjoy.net",
+                                            "arca.live"
                                         ).any { lowerUrl.contains(it) }
                                         if (isCommunityPost) {
                                             val finalUrl = if (url.startsWith("http")) url else "https://$url"

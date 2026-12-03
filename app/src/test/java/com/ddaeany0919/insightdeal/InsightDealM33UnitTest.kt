@@ -388,16 +388,18 @@ class InsightDealM33UnitTest {
     @Test
     fun categoryCatalog_and_filterState_alignWith15CategoriesAnd11Sources() {
         assertEquals(15, CategoryCatalog.STANDARD_CATEGORIES.size)
-        assertEquals(14, CategoryCatalog.STANDARD_SOURCES.size)
+        assertEquals(15, CategoryCatalog.STANDARD_SOURCES.size)
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("전체"))
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("뽐뿌해외"))
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("빠삭육아"))
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("딜바다"))
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("어미새"))
         assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("쿨엔조이"))
+        assertTrue(CategoryCatalog.STANDARD_SOURCES.contains("아카라이브"))
         assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("뽐뿌해외"))
         assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("빠삭육아"))
         assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("쿨엔조이"))
+        assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("아카라이브"))
 
         // 레거시 별칭 정규화
         assertEquals("해외직구", CategoryCatalog.normalizeCategoryKey("여행.해외핫딜"))

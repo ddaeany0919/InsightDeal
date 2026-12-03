@@ -35,6 +35,7 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
@@ -578,6 +579,7 @@ fun HomeScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(top = 8.dp)
                 ) {
                     Text(
@@ -761,7 +763,8 @@ fun HomeScreen(
             val isCommunityPost = listOf(
                 "ppomppu.co.kr", "fmkorea.com", "quasarzone.com",
                 "ruliweb.com", "clien.net", "bbasak.com",
-                "dealbada.com", "eomisae.co.kr", "coolenjoy.net"
+                "dealbada.com", "eomisae.co.kr", "coolenjoy.net",
+                "arca.live"
             ).any { lowerUrl.contains(it) }
 
             if (isCommunityPost) {
@@ -960,6 +963,9 @@ fun HomeScreen(
                                             ),
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .semantics {
+                                                    contentDescription = "핫딜 검색 입력"
+                                                }
                                                 .onFocusChanged { focusState ->
                                                     if (focusState.isFocused) {
                                                         showSearchPopover = true
@@ -1242,11 +1248,16 @@ fun HomeScreen(
 
                         // 알림 내역 아이콘 + 배지
                         val alertsCount = notificationAlerts.size
+                        val alertsDesc = if (alertsCount > 0) "알림 내역 ${alertsCount}건" else "알림 내역"
                         Box(
                             modifier = Modifier
-                                .sizeIn(minWidth = 38.dp, minHeight = 48.dp)
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = alertsDesc
+                                }
                                 .bounceClick(
-                                    onClickLabel = if (alertsCount > 0) "알림 내역 (${alertsCount}건)" else "알림 내역"
+                                    onClickLabel = alertsDesc
                                 ) { showNotificationHistory = true }
                                 .padding(horizontal = 4.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
@@ -1292,7 +1303,11 @@ fun HomeScreen(
                         Box {
                             Box(
                                 modifier = Modifier
-                                    .sizeIn(minWidth = 36.dp, minHeight = 48.dp)
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "더보기 메뉴"
+                                    }
                                     .bounceClick(onClickLabel = "더보기 메뉴") { showMoreMenu = true }
                                     .padding(horizontal = 4.dp, vertical = 6.dp),
                                 contentAlignment = Alignment.Center
@@ -1848,104 +1863,13 @@ fun HomeScreen(
                 }
             }
 
-            AnimatedVisibility(
-                visible = isOnline && !isNotificationPermissionGranted,
-                enter = androidx.compose.animation.expandVertically(
-                    expandFrom = Alignment.Top,
-                    animationSpec = androidx.compose.animation.core.tween(300)
-                ) + androidx.compose.animation.fadeIn(),
-                exit = androidx.compose.animation.shrinkVertically(
-                    shrinkTowards = Alignment.Top,
-                    animationSpec = androidx.compose.animation.core.tween(300)
-                ) + androidx.compose.animation.fadeOut()
-            ) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
-                                    if (context !is android.app.Activity) {
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                }
-                            } else {
-                                android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                    data = android.net.Uri.fromParts("package", context.packageName, null)
-                                    if (context !is android.app.Activity) {
-                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                    }
-                                }
-                            }
-                            try {
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                try {
-                                    val fallbackIntent = android.content.Intent().apply {
-                                        action = android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-                                        data = android.net.Uri.fromParts("package", context.packageName, null)
-                                        if (context !is android.app.Activity) {
-                                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                                        }
-                                    }
-                                    context.startActivity(fallbackIntent)
-                                } catch (_: Exception) {
-                                    android.widget.Toast.makeText(context, "설정 화면을 열지 못했어요", android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        },
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    shadowElevation = 2.dp
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.NotificationsActive,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column {
-                                Text(
-                                    text = "알림을 켜면 원하는 특가를 바로 받을 수 있어요",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "여기를 눌러 실시간 키워드 알림 권한을 허용해 주세요",
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
-                        }
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowRight,
-                            contentDescription = "이동",
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-            }
+            var dismissedNotiBanner by rememberSaveable { mutableStateOf(false) }
 
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
+                    .clipToBounds()
                     .nestedScroll(pullRefreshState.nestedScrollConnection)
             ) {
                 LazyVerticalGrid(
@@ -1966,6 +1890,111 @@ fun HomeScreen(
                         }
                     )
                 ) {
+                    if (isOnline && !isNotificationPermissionGranted && !dismissedNotiBanner) {
+                        item(
+                            key = "notification_permission_banner",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "notification_permission_banner"
+                        ) {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (isHairlineFeed) Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                        else Modifier.padding(bottom = 8.dp)
+                                    )
+                                    .clickable {
+                                        val intent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                            android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                                if (context !is android.app.Activity) {
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            }
+                                        } else {
+                                            android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                                data = android.net.Uri.fromParts("package", context.packageName, null)
+                                                if (context !is android.app.Activity) {
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                }
+                                            }
+                                        }
+                                        try {
+                                            context.startActivity(intent)
+                                        } catch (e: Exception) {
+                                            try {
+                                                val fallbackIntent = android.content.Intent().apply {
+                                                    action = android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+                                                    data = android.net.Uri.fromParts("package", context.packageName, null)
+                                                    if (context !is android.app.Activity) {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                    }
+                                                }
+                                                context.startActivity(fallbackIntent)
+                                            } catch (_: Exception) {
+                                                android.widget.Toast.makeText(context, "설정 화면을 열지 못했어요", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    },
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                shadowElevation = 1.dp
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 4.dp, top = 10.dp, bottom = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.NotificationsActive,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = "알림을 켜면 원하는 특가를 바로 받을 수 있어요",
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(
+                                                text = "여기를 눌러 실시간 키워드 알림 권한을 허용해 주세요",
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "알림 권한 배너 닫기"
+                                            }
+                                            .clickable { dismissedNotiBanner = true },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Close,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (recentDeals.isNotEmpty()) {
                         item(
                             key = "recent_deals_tray",
@@ -2143,19 +2172,21 @@ fun HomeScreen(
                                                             )
                                                         }
                                                         Column(Modifier.padding(10.dp)) {
-                                                            if (!resolvedPickTitle.shopBadge.isNullOrBlank()) {
-                                                                Text(
-                                                                    text = resolvedPickTitle.shopBadge,
-                                                                    fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                                    maxLines = 1,
-                                                                    overflow = TextOverflow.Ellipsis,
-                                                                    modifier = Modifier.padding(bottom = 2.dp)
-                                                                )
-                                                            }
+                                                            val cardSourceLabel = resolvedPickTitle.shopBadge?.takeIf { it.isNotBlank() }
+                                                                ?: pick.siteName.takeIf { it.isNotBlank() }
+                                                                ?: "핫딜"
+                                                            Text(
+                                                                text = cardSourceLabel,
+                                                                fontSize = 10.sp,
+                                                                fontWeight = FontWeight.SemiBold,
+                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                                modifier = Modifier.padding(bottom = 2.dp)
+                                                            )
                                                             Text(
                                                                 text = resolvedPickTitle.cleanTitle,
+                                                                minLines = 2,
                                                                 maxLines = 2,
                                                                 overflow = TextOverflow.Ellipsis,
                                                                 fontSize = 13.sp,
@@ -2292,7 +2323,7 @@ fun HomeScreen(
                                             }
                                             Spacer(modifier = Modifier.width(10.dp))
                                             Text(
-                                                text = "원하는 상품 키워드를 등록하면 바로 알려드려요",
+                                                text = "원하는 상품 키워드를 등록하면\n바로 알려드려요",
                                                 fontWeight = FontWeight.SemiBold,
                                                 fontSize = 13.sp,
                                                 color = MaterialTheme.colorScheme.onSurface,
@@ -2404,12 +2435,12 @@ fun HomeScreen(
                                             }
                                     ) {
                                         Box(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 text = sortLabel,
-                                                fontSize = 12.sp,
+                                                fontSize = 11.5.sp,
                                                 fontWeight = if (isSortSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSortSelected) MaterialTheme.colorScheme.onSurface
                                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2761,11 +2792,13 @@ fun HomeScreen(
                 }
             }
 
-                // M3 공식 PullToRefresh 스피너 (피드 영역 상단 정렬)
-                androidx.compose.material3.pulltorefresh.PullToRefreshContainer(
-                    modifier = Modifier.align(Alignment.TopCenter),
-                    state = pullRefreshState,
-                )
+                // M3 공식 PullToRefresh 스피너 (정지 상태 유령 오버레이 방지를 위해 활성 시에만 렌더링)
+                if (pullRefreshState.isRefreshing || pullRefreshState.progress > 0f) {
+                    androidx.compose.material3.pulltorefresh.PullToRefreshContainer(
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        state = pullRefreshState,
+                    )
+                }
 
                 // 실시간 새 핫딜 감지 다크 캡슐 (#191F28 + 에메랄드 펄스 점)
                 androidx.compose.animation.AnimatedVisibility(
@@ -3234,29 +3267,35 @@ fun HomeScreen(
                 shadowElevation = 6.dp,
                 border = BorderStroke(0.75.dp, homeSemantic.cardBorder)
             ) {
+                val compactScrollTopFab = LocalDensity.current.fontScale >= 1.35f
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                        .padding(
+                            horizontal = if (compactScrollTopFab) 12.dp else 14.dp,
+                            vertical = 10.dp
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(if (compactScrollTopFab) 0.dp else 5.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.ArrowUpward,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(if (compactScrollTopFab) 20.dp else 16.dp)
                     )
-                    Text(
-                        text = "맨 위로",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        style = TextStyle(
-                            platformStyle = PlatformTextStyle(includeFontPadding = false)
+                    if (!compactScrollTopFab) {
+                        Text(
+                            text = "맨 위로",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            style = TextStyle(
+                                platformStyle = PlatformTextStyle(includeFontPadding = false)
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -3552,8 +3591,10 @@ private fun HomeFilterBottomSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                    .clipToBounds()
+                    .verticalScroll(rememberScrollState())
+                    .padding(bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // 1) 출처 (11종)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3952,7 +3993,8 @@ private fun HomeSelectablePillChip(
     Box(
         modifier = Modifier
             .heightIn(min = 48.dp)
-            .semantics {
+            .semantics(mergeDescendants = true) {
+                this.contentDescription = label
                 this.role = role
                 this.selected = selected
                 this.stateDescription = if (selected) "선택됨" else "선택 안 됨"
@@ -4528,6 +4570,15 @@ fun DealCardComposable(
                                         ) {
                                             activeImageUrl = fallbackProxyUrl
                                         }
+                                    },
+                                    loading = {
+                                        BrandPlaceholder(
+                                            siteName = deal.siteName,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .alpha(0.55f),
+                                            textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                                        )
                                     },
                                     error = {
                                         BrandPlaceholder(
@@ -5506,6 +5557,11 @@ fun BrandPlaceholder(
                 if (isDark) Color(0xFF1A2E45) else Color(0xFFE0F2FE),
                 if (isDark) Color(0xFF7DD3FC) else Color(0xFF0369A1),
                 "쿨엔조이"
+            )
+            siteLower.contains("아카라이브") || siteLower.contains("arca") -> Triple(
+                if (isDark) Color(0xFF25244A) else Color(0xFFEEF2FF),
+                if (isDark) Color(0xFFA5B4FC) else Color(0xFF4338CA),
+                "아카라이브"
             )
             else -> Triple(
                 if (isDark) Color(0xFF0D3B2B) else Color(0xFFE6F7F0),

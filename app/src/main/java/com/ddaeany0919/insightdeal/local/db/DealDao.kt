@@ -282,7 +282,8 @@ interface DealDao {
               (INSTR(',' || :platform || ',', ',빠삭육아,') > 0 AND INSTR(siteName, '빠삭육아') > 0) OR
               (INSTR(',' || :platform || ',', ',딜바다,') > 0 AND INSTR(siteName, '딜바다') > 0) OR
               (INSTR(',' || :platform || ',', ',어미새,') > 0 AND INSTR(siteName, '어미새') > 0) OR
-              (INSTR(',' || :platform || ',', ',쿨엔조이,') > 0 AND INSTR(siteName, '쿨엔조이') > 0)
+              (INSTR(',' || :platform || ',', ',쿨엔조이,') > 0 AND INSTR(siteName, '쿨엔조이') > 0) OR
+              (INSTR(',' || :platform || ',', ',아카라이브,') > 0 AND (INSTR(siteName, '아카라이브') > 0 OR LOWER(siteName) LIKE '%arca%'))
           ))
           AND (
               :freeShippingOnly = 0

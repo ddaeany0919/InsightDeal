@@ -33,7 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ddaeany0919.insightdeal.presentation.theme.ThemeManager
@@ -570,7 +572,8 @@ fun SettingsScreen(
                                 "빠삭육아" to Color(0xFFAD1457),
                                 "딜바다" to Color(0xFF0F766E),
                                 "어미새" to Color(0xFF5B21B6),
-                                "쿨엔조이" to Color(0xFF0369A1)
+                                "쿨엔조이" to Color(0xFF0369A1),
+                                "아카라이브" to Color(0xFF4F46E5)
                             )
                             val allPlatforms = CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.map { platform ->
                                 platform to (dotColorMap[platform] ?: MaterialTheme.colorScheme.primary)
@@ -930,6 +933,9 @@ fun SettingsNavigationRow(
     showChevron: Boolean = true,
     onClick: () -> Unit = {}
 ) {
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+    val stackValueBelow = isLargeFont && !value.isNullOrBlank()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -940,22 +946,48 @@ fun SettingsNavigationRow(
     ) {
         SettingsIconBadge(icon = icon, tint = iconTint)
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.weight(1f)
-        )
-        if (value != null) {
-            Text(
-                text = value,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (stackValueBelow) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = value!!,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             if (showChevron) {
                 Spacer(modifier = Modifier.width(6.dp))
+            }
+        } else {
+            Text(
+                text = title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f)
+            )
+            if (value != null) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = value,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (showChevron) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
             }
         }
         if (showChevron) {
@@ -975,6 +1007,13 @@ fun ExpandableThemeSetting(
     onModeSelected: (ThemeMode) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+    val modeLabel = when (currentMode) {
+        ThemeMode.SYSTEM -> "시스템 기본"
+        ThemeMode.LIGHT -> "라이트 모드"
+        ThemeMode.DARK -> "다크 모드"
+        ThemeMode.AMOLED -> "블랙(AMOLED)"
+    }
 
     Column {
         Row(
@@ -990,24 +1029,41 @@ fun ExpandableThemeSetting(
                 tint = MaterialTheme.colorScheme.primary
             )
             Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = "테마 설정",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = when(currentMode) {
-                    ThemeMode.SYSTEM -> "시스템 기본"
-                    ThemeMode.LIGHT -> "라이트 모드"
-                    ThemeMode.DARK -> "다크 모드"
-                    ThemeMode.AMOLED -> "블랙(AMOLED)"
-                },
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (isLargeFont) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "테마 설정",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = modeLabel,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                Text(
+                    text = "테마 설정",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = modeLabel,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(modifier = Modifier.width(6.dp))
             Icon(
                 imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,

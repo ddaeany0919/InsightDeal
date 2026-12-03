@@ -26,7 +26,10 @@ object ImageUrlResolver {
         "clien.net",
         "coolenjoy.net",
         "coolenjoy.co.kr",
-        "damoang.net"
+        "damoang.net",
+        "arca.live",
+        "ac.arca.live",
+        "ac-o.arca.live"
     )
 
     private val LOCAL_HOSTS = setOf("10.0.2.2", "localhost", "127.0.0.1")

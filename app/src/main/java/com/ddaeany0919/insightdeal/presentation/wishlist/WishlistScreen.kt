@@ -246,6 +246,7 @@ fun WishlistScreen(viewModel: WishlistViewModel = viewModel(), onBack: () -> Uni
                                 },
                                 label = "wishlistSwipeColor"
                             )
+                            val isSwiping = dismissState.targetValue != SwipeToDismissBoxValue.Settled
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -254,7 +255,9 @@ fun WishlistScreen(viewModel: WishlistViewModel = viewModel(), onBack: () -> Uni
                                     .padding(horizontal = 20.dp),
                                 contentAlignment = Alignment.CenterEnd
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete", tint = MaterialTheme.colorScheme.onErrorContainer)
+                                if (isSwiping) {
+                                    Icon(Icons.Default.Delete, contentDescription = "삭제", tint = MaterialTheme.colorScheme.onErrorContainer)
+                                }
                             }
                         },
                         content = {

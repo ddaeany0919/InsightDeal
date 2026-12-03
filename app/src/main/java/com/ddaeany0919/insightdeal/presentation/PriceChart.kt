@@ -219,15 +219,6 @@ fun PriceChart(
                 strokeWidth = 1.2.dp.toPx(),
                 pathEffect = dashEffect
             )
-            if (maxPrice > minPrice) {
-                val avgText = "평균 ${formatPrice(avgPrice.toLong(), currency)}"
-                drawContext.canvas.nativeCanvas.drawText(
-                    avgText,
-                    width - 4.dp.toPx(),
-                    (avgY - 6.dp.toPx()).coerceIn(14.dp.toPx(), height - 6.dp.toPx()),
-                    avgLabelPaint
-                )
-            }
 
             // 2. 가로 진행도(progress)만큼 메인 곡선 & 그라데이션 렌더링
             clipRect(right = width * lineProgress.value) {
@@ -260,14 +251,40 @@ fun PriceChart(
                 }
             }
 
-            // 4. X축 날짜 라벨 렌더링 (겹침 방지)
+            // 3-1. 평균가 라벨 필 (곡선 위에 반투명 배경으로 렌더링하여 겹침 가독성 확보)
+            if (maxPrice > minPrice && lineProgress.value > 0.85f) {
+                val avgText = "평균 ${formatPrice(avgPrice.toLong(), currency)}"
+                val avgTextW = avgLabelPaint.measureText(avgText)
+                val avgTextY = (avgY - 6.dp.toPx()).coerceIn(14.dp.toPx(), height - 6.dp.toPx())
+                val avgRight = width - 6.dp.toPx()
+                pillBgPaint.color = surfaceColor.copy(alpha = 0.90f).toArgb()
+                pillRect.set(
+                    avgRight - avgTextW - 6.dp.toPx(),
+                    avgTextY - 11.dp.toPx(),
+                    avgRight + 4.dp.toPx(),
+                    avgTextY + 3.dp.toPx()
+                )
+                drawContext.canvas.nativeCanvas.drawRoundRect(pillRect, 5.dp.toPx(), 5.dp.toPx(), pillBgPaint)
+                drawContext.canvas.nativeCanvas.drawText(
+                    avgText,
+                    avgRight,
+                    avgTextY,
+                    avgLabelPaint
+                )
+            }
+
+            // 4. X축 날짜 라벨 렌더링 (겹침 및 동일 날짜 중복 표기 방지)
             val indicesToDraw = mutableListOf<Int>()
+            val drawnDates = mutableSetOf<String>()
             if (safeDates.isNotEmpty()) {
+                val lastLabel = safeDates.last()
                 indicesToDraw.add(safeDates.lastIndex)
-                var lastAddedLeftEdge = width - axisPaint.measureText(safeDates.last())
+                if (lastLabel.isNotBlank()) drawnDates.add(lastLabel)
+                var lastAddedLeftEdge = width - axisPaint.measureText(lastLabel)
 
                 for (i in safeDates.lastIndex - 1 downTo 0) {
                     val safeDate = safeDates[i]
+                    if (safeDate.isBlank() || safeDate in drawnDates) continue
                     val x = i * xStep
                     val textWidth = axisPaint.measureText(safeDate)
                     val safeX = x.coerceIn(textWidth / 2f, width - textWidth / 2f)
@@ -275,6 +292,7 @@ fun PriceChart(
 
                     if (rightEdge + 24.dp.toPx() < lastAddedLeftEdge) {
                         indicesToDraw.add(i)
+                        drawnDates.add(safeDate)
                         lastAddedLeftEdge = safeX - textWidth / 2f
                     }
                 }

@@ -27,6 +27,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -226,6 +228,7 @@ fun KeywordManagerScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
                         .padding(top = 8.dp)
                 ) {
                     Text(
@@ -238,9 +241,9 @@ fun KeywordManagerScreen(
 
                     // 혜택 리스트
                     val benefits = listOf(
-                        "• 등록한 키워드가 포함된 특가가 올라오면 바로 알려드려요",
-                        "• 방해금지 시간을 설정하면 해제 시각(기본 08:00)에 밤사이 놓친 핫딜을 1건으로 요약해 받아볼 수 있어요",
-                        "• 인기 상품이 품절되기 전에 빠르게 확인할 수 있어요"
+                        "등록한 키워드가 포함된 특가가 올라오면 바로 알려드려요",
+                        "방해금지 시간을 설정하면 해제 시각(기본 08:00)에 밤사이 놓친 핫딜을 1건으로 요약해 받아볼 수 있어요",
+                        "인기 상품이 품절되기 전에 빠르게 확인할 수 있어요"
                     )
                     benefits.forEach { benefit ->
                         Row(

@@ -126,7 +126,7 @@ private val DETAIL_CLOSED_COLOR_FILTER by lazy {
 
 // [현안 4] 옵션명 다중 중첩 접두사("알리검색 - ", "네이버검색 - ", "옵션 - " 등) 정제용 정규식
 private val OPTION_PREFIX_REGEX = Regex(
-    "^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌해외|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|알리|네이버)\\s*[-:·]\\s*",
+    "^(?:옵션|알리검색|네이버검색|다나와검색|쿠팡검색|알리뽐뿌|뽐뿌해외|뽐뿌|클리앙|루리웹|퀘이사존|에펨코리아|빠삭|딜바다|어미새|쿨엔조이|아카라이브|알리|네이버)\\s*[-:·]\\s*",
     RegexOption.IGNORE_CASE
 )
 private val OPTION_LEADING_NUM_REGEX = Regex("^(?:\\d{1,2}\\s*[.)](?!\\d)\\s+|[\\u2460-\\u2473]\\s*)")
@@ -877,6 +877,8 @@ fun DealDetailScreen(
                     shadowElevation = 12.dp,
                     modifier = Modifier.navigationBarsPadding()
                 ) {
+                    val detailFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                    val isLargeDetailFont = detailFontScale >= 1.35f
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -889,18 +891,20 @@ fun DealDetailScreen(
                             OutlinedButton(
                                 onClick = { onOpenOrigin(originalPostUrl) },
                                 modifier = Modifier
-                                    .weight(0.9f)
+                                    .weight(if (isLargeDetailFont) 0.85f else 0.9f)
                                     .heightIn(min = 52.dp),
+                                contentPadding = PaddingValues(horizontal = if (isLargeDetailFont) 10.dp else 16.dp, vertical = 10.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                             ) {
                                 Text(
-                                    text = "원본 글 보기",
+                                    text = if (isLargeDetailFont) "원본 글" else "원본 글 보기",
                                     fontWeight = FontWeight.SemiBold,
-                                    fontSize = 14.sp,
+                                    fontSize = if (isLargeDetailFont) 13.sp else 14.sp,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     letterSpacing = (-0.2).sp,
-                                    maxLines = 2,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -917,8 +921,9 @@ fun DealDetailScreen(
                                 )
                             }
                             val ctaLabel = when {
-                                isUsingSearchFallback -> "쇼핑몰 검색 결과 보기"
-                                bottomPriceText == "본문 참조" || bottomPriceText == "가격 확인" -> "구매처로 이동"
+                                isUsingSearchFallback -> if (isLargeDetailFont) "쇼핑몰 검색" else "쇼핑몰 검색 결과 보기"
+                                bottomPriceText == "본문 참조" || bottomPriceText == "가격 확인" -> "구매처 이동"
+                                isLargeDetailFont -> "$bottomPriceText · 구매처"
                                 else -> "$bottomPriceText · 구매처 이동"
                             }
                             Button(
@@ -927,8 +932,9 @@ fun DealDetailScreen(
                                     showAffiliateSheet = true
                                 },
                                 modifier = Modifier
-                                    .weight(1.4f)
+                                    .weight(if (isLargeDetailFont) 1.55f else 1.4f)
                                     .heightIn(min = 52.dp),
+                                contentPadding = PaddingValues(horizontal = if (isLargeDetailFont) 10.dp else 16.dp, vertical = 10.dp),
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = MaterialTheme.colorScheme.primary
@@ -937,9 +943,10 @@ fun DealDetailScreen(
                                 Text(
                                     text = ctaLabel,
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 15.sp,
+                                    fontSize = if (isLargeDetailFont) 13.sp else 15.sp,
                                     color = MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 2,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
                                     letterSpacing = (-0.2).sp
                                 )

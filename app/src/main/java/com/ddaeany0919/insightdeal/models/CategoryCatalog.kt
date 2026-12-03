@@ -47,7 +47,8 @@ object CategoryCatalog {
         "빠삭육아",
         "딜바다",
         "어미새",
-        "쿨엔조이"
+        "쿨엔조이",
+        "아카라이브"
     )
 
     val STANDARD_COMMUNITY_PLATFORMS: List<String> = STANDARD_SOURCES.filter { it != "전체" }

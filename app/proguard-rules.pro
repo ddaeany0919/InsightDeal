@@ -9,12 +9,21 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Retrofit & OkHttp
+# Retrofit & OkHttp (R8 Full Mode + Kotlin Coroutines suspend fun 호환)
 -dontwarn retrofit2.**
 -dontwarn okio.**
 -keep class retrofit2.** { *; }
--keepattributes Signature
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
 -keepattributes Exceptions
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-if interface * { @retrofit2.http.* <methods>; }
+-keep,allowobfuscation interface <1>
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
 
 # Firebase & Google Play Services
 -keep class com.google.firebase.** { *; }

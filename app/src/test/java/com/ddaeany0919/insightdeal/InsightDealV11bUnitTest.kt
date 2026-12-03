@@ -268,14 +268,15 @@ class InsightDealV11bUnitTest {
         val expectedSources = listOf(
             "전체", "펨코", "뽐뿌", "뽐뿌해외", "루리웹",
             "퀘이사존", "클리앙", "알리뽐뿌", "빠삭국내", "빠삭해외", "빠삭육아",
-            "딜바다", "어미새", "쿨엔조이"
+            "딜바다", "어미새", "쿨엔조이", "아카라이브"
         )
-        assertEquals(14, CategoryCatalog.STANDARD_SOURCES.size)
+        assertEquals(15, CategoryCatalog.STANDARD_SOURCES.size)
         assertEquals(expectedSources, CategoryCatalog.STANDARD_SOURCES)
-        assertEquals(13, CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.size)
+        assertEquals(14, CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.size)
         assertFalse(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("전체"))
         assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("뽐뿌해외"))
         assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("쿨엔조이"))
+        assertTrue(CategoryCatalog.STANDARD_COMMUNITY_PLATFORMS.contains("아카라이브"))
     }
 
     // -----------------------------------------------------------------------
@@ -1028,11 +1029,12 @@ class InsightDealV11bUnitTest {
             "빠삭육아",
             "딜바다",
             "어미새",
-            "쿨엔조이"
+            "쿨엔조이",
+            "아카라이브"
         )
         assertEquals(expected, CategoryCatalog.STANDARD_SOURCES)
         assertEquals(CategoryCatalog.STANDARD_SOURCES, HomeViewModel.COMMUNITY_FILTER_CHIPS)
-        assertEquals(14, HomeViewModel.COMMUNITY_FILTER_CHIPS.size)
+        assertEquals(15, HomeViewModel.COMMUNITY_FILTER_CHIPS.size)
     }
 
     // -----------------------------------------------------------------------

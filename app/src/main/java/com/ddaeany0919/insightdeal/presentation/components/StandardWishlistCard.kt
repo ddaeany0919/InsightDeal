@@ -59,7 +59,7 @@ fun StandardWishlistCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, if (isDark) Color(0xFF2C2C2E) else Color(0xFFE5E7EB)),
         colors = CardDefaults.cardColors(
-            containerColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f) else MaterialTheme.colorScheme.surfaceVariant
+            containerColor = if (isDark) Color(0xFF1C2128) else MaterialTheme.colorScheme.surfaceVariant
         ),
         shape = RoundedCornerShape(18.dp)
     ) {
