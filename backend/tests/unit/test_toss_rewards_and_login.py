@@ -630,6 +630,24 @@ def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_to
                 price="15900",
                 is_closed=False,
             ),
+            Deal(
+                source_community_id=1,
+                title="[토스쇼핑] 위장 URL 딜",
+                post_link="https://www.ppomppu.co.kr/4",
+                ecommerce_link="https://evil.com/?q=sharelink.toss.im",
+                shop_name="토스쇼핑",
+                price="15900",
+                is_closed=False,
+            ),
+            Deal(
+                source_community_id=1,
+                title="[토스쇼핑] 단축 sharelink 딜",
+                post_link="https://www.ppomppu.co.kr/5",
+                ecommerce_link="https://sharelink.toss.im/s/abc123",
+                shop_name="토스쇼핑",
+                price="15900",
+                is_closed=False,
+            ),
         ])
         db.commit()
     finally:
@@ -641,7 +659,12 @@ def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_to
     assert deals_data["min_order_krw"] == 10000
     assert deals_data["reward_krw"] == 300
     assert len(deals_data["deals"]) == 1
-    assert deals_data["deals"][0]["title"] == "[토스쇼핑] 삼다수 2L 24병"
+    deal_item = deals_data["deals"][0]
+    assert deal_item["title"] == "[토스쇼핑] 삼다수 2L 24병"
+    assert deal_item["ecommerce_url"] == "https://toss.shopping/i/111222"
+    assert deal_item["post_url"] == "https://www.ppomppu.co.kr/1"
+    assert deal_item["ecommerce_link"] == "https://toss.shopping/i/111222"
+    assert deal_item["post_link"] == "https://www.ppomppu.co.kr/1"
 
     # Unlink Basic Auth 검증 및 세션 무효화
     tok = trs.create_toss_session_token("user-unlink-1")
@@ -666,6 +689,24 @@ def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_to
 
     # unlink 이후 기존 X-Toss-Session 사용 차단
     assert client.get("/api/toss/me", headers={"X-Toss-Session": tok}).status_code == 401
+
+    # TOSS_UNLINK_BASIC_AUTH 미설정 + X-Toss-Session 인증 시 타인 userKey unlink IDOR 차단 (403)
+    monkeypatch.delenv("TOSS_UNLINK_BASIC_AUTH", raising=False)
+    tok_self = trs.create_toss_session_token("user-self-1")
+    idor_res = client.post(
+        "/api/toss/unlink",
+        json={"userKey": "victim-user-999"},
+        headers={"X-Toss-Session": tok_self},
+    )
+    assert idor_res.status_code == 403
+    self_unlink_res = client.post(
+        "/api/toss/unlink",
+        json={"userKey": "user-self-1"},
+        headers={"X-Toss-Session": tok_self},
+    )
+    assert self_unlink_res.status_code == 200
+    assert self_unlink_res.json()["unlinked"] is True
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok_self}).status_code == 401
 
     db = SessionCls()
     try:

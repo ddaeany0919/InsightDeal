@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from backend.core.url_utils import is_safe_external_url, is_toss_shopping_url
+from backend.core.url_utils import is_toss_shopping_url
 from backend.core.utils import to_utc_iso
 from backend.database import models
 from backend.database.session import get_db_session
@@ -187,10 +187,18 @@ def toss_unlink_callback(
         else (
             body.get("user_key")
             if body.get("user_key") is not None
-            else (userKey or user_key_query or session_user_key)
+            else (userKey or user_key_query)
         )
     )
     target_user_key = str(raw_user_key or "").strip()
+    if session_user_key is not None:
+        if target_user_key and target_user_key != session_user_key:
+            raise HTTPException(
+                status_code=403,
+                detail="X-Toss-Session does not match target userKey",
+            )
+        target_user_key = session_user_key
+
     if not target_user_key:
         raise HTTPException(status_code=400, detail="userKey is required")
 
@@ -251,7 +259,6 @@ def toss_get_payback_deals(
             or_(
                 models.Deal.ecommerce_link.ilike("%toss.shopping%"),
                 models.Deal.ecommerce_link.ilike("%service.toss.im/shopping-discovery%"),
-                models.Deal.ecommerce_link.ilike("%sharelink.toss.im%"),
                 models.Deal.shop_name == "토스쇼핑",
             ),
         )
@@ -263,13 +270,7 @@ def toss_get_payback_deals(
     deals: list[dict[str, Any]] = []
     for d in rows:
         link = (d.ecommerce_link or "").strip()
-        is_allowed_sharelink = False
-        if link:
-            if is_toss_shopping_url(link):
-                is_allowed_sharelink = True
-            elif is_safe_external_url(link) and "sharelink.toss.im" in link.lower():
-                is_allowed_sharelink = True
-        if not is_allowed_sharelink:
+        if not link or not is_toss_shopping_url(link):
             continue
 
         deals.append(
@@ -280,6 +281,8 @@ def toss_get_payback_deals(
                 "shipping_fee": d.shipping_fee,
                 "shop_name": d.shop_name or "토스쇼핑",
                 "image_url": d.image_url,
+                "ecommerce_url": link,
+                "post_url": d.post_link,
                 "ecommerce_link": link,
                 "post_link": d.post_link,
                 "category": d.category,
