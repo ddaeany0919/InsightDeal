@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.core.url_utils import (
+    _get_toss_sharelink_access_token,
     create_toss_sharelink_details,
     is_toss_sharelink_configured,
     is_toss_shopping_url,
@@ -408,6 +409,7 @@ def execute_promotion_payout(
     promotion_code: str,
     http_client: Optional[httpx.Client] = None,
     now_kst: Optional[datetime] = None,
+    timeout_seconds: float = 8.0,
 ) -> models.TossRewardClaim:
     """
     일일 한도(5,000원)를 검증한 뒤 mTLS /promotion/execute-promotion API로 토스포인트를 지급합니다.
@@ -450,7 +452,7 @@ def execute_promotion_payout(
     try:
         client = http_client or httpx.Client(
             cert=(cfg["cert_path"], cfg["key_path"]),
-            timeout=8.0,
+            timeout=timeout_seconds,
         )
         res = client.post(
             promo_url,
@@ -760,11 +762,21 @@ def _parse_int_amount(raw_val: Any) -> Optional[int]:
         return None
 
 
+def _extract_first_int_amount(payload: dict[str, Any], keys: tuple[str, ...]) -> Optional[int]:
+    for key in keys:
+        if key in payload and payload[key] is not None:
+            parsed = _parse_int_amount(payload[key])
+            if parsed is not None:
+                return parsed
+    return None
+
+
 def handle_toss_order_event(
     db: Session,
     payload: dict[str, Any],
     http_client: Optional[httpx.Client] = None,
     now_kst: Optional[datetime] = None,
+    payout_timeout: float = 8.0,
 ) -> dict[str, Any]:
     """
     토스쇼핑 쉐어링크 주문 이벤트를 멱등(dedup_key='order:<order_id>')하게 처리합니다.
@@ -783,27 +795,28 @@ def handle_toss_order_event(
     order_id = str(
         payload.get("order_id")
         or payload.get("orderId")
+        or payload.get("orderProductId")
+        or payload.get("order_product_id")
         or ""
     ).strip()
     raw_status = (
-        payload.get("order_status")
+        payload.get("eventType")
+        or payload.get("order_status")
         or payload.get("orderStatus")
         or payload.get("status")
         or ""
     )
     norm_status = _normalize_order_status(raw_status)
-    order_amount_krw = _parse_int_amount(
-        payload.get("order_amount_krw")
-        if payload.get("order_amount_krw") is not None
-        else (
-            payload.get("orderAmountKrw")
-            if payload.get("orderAmountKrw") is not None
-            else (
-                payload.get("orderAmount")
-                if payload.get("orderAmount") is not None
-                else payload.get("amount")
-            )
-        )
+    order_amount_krw = _extract_first_int_amount(
+        payload,
+        (
+            "order_amount_krw",
+            "orderAmountKrw",
+            "orderAmount",
+            "commissionBaseAmount",
+            "priceAmount",
+            "amount",
+        ),
     )
 
     if not order_id:
@@ -884,6 +897,60 @@ def handle_toss_order_event(
                 cfg["payback_promo_code"],
                 http_client=http_client,
                 now_kst=now_kst,
+                timeout_seconds=payout_timeout,
+            )
+            return {
+                "ok": True,
+                "processed": True,
+                "idempotent": False,
+                "claim_id": existing.id,
+                "status": existing.status,
+                "amount_krw": int(existing.amount_krw or 0),
+                "reason": existing.reason,
+            }
+
+        if (
+            is_confirmed
+            and existing.status == "rejected"
+            and existing.reason == "order_amount_below_minimum"
+            and order_amount_krw is not None
+            and order_amount_krw >= PAYBACK_MIN_ORDER_KRW
+        ):
+            # 다품목 동일 주문의 후속 상품 이벤트가 최소 금액 기준을 충족한 경우 지급 처리
+            existing.order_amount_krw = order_amount_krw
+            daily_used = get_user_daily_reward_total_krw(
+                db,
+                existing.user_key,
+                now_kst=now_kst,
+                exclude_claim_id=existing.id,
+            )
+            if daily_used + PAYBACK_REWARD_KRW > DAILY_USER_REWARD_CAP_KRW:
+                existing.status = "rejected"
+                existing.amount_krw = 0
+                existing.reason = "daily_cap_exceeded"
+                db.commit()
+                db.refresh(existing)
+                return {
+                    "ok": True,
+                    "processed": True,
+                    "idempotent": False,
+                    "claim_id": existing.id,
+                    "status": existing.status,
+                    "amount_krw": 0,
+                    "reason": existing.reason,
+                }
+            cfg = get_toss_rewards_config()
+            existing.amount_krw = PAYBACK_REWARD_KRW
+            existing.status = "pending"
+            existing.promotion_code = cfg["payback_promo_code"] or None
+            existing.reason = "pending"
+            existing = execute_promotion_payout(
+                db,
+                existing,
+                cfg["payback_promo_code"],
+                http_client=http_client,
+                now_kst=now_kst,
+                timeout_seconds=payout_timeout,
             )
             return {
                 "ok": True,
@@ -1006,6 +1073,7 @@ def handle_toss_order_event(
             cfg["payback_promo_code"],
             http_client=http_client,
             now_kst=now_kst,
+            timeout_seconds=payout_timeout,
         )
 
     return {
@@ -1016,6 +1084,113 @@ def handle_toss_order_event(
         "status": claim.status,
         "amount_krw": int(claim.amount_krw or 0),
         "reason": claim.reason,
+    }
+
+
+def reconcile_toss_sharelink_order_events(
+    db: Session,
+    size: int = 50,
+    http_client: Optional[httpx.Client] = None,
+    now_kst: Optional[datetime] = None,
+) -> dict[str, Any]:
+    """
+    토스쇼핑 쉐어링크 Pull API(`GET /openapi/order-events`)를 호출해
+    웹훅 Push 누락·지연 이벤트를 멱등하게 대사/보정합니다.
+    """
+    if not is_toss_sharelink_configured():
+        return {
+            "ok": False,
+            "reason": "sharelink_not_configured",
+            "fetched": 0,
+            "processed": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+    token = _get_toss_sharelink_access_token()
+    if not token:
+        return {
+            "ok": False,
+            "reason": "token_unavailable",
+            "fetched": 0,
+            "processed": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+    bounded_size = max(1, min(100, int(size)))
+    own_client = http_client is None
+    client: Optional[httpx.Client] = None
+    try:
+        client = http_client or httpx.Client(timeout=8.0)
+        res = client.get(
+            "https://sharelink.toss.im/openapi/order-events",
+            params={"size": bounded_size},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        ok, success_body, err_code = _extract_toss_api_payload(res)
+        if not ok:
+            logger.warning("[ShareLinkReconcile] order-events 조회 실패: code=%s", err_code)
+            return {
+                "ok": False,
+                "reason": f"api_error_{err_code}",
+                "fetched": 0,
+                "processed": 0,
+                "skipped": 0,
+                "errors": 1,
+            }
+    except Exception as exc:
+        logger.warning("[ShareLinkReconcile] order-events 통신 예외: %s", type(exc).__name__)
+        return {
+            "ok": False,
+            "reason": f"error:{type(exc).__name__}",
+            "fetched": 0,
+            "processed": 0,
+            "skipped": 0,
+            "errors": 1,
+        }
+    finally:
+        if own_client and client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+    raw_events = success_body.get("events") if isinstance(success_body, dict) else None
+    events = raw_events if isinstance(raw_events, list) else []
+
+    processed = 0
+    skipped = 0
+    errors = 0
+    for ev in reversed(events):
+        if not isinstance(ev, dict):
+            skipped += 1
+            continue
+        pref = str(ev.get("partnerRefId") or ev.get("partner_ref_id") or "").strip()
+        if not pref:
+            skipped += 1
+            continue
+        try:
+            res_item = handle_toss_order_event(
+                db,
+                ev,
+                http_client=http_client,
+                now_kst=now_kst,
+            )
+            if res_item.get("processed"):
+                processed += 1
+            else:
+                skipped += 1
+        except Exception as exc:
+            errors += 1
+            logger.warning("[ShareLinkReconcile] 이벤트 처리 실패: err=%s", type(exc).__name__)
+
+    return {
+        "ok": True,
+        "fetched": len(events),
+        "processed": processed,
+        "skipped": skipped,
+        "errors": errors,
     }
 
 

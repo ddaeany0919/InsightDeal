@@ -60,6 +60,7 @@ def get_telegram_config() -> dict[str, Any]:
         os.getenv("TELEGRAM_PUBLIC_WEB_BASE", "https://eolmande.pages.dev").strip().rstrip("/")
         or "https://eolmande.pages.dev"
     )
+    toss_miniapp_url = os.getenv("TELEGRAM_TOSS_MINIAPP_URL", "https://minion.toss.im/5cYVgNDw").strip()
     state_file = (
         os.getenv("TELEGRAM_STATE_FILE", "").strip()
         or os.path.join(_BACKEND_DIR, "logs", "telegram_broadcast_state.json")
@@ -74,6 +75,7 @@ def get_telegram_config() -> dict[str, Any]:
         "min_interval_sec": _parse_int_env("TELEGRAM_MIN_INTERVAL_SEC", 180, minimum=0),
         "quiet_hours": quiet_hours,
         "public_web_base": public_web_base,
+        "toss_miniapp_url": toss_miniapp_url,
         "state_file": state_file,
     }
 
@@ -257,9 +259,14 @@ def _truncate_plain(value: str, limit: int) -> str:
 def format_telegram_deal_message(
     deal: Any,
     public_web_base: Optional[str] = None,
+    toss_miniapp_url: Optional[str] = None,
 ) -> dict[str, Any]:
     """딜 정보를 Telegram HTML 메시지(캡션·인라인 버튼·사진 후보)로 포매팅합니다."""
-    base = (public_web_base or get_telegram_config()["public_web_base"]).rstrip("/")
+    cfg = get_telegram_config()
+    base = (public_web_base or cfg["public_web_base"]).rstrip("/")
+    miniapp_url = (
+        cfg["toss_miniapp_url"] if toss_miniapp_url is None else str(toss_miniapp_url)
+    ).strip()
     deal_id = int(getattr(deal, "id", 0) or 0)
     share_url = f"{base}/s/{deal_id}" if deal_id > 0 else f"{base}/"
 
@@ -335,10 +342,14 @@ def format_telegram_deal_message(
     if outbound_url:
         buttons.append({"text": "🛒 바로 구매", "url": outbound_url})
 
+    keyboard: list[list[dict[str, str]]] = [buttons]
+    if miniapp_url.startswith("https://"):
+        keyboard.append([{"text": "⚡ 토스 앱에서 얼만데 열기", "url": miniapp_url}])
+
     return {
         "text": text,
         "photo_url": _resolve_photo_url(deal),
-        "reply_markup": {"inline_keyboard": [buttons]},
+        "reply_markup": {"inline_keyboard": keyboard},
         "share_url": share_url,
         "outbound_url": outbound_url,
     }

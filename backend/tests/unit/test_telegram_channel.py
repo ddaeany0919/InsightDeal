@@ -122,6 +122,8 @@ def test_telegram_format_html_escape_and_currency(monkeypatch):
     buttons = msg["reply_markup"]["inline_keyboard"][0]
     assert buttons[0]["url"] == "https://eolmande.pages.dev/s/999"
     assert buttons[1]["url"] == "https://www.amazon.com/dp/B0B7CMZ3QH"
+    row1 = msg["reply_markup"]["inline_keyboard"][1]
+    assert row1[0]["url"] == "https://minion.toss.im/5cYVgNDw"
 
 
 def test_telegram_send_photo_fallback_to_send_message_and_persist_state(tmp_path, monkeypatch):

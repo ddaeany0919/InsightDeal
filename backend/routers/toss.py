@@ -1,5 +1,8 @@
 import base64
+from datetime import datetime, timezone
+import hashlib
 import hmac
+import json
 import logging
 import os
 from typing import Any, Optional
@@ -30,6 +33,7 @@ from backend.services.toss_rewards_service import (
     is_toss_user_unlinked,
     mark_toss_user_unlinked,
     mask_user_key,
+    reconcile_toss_sharelink_order_events,
     upsert_toss_user_session,
     verify_toss_session_token,
 )
@@ -86,11 +90,74 @@ def _verify_basic_auth_header(auth_header: Optional[str], expected_raw: str) -> 
     return hmac.compare_digest(provided_b64, expected_b64)
 
 
-def _verify_webhook_secret(request: Request) -> None:
+def _verify_sharelink_webhook(request: Request, raw_body: bytes) -> None:
+    trans_time = (request.headers.get("sharelink-webhook-transmission-time") or "").strip()
+    sig_header = (request.headers.get("sharelink-webhook-signature") or "").strip()
+
+    # 토스 쉐어링크 공식 HMAC-SHA256 서명 경로 (헤더가 하나라도 존재하면 폴백 없이 엄격 검증)
+    if trans_time or sig_header:
+        if not trans_time or not sig_header or not sig_header.startswith("v1:"):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid ShareLink webhook signature headers",
+            )
+        try:
+            sent_at = datetime.fromisoformat(trans_time.replace("Z", "+00:00"))
+        except Exception:
+            raise HTTPException(
+                status_code=401,
+                detail="Expired or invalid ShareLink webhook timestamp",
+            )
+        if sent_at.tzinfo is None:
+            raise HTTPException(
+                status_code=401,
+                detail="Expired or invalid ShareLink webhook timestamp",
+            )
+        now_utc = datetime.now(timezone.utc)
+        if abs((now_utc - sent_at.astimezone(timezone.utc)).total_seconds()) > 300:
+            raise HTTPException(
+                status_code=401,
+                detail="Expired or invalid ShareLink webhook timestamp",
+            )
+
+        secret = os.getenv("TOSS_SHARELINK_SECRET_KEY", "").strip()
+        if not secret:
+            raise HTTPException(
+                status_code=503,
+                detail="TOSS_SHARELINK_SECRET_KEY is not configured",
+            )
+
+        expected_digest = hmac.new(
+            secret.encode("utf-8"),
+            raw_body + b":" + trans_time.encode("utf-8"),
+            hashlib.sha256,
+        ).digest()
+        try:
+            received_digest = base64.b64decode(sig_header[3:].strip(), validate=True)
+        except Exception:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid ShareLink webhook signature",
+            )
+        if len(received_digest) != len(expected_digest) or not hmac.compare_digest(
+            received_digest, expected_digest
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid ShareLink webhook signature",
+            )
+        return
+
+    # 레거시/내부 호출용 공유 시크릿 폴백 (HMAC 헤더가 없는 경우에만)
     expected = os.getenv("TOSS_SHARELINK_WEBHOOK_SECRET", "").strip()
     if not expected:
         env = os.getenv("ENV", "development").strip().lower()
         if env in ("production", "prod") or env.startswith("prod"):
+            if os.getenv("TOSS_SHARELINK_SECRET_KEY", "").strip():
+                raise HTTPException(
+                    status_code=401,
+                    detail="ShareLink webhook signature headers are required",
+                )
             raise HTTPException(
                 status_code=503,
                 detail="TOSS_SHARELINK_WEBHOOK_SECRET is not configured",
@@ -302,16 +369,37 @@ def toss_get_payback_deals(
 
 
 @router.post("/sharelink/order-event")
-def toss_sharelink_order_event(
+async def toss_sharelink_order_event(
     request: Request,
-    payload: dict[str, Any] = Body(...),
     db: Session = Depends(get_db_session),
 ):
-    _verify_webhook_secret(request)
+    raw_body = await request.body()
+    _verify_sharelink_webhook(request, raw_body)
     try:
-        return handle_toss_order_event(db, payload)
+        payload = json.loads(raw_body.decode("utf-8"))
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=400, detail="Invalid order event payload")
+    try:
+        return handle_toss_order_event(db, payload, payout_timeout=2.5)
     except TossValidationError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.post("/sharelink/reconcile")
+def toss_sharelink_reconcile(
+    size: int = Query(default=50, ge=1, le=100),
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+    db: Session = Depends(get_db_session),
+):
+    expected_admin = os.getenv("ADMIN_API_KEY", "").strip()
+    if not expected_admin:
+        raise HTTPException(status_code=503, detail="ADMIN_API_KEY is not configured")
+    provided = (x_admin_key or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected_admin):
+        raise HTTPException(status_code=401, detail="Invalid admin key")
+    return reconcile_toss_sharelink_order_events(db, size=size)
 
 
 @router.get("/status")

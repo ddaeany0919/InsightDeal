@@ -725,3 +725,192 @@ def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_to
         assert {"toss_user_sessions", "toss_reward_claims", "toss_payback_clicks"}.issubset(tables)
     finally:
         mgr.close_all_connections()
+
+
+def test_sharelink_official_hmac_webhook_multi_item_upgrade_and_reconcile(isolated_toss_rewards_env, monkeypatch):
+    import hashlib
+    import hmac
+
+    client, SessionCls = isolated_toss_rewards_env
+    secret_key = "sharelink-official-client-secret-xyz"
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("TOSS_SHARELINK_SECRET_KEY", secret_key)
+    monkeypatch.setenv("TOSS_SHARELINK_WEBHOOK_SECRET", "legacy-shared-secret")
+    monkeypatch.setenv("TOSS_PROMO_PAYBACK_CODE", "PROMO_PB_300")
+    monkeypatch.setenv("TOSS_SHARELINK_ACCESS_KEY", "sl-ak-1")
+    monkeypatch.setenv("TOSS_SHARELINK_PUBLISHER_ID", "pub-123")
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-reconcile-secret")
+
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/openapi/order-events"):
+            assert request.headers.get("authorization") == "Bearer sl-access-token"
+            return httpx.Response(
+                200,
+                json={
+                    "resultType": "SUCCESS",
+                    "success": {
+                        "events": [
+                            {
+                                "eventId": "ev-confirm-2",
+                                "eventType": "CONFIRM",
+                                "orderId": "ord-reconcile-200",
+                                "orderProductId": "op-200",
+                                "commissionBaseAmount": 18000,
+                                "partnerRefId": ref_id,
+                            },
+                            {
+                                "eventId": "ev-no-ref",
+                                "eventType": "CONFIRM",
+                                "orderId": "ord-ignored",
+                                "orderProductId": "op-ignored",
+                                "commissionBaseAmount": 25000,
+                                "partnerRefId": None,
+                            },
+                        ],
+                        "nextCursor": None,
+                        "hasMore": False,
+                    },
+                },
+            )
+        promo_calls.append(json.loads(request.content.decode("utf-8")))
+        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+
+    _install_mock_toss_http(monkeypatch, handler)
+    monkeypatch.setattr(trs, "_get_toss_sharelink_access_token", lambda *a, **k: "sl-access-token")
+
+    tok = trs.create_toss_session_token("user-hmac-1")
+    link_res = client.post(
+        "/api/toss/payback/link",
+        json={"url": "https://toss.shopping/i/777888"},
+        headers={"X-Toss-Session": tok},
+    )
+    ref_id = link_res.json()["partner_ref_id"]
+
+    def sign_raw(raw_bytes: bytes, trans_time_str: str) -> dict[str, str]:
+        sig_b64 = base64.b64encode(
+            hmac.new(
+                secret_key.encode("utf-8"),
+                raw_bytes + b":" + trans_time_str.encode("utf-8"),
+                hashlib.sha256,
+            ).digest()
+        ).decode("ascii")
+        return {
+            "Content-Type": "application/json",
+            "sharelink-webhook-transmission-time": trans_time_str,
+            "sharelink-webhook-signature": f"v1:{sig_b64}",
+        }
+
+    now_kst_iso = datetime.now(timezone(timedelta(hours=9))).isoformat(timespec="seconds")
+
+    # 1) 서명 불일치 / 만료 시각 / v1: 누락은 레거시 비밀키가 함께 있어도 절대 폴백 없이 401
+    valid_payload = json.dumps(
+        {
+            "eventId": "ev-hmac-1",
+            "eventType": "CONFIRM",
+            "orderId": "ord-hmac-100",
+            "orderProductId": "op-100",
+            "commissionBaseAmount": 30000,
+            "partnerRefId": ref_id,
+        }
+    ).encode("utf-8")
+
+    # 변조된 본문 + legacy secret 동시 전송 -> 401
+    bad_headers = sign_raw(valid_payload, now_kst_iso)
+    bad_headers["X-Webhook-Secret"] = "legacy-shared-secret"
+    tampered_body = valid_payload.replace(b"30000", b"99999")
+    assert (
+        client.post("/api/toss/sharelink/order-event", content=tampered_body, headers=bad_headers).status_code
+        == 401
+    )
+
+    # 만료 시각 (> 5분 전) -> 401
+    expired_iso = (datetime.now(timezone(timedelta(hours=9))) - timedelta(minutes=6)).isoformat(timespec="seconds")
+    assert (
+        client.post(
+            "/api/toss/sharelink/order-event",
+            content=valid_payload,
+            headers=sign_raw(valid_payload, expired_iso),
+        ).status_code
+        == 401
+    )
+
+    # v1: 프리픽스 누락 -> 401
+    no_prefix_headers = sign_raw(valid_payload, now_kst_iso)
+    no_prefix_headers["sharelink-webhook-signature"] = no_prefix_headers["sharelink-webhook-signature"][3:]
+    assert (
+        client.post("/api/toss/sharelink/order-event", content=valid_payload, headers=no_prefix_headers).status_code
+        == 401
+    )
+
+    # 2) 정상 토스 HMAC 서명 + 공식 payload (eventType=CONFIRM, commissionBaseAmount=30000) -> 200 paid
+    ok_res = client.post(
+        "/api/toss/sharelink/order-event",
+        content=valid_payload,
+        headers=sign_raw(valid_payload, now_kst_iso),
+    )
+    assert ok_res.status_code == 200
+    assert ok_res.json()["status"] == "paid"
+    assert ok_res.json()["amount_krw"] == 300
+    assert len(promo_calls) == 1
+
+    # 3) 다품목 동일 주문 업그레이드 (5,000원 rejected -> 후속 15,000원 CONFIRM 시 paid 전환)
+    small_payload = json.dumps(
+        {
+            "eventId": "ev-small-1",
+            "eventType": "CONFIRM",
+            "orderId": "ord-multi-1",
+            "orderProductId": "op-m1",
+            "commissionBaseAmount": 5000,
+            "partnerRefId": ref_id,
+        }
+    ).encode("utf-8")
+    r_small = client.post(
+        "/api/toss/sharelink/order-event",
+        content=small_payload,
+        headers=sign_raw(small_payload, now_kst_iso),
+    )
+    assert r_small.status_code == 200
+    assert r_small.json()["status"] == "rejected"
+    assert r_small.json()["reason"] == "order_amount_below_minimum"
+
+    big_payload = json.dumps(
+        {
+            "eventId": "ev-big-2",
+            "eventType": "CONFIRM",
+            "orderId": "ord-multi-1",
+            "orderProductId": "op-m2",
+            "commissionBaseAmount": 15000,
+            "partnerRefId": ref_id,
+        }
+    ).encode("utf-8")
+    r_big = client.post(
+        "/api/toss/sharelink/order-event",
+        content=big_payload,
+        headers=sign_raw(big_payload, now_kst_iso),
+    )
+    assert r_big.status_code == 200
+    assert r_big.json()["status"] == "paid"
+    assert r_big.json()["amount_krw"] == 300
+    assert len(promo_calls) == 2
+
+    # 4) Pull 대사 엔드포인트 권한 검증 및 실행
+    assert client.post("/api/toss/sharelink/reconcile").status_code == 401
+    assert client.post("/api/toss/sharelink/reconcile", headers={"X-Admin-Key": "wrong"}).status_code == 401
+    rec_res = client.post(
+        "/api/toss/sharelink/reconcile?size=50",
+        headers={"X-Admin-Key": "admin-reconcile-secret"},
+    )
+    assert rec_res.status_code == 200
+    rec_data = rec_res.json()
+    assert rec_data["ok"] is True
+    assert rec_data["fetched"] == 2
+    assert rec_data["processed"] == 1
+    assert rec_data["skipped"] == 1
+    assert rec_data["errors"] == 0
+    assert len(promo_calls) == 3
+
+    me = client.get("/api/toss/me", headers={"X-Toss-Session": tok}).json()
+    assert me["paid_total_krw"] == 900
+    assert me["payback_summary"]["paid_count"] == 3

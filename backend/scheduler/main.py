@@ -926,6 +926,33 @@ async def dispatch_github_cloud_feeder_job():
         logger.warning(f"⚠️ [Cloud Scheduler] GitHub Actions 격발 실패: {e}")
 
 from backend.services.push_worker import dnd_morning_digest_job
+from backend.core.url_utils import is_toss_sharelink_configured
+from backend.services.toss_rewards_service import reconcile_toss_sharelink_order_events
+
+
+async def reconcile_toss_sharelink_job():
+    """토스쇼핑 쉐어링크 주문 이벤트 Pull 대사 (5분 주기 누락 보정)."""
+    if not is_toss_sharelink_configured():
+        return
+    try:
+        def _run_sync():
+            db = SessionLocal()
+            try:
+                return reconcile_toss_sharelink_order_events(db, size=50)
+            finally:
+                db.close()
+
+        result = await _run_bg_blocking(_run_sync)
+        if result.get("processed", 0) > 0 or result.get("errors", 0) > 0:
+            logger.info(
+                "🔄 [ShareLink Reconcile] fetched=%s processed=%s skipped=%s errors=%s",
+                result.get("fetched"),
+                result.get("processed"),
+                result.get("skipped"),
+                result.get("errors"),
+            )
+    except Exception as exc:
+        logger.warning("⚠️ [ShareLink Reconcile] 대사 배치 예외: %s", type(exc).__name__)
 
 
 def start_scheduler():
@@ -951,6 +978,14 @@ def start_scheduler():
         'interval',
         minutes=5,
         id='dnd_morning_digest',
+        replace_existing=True,
+    )
+    # 🔄 토스쇼핑 쉐어링크 주문 이벤트 Pull 대사 (5분 주기)
+    scheduler.add_job(
+        reconcile_toss_sharelink_job,
+        'interval',
+        minutes=5,
+        id='toss_sharelink_reconcile',
         replace_existing=True,
     )
     # 🧹 DB 유지보수 및 이미지 캐시 LRU 정제 통합 배치 (매일 새벽 4시 실행)
