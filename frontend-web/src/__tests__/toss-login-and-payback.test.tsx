@@ -155,7 +155,7 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
         JSON.stringify({
           authenticated: true,
           keyword_mission_claimed: claimed,
-          keyword_mission_reward_krw: 15,
+          keyword_mission_reward_krw: 5,
           payback_min_order_krw: 10000,
           payback_reward_krw: 300,
           pending_count: claims.filter((c) => c.status === "pending").length,
@@ -177,7 +177,7 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
       claims.unshift({
         id: 501,
         claim_type: "keyword_mission",
-        amount_krw: 15,
+        amount_krw: 5,
         status: "paid",
         order_amount_krw: null,
         created_at: "2026-12-03T03:00:00Z",
@@ -189,8 +189,8 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
           keyword: body.keyword || "생수",
           rewarded: true,
           reward_status: "paid",
-          amount_krw: 15,
-          message: "15원 지급 완료",
+          amount_krw: 5,
+          message: "5원 지급 완료",
         }),
         { status: 200 }
       );
@@ -305,7 +305,7 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
   });
 }
 
-describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼핑 300원 페이백 · 정적 약관", () => {
+describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼핑 300원 페이백 · 정적 약관", () => {
   beforeEach(() => {
     clearTossHost();
     clearTossSessionToken();
@@ -379,7 +379,7 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
     expect(getStoredTossSessionToken()).toBeNull();
   });
 
-  it("토스 미니앱(isTossMiniApp=true)에서 1탭 칩 클릭 시 토스 로그인·푸시 동의·15원 미션 적립 후 카드를 숨긴다", async () => {
+  it("토스 미니앱(isTossMiniApp=true)에서 1탭 칩 클릭 시 토스 로그인·푸시 동의·5원 미션 적립 후 카드를 숨긴다", async () => {
     installTossHost();
     vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
     const fetchSpy = installHomeAndTossFetchMock();
@@ -387,7 +387,7 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
     render(<Home />);
 
     const card = await screen.findByTestId("toss-keyword-mission-card");
-    expect(card).toHaveTextContent("🔔 관심 상품 1개 고르면 15원 바로 받기");
+    expect(card).toHaveTextContent("🔔 관심 상품 1개 고르면 5원 바로 받기");
 
     for (const chip of ["생수", "햇반", "화장지", "커피", "치킨", "영양제"]) {
       expect(screen.getByTestId(`toss-mission-chip-${chip}`)).toBeInTheDocument();
@@ -447,7 +447,7 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
         {
           id: 2,
           claim_type: "keyword_mission",
-          amount_krw: 15,
+          amount_krw: 5,
           status: "paid",
           order_amount_krw: null,
           created_at: "2026-12-02T10:00:00Z",

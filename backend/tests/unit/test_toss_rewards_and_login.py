@@ -161,7 +161,7 @@ def test_login_token_exchange_session_verification_and_no_pii_stored(isolated_to
     assert me_ok.status_code == 200
     me_data = me_ok.json()
     assert me_data["authenticated"] is True
-    assert me_data["keyword_mission_reward_krw"] == 15
+    assert me_data["keyword_mission_reward_krw"] == 5
     assert me_data["payback_min_order_krw"] == 10000
     assert me_data["payback_reward_krw"] == 300
 
@@ -209,11 +209,11 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert bp["keyword"] == "삼다수"
     assert bp["rewarded"] is False
     assert bp["reward_status"] == "pending"
-    assert bp["amount_krw"] == 15
+    assert bp["amount_krw"] == 5
     assert len(promo_calls) == 0
 
-    # 2) 프로모션 코드 설정 유저: execute-promotion 15원 지급 + user_key당 1회 중복 차단
-    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_15")
+    # 2) 프로모션 코드 설정 유저: execute-promotion 5원 지급 + user_key당 1회 중복 차단
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_5")
     tok_paid_user = trs.create_toss_session_token("user-paid-1")
 
     res1 = client.post(
@@ -227,11 +227,11 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert b1["keyword"] == "생수"
     assert b1["rewarded"] is True
     assert b1["reward_status"] == "paid"
-    assert b1["amount_krw"] == 15
+    assert b1["amount_krw"] == 5
     assert len(promo_calls) == 1
     assert promo_calls[0][0].endswith("/api-partner/v1/apps-in-toss/promotion/execute-promotion")
     assert promo_calls[0][1] == "user-paid-1"
-    assert promo_calls[0][2] == {"promotionCode": "PROMO_KW_15", "amount": 15}
+    assert promo_calls[0][2] == {"promotionCode": "PROMO_KW_5", "amount": 5}
 
     # 다른 키워드로 2번째 요청해도 키워드 알림은 등록되나 리워드는 1회 제한
     res2 = client.post(
@@ -474,7 +474,7 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
 
 def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     client, SessionCls = isolated_toss_rewards_env
-    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_15")
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_5")
     monkeypatch.setenv("TOSS_PROMO_PAYBACK_CODE", "PROMO_PB_300")
 
     promo_calls = []
@@ -541,7 +541,7 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     assert r_pb.json()["amount_krw"] == 0
     assert len(promo_calls) == 0
 
-    # 4800 + 15 = 4815 <= 5000 -> 15원 키워드 미션은 통과!
+    # 4800 + 5 = 4805 <= 5000 -> 5원 키워드 미션은 통과!
     r_kw = client.post(
         "/api/toss/missions/keyword-alert",
         json={"keyword": "커피"},
@@ -549,10 +549,10 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     )
     assert r_kw.status_code == 200
     assert r_kw.json()["reward_status"] == "paid"
-    assert r_kw.json()["amount_krw"] == 15
+    assert r_kw.json()["amount_krw"] == 5
     assert len(promo_calls) == 1
 
-    # 일일 총합 4990원으로 올린 뒤 새 유저 아닌 다른 15원 요청도 5005 > 5000이면 차단 확인
+    # 일일 총합 4996원으로 올린 뒤 새 유저의 5원 요청도 5001 > 5000이면 차단 확인
     db = SessionCls()
     try:
         db.add(
@@ -560,7 +560,7 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
                 user_key="user-cap-2",
                 claim_type="shopping_payback",
                 dedup_key="order:cap2-1",
-                amount_krw=4990,
+                amount_krw=4996,
                 status="paid",
                 created_at=now_utc_naive,
             )

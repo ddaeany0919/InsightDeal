@@ -39,7 +39,7 @@ function formatMissionToast(
   keyword: string,
   res: TossKeywordMissionResponse
 ): string {
-  const amount = res.amount_krw || 15;
+  const amount = res.amount_krw || 5;
   const status = String(res.reward_status || "").toLowerCase();
   if (status === "paid" || status === "completed" || status === "success") {
     return `'${keyword}' 키워드 알림 등록 완료! 토스포인트 ${amount}원 적립 완료`;
@@ -48,7 +48,7 @@ function formatMissionToast(
     return `'${keyword}' 키워드 알림 등록 완료! ${amount}원 적립 처리 중이에요`;
   }
   if (status === "already_claimed" || status === "duplicate") {
-    return `'${keyword}' 키워드 알림 등록 완료! (15원 미션은 이미 참여했어요)`;
+    return `'${keyword}' 키워드 알림 등록 완료! (5원 미션은 이미 참여했어요)`;
   }
   if (res.rewarded) {
     return `'${keyword}' 키워드 알림 등록 완료! ${amount}원 적립 완료`;
@@ -97,7 +97,7 @@ export default function TossKeywordMissionCard({
         const loginRes = await requestTossAppLogin();
         if (!loginRes.ok || !loginRes.sessionToken) {
           const msg =
-            loginRes.message || "토스 로그인 후 15원 리워드를 받을 수 있어요.";
+            loginRes.message || "토스 로그인 후 5원 리워드를 받을 수 있어요.";
           setInlineError(msg);
           onShowToast?.(msg);
           return;
@@ -166,7 +166,7 @@ export default function TossKeywordMissionCard({
     <section
       className="toss-mission-card"
       data-testid="toss-keyword-mission-card"
-      aria-label="관심 상품 15원 미션"
+      aria-label="관심 상품 5원 미션"
     >
       <div className="toss-mission-card__head">
         <div className="toss-mission-card__title-wrap">
@@ -175,7 +175,7 @@ export default function TossKeywordMissionCard({
             <span>첫 알림 이벤트</span>
           </span>
           <h2 className="toss-mission-card__title">
-            🔔 관심 상품 1개 고르면 15원 바로 받기
+            🔔 관심 상품 1개 고르면 5원 바로 받기
           </h2>
           <p className="toss-mission-card__sub">
             원하는 상품을 고르면 최저가 핫딜이 뜰 때 토스 알림으로 바로 알려드려요.
@@ -200,7 +200,7 @@ export default function TossKeywordMissionCard({
               ) : (
                 <>
                   <span>{chip}</span>
-                  <span className="toss-mission-chip__reward">+15원</span>
+                  <span className="toss-mission-chip__reward">+5원</span>
                 </>
               )}
             </button>

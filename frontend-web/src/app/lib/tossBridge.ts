@@ -1163,7 +1163,7 @@ export async function fetchTossMe(
 }
 
 /**
- * 토스 미니앱 전용 첫 키워드 알림 등록(15원 리워드) API를 호출합니다.
+ * 토스 미니앱 전용 첫 키워드 알림 등록(5원 리워드) API를 호출합니다.
  */
 export async function claimTossKeywordMission(
   keyword: string,
@@ -1222,7 +1222,7 @@ export async function claimTossKeywordMission(
         keyword: cleanKeyword,
         rewarded: false,
         reward_status: "pending",
-        amount_krw: 15,
+        amount_krw: 5,
       }
     );
   } catch {

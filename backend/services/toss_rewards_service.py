@@ -29,7 +29,7 @@ _OAUTH_TOKEN_PATH = "/api-partner/v1/apps-in-toss/user/oauth2/generate-token"
 _LOGIN_ME_PATH = "/api-partner/v1/apps-in-toss/user/oauth2/login-me"
 _EXECUTE_PROMOTION_PATH = "/api-partner/v1/apps-in-toss/promotion/execute-promotion"
 
-KEYWORD_MISSION_REWARD_KRW = 15
+KEYWORD_MISSION_REWARD_KRW = 5
 PAYBACK_MIN_ORDER_KRW = 10000
 PAYBACK_REWARD_KRW = 300
 DAILY_USER_REWARD_CAP_KRW = 5000
@@ -532,7 +532,7 @@ def claim_keyword_mission(
     now_kst: Optional[datetime] = None,
 ) -> dict[str, Any]:
     """
-    키워드 알림을 등록하고, user_key당 최초 1회(dedup_key=kw:<user_key>) 15원 미션을 지급/예약합니다.
+    키워드 알림을 등록하고, user_key당 최초 1회(dedup_key=kw:<user_key>) 5원 미션을 지급/예약합니다.
     """
     clean_kw = validate_keyword_input(keyword)
     target_device_uuid = _resolve_toss_keyword_device_uuid(db, user_key, device_uuid)
@@ -583,7 +583,7 @@ def claim_keyword_mission(
             "rewarded": False,
             "reward_status": "already_claimed",
             "amount_krw": 0,
-            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (15원 첫 등록 리워드는 1회만 지급됩니다)",
+            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
         }
 
     daily_used = get_user_daily_reward_total_krw(db, user_key, now_kst=now_kst)
@@ -607,7 +607,7 @@ def claim_keyword_mission(
                 "rewarded": False,
                 "reward_status": "already_claimed",
                 "amount_krw": 0,
-                "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (15원 첫 등록 리워드는 1회만 지급됩니다)",
+                "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
             }
         return {
             "ok": True,
@@ -641,7 +641,7 @@ def claim_keyword_mission(
             "rewarded": False,
             "reward_status": "already_claimed",
             "amount_krw": 0,
-            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (15원 첫 등록 리워드는 1회만 지급됩니다)",
+            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
         }
 
     claim = execute_promotion_payout(
@@ -652,9 +652,9 @@ def claim_keyword_mission(
         now_kst=now_kst,
     )
     if claim.status == "paid":
-        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 토스포인트 15원이 지급되었어요."
+        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 토스포인트 5원이 지급되었어요."
     elif claim.status == "pending":
-        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 15원 리워드 적립이 접수되었습니다."
+        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 5원 리워드 적립이 접수되었습니다."
     elif claim.status == "rejected":
         msg = f"'{clean_kw}' 키워드 알림 등록 완료! (일일 적립 한도로 리워드가 제한되었습니다)"
     else:
