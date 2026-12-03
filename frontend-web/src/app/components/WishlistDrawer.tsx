@@ -588,7 +588,7 @@ export default function WishlistDrawer({
                           {deal.isFree ? "0원 (무료)" : formatPrice(deal.price, deal.currency, deal.title)}
                         </span>
                         {deal.isClosed && (
-                          <span className="badge badge-danger" style={{ fontSize: "0.66rem", padding: "1px 6px" }}>
+                          <span className="badge badge-danger" style={{ fontSize: "0.75rem", padding: "2px 7px" }}>
                             품절·종료
                           </span>
                         )}
@@ -608,18 +608,20 @@ export default function WishlistDrawer({
                                   ? `$${numericTarget.toLocaleString("en-US")}`
                                   : normCurr === "EUR"
                                     ? `€${numericTarget.toLocaleString("en-US")}`
-                                    : normCurr === "CNY" || normCurr === "JPY"
-                                      ? `¥${numericTarget.toLocaleString("en-US")}`
-                                      : `${Math.round(numericTarget).toLocaleString()}원`;
+                                    : normCurr === "GBP"
+                                      ? `£${numericTarget.toLocaleString("en-US")}`
+                                      : normCurr === "CNY" || normCurr === "JPY"
+                                        ? `¥${numericTarget.toLocaleString("en-US")}`
+                                        : `${Math.round(numericTarget).toLocaleString()}원`;
                               return (
                                 <span
                                   style={{
-                                    fontSize: "0.68rem",
+                                    fontSize: "0.75rem",
                                     fontWeight: 800,
                                     color: "var(--success-text)",
                                     background: "var(--success-bg)",
                                     border: "1px solid var(--success-border)",
-                                    padding: "1px 6px",
+                                    padding: "2px 7px",
                                     borderRadius: "999px",
                                   }}
                                 >

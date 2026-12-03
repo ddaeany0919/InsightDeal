@@ -142,12 +142,29 @@ class EomisaeScraper(AsyncBaseScraper):
                 elif fr_el.select_one(".ion-ios-heart"):
                     like_count = val
 
-            # 가격 추출 (₩ 표기 보강: ₩36,990 -> 36,990원)
+            # 가격 추출 (₩ 표기 보강 + 어미새 관용 만원 단위 소수점 '22.9 (무배)', '1.5' 보정)
             title_for_price = re.sub(r"₩\s*([\d,]+)", r"\1원", full_title)
             title_for_price = re.sub(r"₩\s*", "", title_for_price)
             price, currency, shipping_fee, _ = parse_title_price_and_shipping(title_for_price)
             if price > 0 and "₩" in full_title and not currency:
                 currency = "KRW"
+            if price == 0 and not re.search(
+                r"[$€£¥￥]|달러|USD|유로|EUR|파운드|GBP|위안|CNY|엔|JPY|무료|0원|공짜|나눔|%",
+                full_title,
+                re.IGNORECASE,
+            ):
+                cleaned_for_dec = re.sub(r"\[[^\]]*\]", " ", full_title).strip()
+                cleaned_for_dec = re.sub(r"\(\s*(?:무배|무료배송|무료|직배|유배|배송비[^)]*)\s*\)", " ", cleaned_for_dec).strip()
+                m_man_dec = re.search(
+                    r"(?<![a-zA-Z0-9.])(\d{1,2}\.\d)(?![\d.%a-zA-Z]|(?:\s*(?:인치|inch|mm|cm|kg|g|oz|ml|l|gb|tb|세대|버전|ver|v)))\s*~?\s*$",
+                    cleaned_for_dec,
+                    re.IGNORECASE,
+                )
+                if m_man_dec:
+                    man_val = float(m_man_dec.group(1))
+                    if 0.5 <= man_val <= 99.9:
+                        price = int(round(man_val * 10000))
+                        currency = "KRW"
 
             link_html = str(card.select_one("h3") or link_el).lower()
             is_closed = (

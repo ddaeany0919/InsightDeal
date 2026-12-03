@@ -126,7 +126,7 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
                 fontWeight: 600,
               }}
             >
-              시행일: 2026년 11월 22일 · 서비스: 얼만데(InsightDeal)
+              시행일: 2026년 12월 3일 · 운영자: 꼼태상점 · 서비스: 얼만데(InsightDeal)
             </span>
           </div>
 
@@ -171,10 +171,20 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
                   게스트 이용(기기 식별·알림):
                 </strong>{" "}
                 무작위 기기 식별자(<code>device_uuid</code>), 푸시 수신 정보(웹
-                브라우저 Web Push 구독 정보 및 Android 앱 FCM 토큰), 키워드·목표가
-                알림 및 방해금지 시간대 설정, 알림 수신 내역, 커뮤니티 댓글·투표·품절
-                제보 식별자를 수집해 실시간 핫딜 알림 발송, 6자리 코드 다기기
-                동기화, 중복 제보 및 부정 참여 방지에 이용합니다.
+                브라우저 Web Push 구독 정보, Android 앱 FCM 토큰 및 토스 미니앱
+                익명 푸시 식별 키), 키워드·목표가 알림 및 방해금지 시간대 설정,
+                알림 수신 내역, 커뮤니티 댓글·투표·품절 제보 식별자를 수집해
+                실시간 핫딜 알림 발송, 6자리 코드 다기기 동기화, 중복 제보 및
+                부정 참여 방지에 이용합니다.
+              </li>
+              <li>
+                <strong style={{ color: "var(--text-main)" }}>
+                  토스 로그인 연동(토스 미니앱 선택):
+                </strong>{" "}
+                토스 미니앱 키워드 알림 첫 등록 혜택(5원)을 이용하기 위해 토스
+                로그인을 연동할 경우, 토스 인증 서버로부터 전달받은 이용자 식별 키(
+                <code>userKey</code>)와 세션 토큰을 본인 식별·중복 참여 방지·포인트
+                적립 확인 목적으로만 수집·이용합니다.
               </li>
               <li>
                 <strong style={{ color: "var(--text-main)" }}>
@@ -214,7 +224,9 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
             <ul style={listStyle}>
               <li>
                 알림 설정 및 푸시 구독 정보는 알림 해제 또는 브라우저·앱 알림 권한
-                철회 시 지체 없이 삭제합니다.
+                철회 시 지체 없이 삭제합니다. 토스 로그인 연동 정보(
+                <code>userKey</code>·세션)는 미니앱 연결 해제 시 파기하며 법령상
+                보존 의무 범위 항목만 최소 분리 보관합니다.
               </li>
               <li>
                 선택형 계정은 <strong>다기기 동기화 &gt; 계정 탈퇴</strong>{" "}
@@ -238,19 +250,25 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
             </h4>
             <p style={paragraphStyle}>
               원활한 서비스 운영과 푸시 알림 발송을 위해 아래 클라우드 인프라 및
-              메시징 플랫폼을 이용하며, 서비스 특성상 데이터가 국외 서버(미국 등)에
-              저장·처리되거나 경유할 수 있습니다.
+              메시징 플랫폼을 이용하며, 서비스 특성상 데이터가 미국 리전(
+              <strong>GCP us-central1 리전</strong>)에 HTTPS 암호화 통신으로
+              전송·저장될 수 있습니다. 거부 및 삭제는{" "}
+              <code>support@insightdeal.com</code> 또는 토스 앱 내 연결 해제로
+              요청하실 수 있습니다.
             </p>
             <ul style={listStyle}>
               <li>
                 <strong style={{ color: "var(--text-main)" }}>
-                  Google Cloud Platform (Google LLC):
+                  Google Cloud Platform (Google LLC · 미국 GCP us-central1 리전):
                 </strong>{" "}
-                백엔드 API 및 데이터베이스 호스팅 운영
+                백엔드 API, 실시간 데이터베이스 호스팅(<code>device_uuid</code>,
+                알림 설정, 푸시 토큰, <code>userKey</code> 및 보안 로그)
               </li>
               <li>
-                <strong style={{ color: "var(--text-main)" }}>Vercel Inc.:</strong>{" "}
-                웹 프론트엔드 호스팅 및 콘텐츠 전송 네트워크(CDN)
+                <strong style={{ color: "var(--text-main)" }}>
+                  Cloudflare Inc. / Vercel Inc.:
+                </strong>{" "}
+                정적 웹 프론트엔드 호스팅 및 콘텐츠 전송 네트워크(CDN)
               </li>
               <li>
                 <strong style={{ color: "var(--text-main)" }}>
@@ -262,8 +280,8 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
                 <strong style={{ color: "var(--text-main)" }}>
                   주식회사 비바리퍼블리카(앱인토스):
                 </strong>{" "}
-                토스 미니앱 실행 시 실행 환경 제공 및 비식별 화면·클릭 이용 통계
-                처리
+                토스 미니앱 실행 환경 제공, 토스 로그인 인증, 토스포인트 적립 및
+                비식별 이용 통계 처리
               </li>
             </ul>
           </section>
@@ -274,10 +292,11 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
             </h4>
             <ul style={listStyle}>
               <li>
-                일부 쇼핑몰 이동 링크에는 <strong>쿠팡 파트너스</strong> 및{" "}
-                <strong>링크프라이스</strong> 등 제휴 마케팅 식별 파라미터가 포함될
-                수 있으나, 비식별 아웃링크 통계로만 활용되며 이용자의 개인식별정보를
-                외부 쇼핑몰에 제공하지 않고 구매 가격에도 영향을 미치지 않습니다.
+                일부 쇼핑몰 이동 링크에는 <strong>쿠팡 파트너스</strong>,{" "}
+                <strong>링크프라이스</strong>, 토스쇼핑 어필리에이트 등 제휴 마케팅
+                식별 파라미터가 포함될 수 있으나, 비식별 아웃링크 통계로만 활용되며
+                이용자의 개인식별정보를 외부 쇼핑몰에 제공하지 않고 구매 가격에도
+                영향을 미치지 않습니다.
               </li>
               <li>
                 상품 보기 링크나 원본 글 링크를 통해 외부 쇼핑몰 또는 커뮤니티로
@@ -293,15 +312,15 @@ export default function PrivacyModal({ isOpen, onClose }: PrivacyModalProps) {
             </h4>
             <ul style={listStyle}>
               <li>
-                이용자는 언제든지 알림 설정 해제, 찜·키워드 삭제, 계정 연결 해제 및
-                계정 탈퇴를 통해 개인정보 열람·정정·삭제·처리정지를 직접 행사할 수
-                있습니다.
+                이용자는 언제든지 알림 설정 해제, 찜·키워드 삭제, 토스 로그인 연결
+                해제, 계정 연결 해제 및 계정 탈퇴를 통해 개인정보
+                열람·정정·삭제·처리정지를 직접 행사할 수 있습니다.
               </li>
               <li>
                 <strong style={{ color: "var(--text-main)" }}>
                   개인정보 보호책임자 및 문의처:
                 </strong>{" "}
-                얼만데 서비스 운영팀 ·{" "}
+                꼼태상점 (얼만데 서비스 운영팀) ·{" "}
                 <a
                   href="mailto:support@insightdeal.com"
                   style={{

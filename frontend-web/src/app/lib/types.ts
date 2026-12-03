@@ -232,10 +232,14 @@ export interface AIDemoResult {
 
 export interface PriceHistoryItem {
   price: number;
+  currency?: string;
   originalPrice: number | null;
   discountRate: number | null;
   recordedAt: string;
   source: string;
+  deal_id?: number;
+  shop_name?: string;
+  site_name?: string;
 }
 
 export interface PopularKeywordRanking {

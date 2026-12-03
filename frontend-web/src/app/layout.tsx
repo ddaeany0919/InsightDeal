@@ -16,7 +16,7 @@ const WEBSITE_JSON_LD = {
   inLanguage: "ko-KR",
   potentialAction: {
     "@type": "SearchAction",
-    target: "https://eolmande.pages.dev/?q={search_term_string}",
+    target: "https://eolmande.pages.dev/?keyword={search_term_string}",
     "query-input": "required name=search_term_string",
   },
 };

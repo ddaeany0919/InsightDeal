@@ -12,6 +12,13 @@ export interface PriceTrendStats {
   latestPrice: number;
 }
 
+interface PriceTrendPoint {
+  price: number;
+  date: string;
+  shopName?: string;
+  siteName?: string;
+}
+
 interface PriceTrendChartProps {
   basePrice?: string | number | null;
   dealId?: number;
@@ -20,6 +27,7 @@ interface PriceTrendChartProps {
   initialHistory?: PriceHistoryItem[];
   initialHistoryPeriod?: string;
   onHistoryStatus?: (hasData: boolean, stats?: PriceTrendStats) => void;
+  onOpenTargetAlert?: () => void;
 }
 
 const PERIOD_OPTIONS = [
@@ -129,9 +137,10 @@ function parseChartPoints(rawData: PriceHistoryItem[]) {
       })
     : [];
 
-  if (validItems.length < 2) {
+  if (validItems.length === 0) {
     return {
-      points: [] as { price: number; date: string }[],
+      points: [] as PriceTrendPoint[],
+      singlePoint: null as PriceTrendPoint | null,
       fellBackTo3m: false,
       stats: null as PriceTrendStats | null,
     };
@@ -143,6 +152,27 @@ function parseChartPoints(rawData: PriceHistoryItem[]) {
       (item as unknown as { recorded_at?: string }).recorded_at;
     return parseSafeHistoryDate(rawDate);
   });
+
+  const formatted: PriceTrendPoint[] = validItems.map((item, idx) => {
+    const rawDate =
+      item.recordedAt ??
+      (item as unknown as { recorded_at?: string }).recorded_at;
+    return {
+      price: Math.round(Number(item.price)),
+      date: parsedDates[idx].label || String(rawDate || "").trim(),
+      shopName: item.shop_name?.trim() || undefined,
+      siteName: item.site_name?.trim() || undefined,
+    };
+  });
+
+  if (formatted.length < 2) {
+    return {
+      points: [] as PriceTrendPoint[],
+      singlePoint: formatted[0] ?? null,
+      fellBackTo3m: false,
+      stats: null as PriceTrendStats | null,
+    };
+  }
 
   const firstParsed = parsedDates[0];
   const lastParsed = parsedDates[parsedDates.length - 1];
@@ -161,16 +191,6 @@ function parseChartPoints(rawData: PriceHistoryItem[]) {
     }
   }
 
-  const formatted = validItems.map((item, idx) => {
-    const rawDate =
-      item.recordedAt ??
-      (item as unknown as { recorded_at?: string }).recorded_at;
-    return {
-      price: Math.round(Number(item.price)),
-      date: parsedDates[idx].label || String(rawDate || "").trim(),
-    };
-  });
-
   const pVals = formatted.map((d) => d.price);
   const stats: PriceTrendStats = {
     minPrice: Math.min(...pVals),
@@ -179,7 +199,7 @@ function parseChartPoints(rawData: PriceHistoryItem[]) {
     latestPrice: pVals[pVals.length - 1],
   };
 
-  return { points: formatted, fellBackTo3m, stats };
+  return { points: formatted, singlePoint: null as PriceTrendPoint | null, fellBackTo3m, stats };
 }
 
 export default function PriceTrendChart({
@@ -189,6 +209,7 @@ export default function PriceTrendChart({
   initialHistory,
   initialHistoryPeriod,
   onHistoryStatus,
+  onOpenTargetAlert,
 }: PriceTrendChartProps) {
   const gradientId = useId().replace(/:/g, "");
   const svgRef = useRef<SVGSVGElement | null>(null);
@@ -215,8 +236,10 @@ export default function PriceTrendChart({
     count: number;
   }>({ scope: scopeKey, count: 0 });
   const [fetchedState, setFetchedState] = useState<{
+    scope: string;
     requestKey: string;
-    points: { price: number; date: string }[];
+    points: PriceTrendPoint[];
+    singlePoint: PriceTrendPoint | null;
     error?: boolean;
   } | null>(null);
 
@@ -331,16 +354,34 @@ export default function PriceTrendChart({
           if (userPeriod === null) {
             setFallbackByScope({ scope: scopeKey, fellBack: parsed.fellBackTo3m });
           }
-          setFetchedState({ requestKey, points: parsed.points, error: false });
+          setFetchedState({
+            scope: scopeKey,
+            requestKey,
+            points: parsed.points,
+            singlePoint: null,
+            error: false,
+          });
           notifyStatus(true, parsed.stats);
         } else {
-          setFetchedState({ requestKey, points: [], error: false });
+          setFetchedState({
+            scope: scopeKey,
+            requestKey,
+            points: [],
+            singlePoint: parsed.singlePoint,
+            error: false,
+          });
           notifyStatus(false);
         }
       } catch {
         historyPromiseCache.delete(requestKey);
         if (!isMounted) return;
-        setFetchedState({ requestKey, points: [], error: true });
+        setFetchedState({
+          scope: scopeKey,
+          requestKey,
+          points: [],
+          singlePoint: null,
+          error: true,
+        });
         notifyStatus(false);
       }
     })();
@@ -361,20 +402,30 @@ export default function PriceTrendChart({
     initialParsed,
   ]);
 
-  const loading =
+  const hasSameScopeFetched = fetchedState?.scope === scopeKey;
+  const isFetchingRequest =
     !canUseInitialHistory &&
     requestKey !== null &&
     fetchedState?.requestKey !== requestKey;
+  const loading = isFetchingRequest && (!hasSameScopeFetched || (fetchedState?.points.length ?? 0) === 0);
+  const isSwitchingPeriod = isFetchingRequest && !loading;
   const fetchError =
     !canUseInitialHistory &&
     requestKey !== null &&
     fetchedState?.requestKey === requestKey &&
     Boolean(fetchedState.error);
-  const chartData = canUseInitialHistory
+  const chartData: PriceTrendPoint[] = canUseInitialHistory
     ? (initialParsed?.points ?? [])
     : dealId && fetchedState?.requestKey === requestKey
       ? fetchedState.points
-      : [];
+      : dealId && hasSameScopeFetched
+        ? (fetchedState?.points ?? [])
+        : [];
+  const singleRecord: PriceTrendPoint | null = canUseInitialHistory
+    ? (initialParsed?.singlePoint ?? null)
+    : dealId && fetchedState?.requestKey === requestKey
+      ? (fetchedState.singlePoint ?? null)
+      : null;
 
   const handleRetry = () => {
     if (requestKey) {
@@ -393,6 +444,7 @@ export default function PriceTrendChart({
     if (
       normCurrency === "USD" ||
       normCurrency === "EUR" ||
+      normCurrency === "GBP" ||
       normCurrency === "CNY" ||
       normCurrency === "JPY"
     ) {
@@ -522,7 +574,9 @@ export default function PriceTrendChart({
           borderRadius: "16px",
           textAlign: "center",
           minHeight: "160px",
-          gap: "12px"
+          gap: "12px",
+          opacity: isSwitchingPeriod ? 0.65 : 1,
+          transition: "opacity 0.15s ease",
         }}>
           <div style={{
             width: "36px",
@@ -536,6 +590,45 @@ export default function PriceTrendChart({
           }}>
             <BarChart3 size={18} />
           </div>
+          {singleRecord && (
+            <div style={{
+              width: "100%",
+              maxWidth: "360px",
+              padding: "10px 14px",
+              borderRadius: "12px",
+              background: "var(--surface-subtle)",
+              border: "1px solid var(--card-border)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+              flexWrap: "wrap",
+              textAlign: "left",
+            }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "2px" }}>
+                <span style={{ fontSize: "0.75rem", color: "var(--text-sub)", fontWeight: 700 }}>
+                  첫 핫딜 수집 · {singleRecord.date}
+                </span>
+                <span style={{ fontSize: "0.94rem", fontWeight: 900, color: "var(--text-main)", fontVariantNumeric: "tabular-nums" }}>
+                  {formatPriceNum(singleRecord.price)}
+                </span>
+              </div>
+              {(singleRecord.shopName || singleRecord.siteName) && (
+                <div style={{ display: "flex", gap: "4px", flexWrap: "wrap" }}>
+                  {singleRecord.shopName && (
+                    <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: "var(--card-bg)", border: "1px solid var(--card-border)", color: "var(--text-main)" }}>
+                      {singleRecord.shopName}
+                    </span>
+                  )}
+                  {singleRecord.siteName && (
+                    <span style={{ fontSize: "0.75rem", fontWeight: 700, padding: "2px 8px", borderRadius: "999px", background: "var(--card-bg)", border: "1px solid var(--card-border)", color: "var(--text-sub)" }}>
+                      {singleRecord.siteName}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <span style={{ fontSize: "0.92rem", fontWeight: 900, color: "var(--text-main)" }}>
               아직 비교할 가격 이력이 충분하지 않아요
@@ -546,6 +639,25 @@ export default function PriceTrendChart({
                 : "동일 상품의 핫딜 기록이 2건 이상 쌓이면 가격 변동 추이를 한눈에 볼 수 있어요."}
             </p>
           </div>
+          {singleRecord && onOpenTargetAlert && (
+            <button
+              type="button"
+              onClick={onOpenTargetAlert}
+              style={{
+                minHeight: "44px",
+                padding: "8px 16px",
+                borderRadius: "10px",
+                border: "1px solid rgba(var(--accent-rgb), 0.35)",
+                background: "rgba(var(--accent-rgb), 0.1)",
+                color: "var(--accent)",
+                fontSize: "0.8rem",
+                fontWeight: 800,
+                cursor: "pointer",
+              }}
+            >
+              목표가 알림 설정하기
+            </button>
+          )}
         </div>
       </div>
     );
@@ -583,8 +695,22 @@ export default function PriceTrendChart({
         ? paddingLeft + plotWidth / 2
         : paddingLeft + (i * plotWidth) / xStepDenom;
     const y = height - paddingY - ((price - yMin) * plotHeight) / yRange;
-    return { x, y, price, date: dates[i] };
+    return {
+      x,
+      y,
+      price,
+      date: dates[i],
+      shopName: chartData[i]?.shopName,
+      siteName: chartData[i]?.siteName,
+    };
   });
+
+  const diffFromPrev =
+    chartData.length === 2 ? chartData[1].price - chartData[0].price : 0;
+  const diffFromPrevPct =
+    chartData.length === 2 && chartData[0].price > 0
+      ? Math.round((diffFromPrev / chartData[0].price) * 100)
+      : 0;
 
   const avgY = height - paddingY - ((avgPrice - yMin) * plotHeight) / yRange;
   const minIdx = prices.lastIndexOf(minPrice);
@@ -636,14 +762,33 @@ export default function PriceTrendChart({
       : 0;
 
   return (
-    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "14px" }}>
+    <div style={{ width: "100%", display: "flex", flexDirection: "column", gap: "14px", opacity: isSwitchingPeriod ? 0.72 : 1, transition: "opacity 0.15s ease" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
           <span style={{ fontSize: "0.9rem", fontWeight: 800, color: "var(--accent)" }}>가격 변동 내역</span>
-          <span style={{ fontSize: "0.72rem", color: "var(--success-text)", background: "var(--success-bg)", padding: "2px 8px", borderRadius: "10px", fontWeight: 800, border: "1px solid var(--success-border)", display: "flex", alignItems: "center", gap: "4px" }}>
+          <span style={{ fontSize: "0.75rem", color: "var(--success-text)", background: "var(--success-bg)", padding: "2px 8px", borderRadius: "10px", fontWeight: 800, border: "1px solid var(--success-border)", display: "flex", alignItems: "center", gap: "4px" }}>
             <span style={{ width: "5px", height: "5px", borderRadius: "50%", backgroundColor: "var(--success-text)", display: "inline-block" }}></span>
-            실거래 {chartData.length}건
+            핫딜 기록 {chartData.length}건
           </span>
+          {chartData.length === 2 && (
+            <span
+              style={{
+                fontSize: "0.75rem",
+                fontWeight: 800,
+                padding: "2px 8px",
+                borderRadius: "10px",
+                background: diffFromPrev <= 0 ? "var(--success-bg)" : "var(--warning-bg, rgba(245,158,11,0.12))",
+                color: diffFromPrev <= 0 ? "var(--success-text)" : "var(--warning-text)",
+                border: `1px solid ${diffFromPrev <= 0 ? "var(--success-border)" : "rgba(245,158,11,0.35)"}`,
+              }}
+            >
+              {diffFromPrev === 0
+                ? "직전 기록과 동일가"
+                : diffFromPrev < 0
+                  ? `직전 대비 ${formatPriceNum(Math.abs(diffFromPrev))} 하락 (${diffFromPrevPct}%)`
+                  : `직전 대비 +${formatPriceNum(diffFromPrev)} (+${diffFromPrevPct}%)`}
+            </span>
+          )}
         </div>
         <div style={{ display: "flex", background: "var(--card-bg)", borderRadius: "10px", padding: "3px", border: "1px solid var(--card-border)" }}>
           {PERIOD_OPTIONS.map((opt) => {
@@ -687,15 +832,15 @@ export default function PriceTrendChart({
         textAlign: "center"
       }}>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: "0.72rem", color: "var(--text-sub)", fontWeight: 700 }}>역대 최저가</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-sub)", fontWeight: 700 }}>역대 최저가</div>
           <div style={{ fontSize: "0.88rem", color: "var(--success-text)", fontWeight: 900, marginTop: "2px", fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{formatPriceNum(minPrice)}</div>
         </div>
         <div style={{ minWidth: 0, borderLeft: "1px solid var(--card-border)", borderRight: "1px solid var(--card-border)", padding: "0 4px" }}>
-          <div style={{ fontSize: "0.72rem", color: "var(--text-sub)", fontWeight: 700 }}>평균 핫딜가</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-sub)", fontWeight: 700 }}>평균 핫딜가</div>
           <div style={{ fontSize: "0.88rem", color: "var(--text-main)", fontWeight: 800, marginTop: "2px", fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{formatPriceNum(avgPrice)}</div>
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontSize: "0.72rem", color: "var(--text-sub)", fontWeight: 700 }}>기간 최고가</div>
+          <div style={{ fontSize: "0.75rem", color: "var(--text-sub)", fontWeight: 700 }}>기간 최고가</div>
           <div style={{ fontSize: "0.88rem", color: "var(--warning-text)", fontWeight: 800, marginTop: "2px", fontVariantNumeric: "tabular-nums", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{formatPriceNum(maxPrice)}</div>
         </div>
       </div>
@@ -715,7 +860,7 @@ export default function PriceTrendChart({
             border: "1px solid var(--card-border)",
             borderRadius: "12px"
           }}>
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", fontSize: "0.72rem", fontWeight: 700 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "6px", fontSize: "0.75rem", fontWeight: 700 }}>
               <span style={{ color: "var(--success-text)", flexShrink: 0 }}>최저가 구간</span>
               <span style={{ color: pinColor, fontWeight: 800, textAlign: "center" }}>
                 {posPct === 0 ? "현재 역대 최저가 (0%)" : `하위 ${posPct}% 구간`}
@@ -781,12 +926,17 @@ export default function PriceTrendChart({
             <span style={{ color: "var(--text-main)", fontWeight: 900, fontVariantNumeric: "tabular-nums" }}>
               {formatPriceNum(activePoint.price)}
             </span>
+            {(activePoint.shopName || activePoint.siteName) && (
+              <span style={{ color: "var(--text-sub)", fontSize: "0.75rem", fontWeight: 700 }}>
+                {[activePoint.shopName, activePoint.siteName].filter(Boolean).join(" · ")}
+              </span>
+            )}
             {activeDiffPct !== 0 && (
               <span
                 style={{
                   color: activeDiffPct < 0 ? "var(--success-text)" : "var(--warning-text)",
                   fontWeight: 800,
-                  fontSize: "0.74rem",
+                  fontSize: "0.75rem",
                 }}
               >
                 {activeDiffPct < 0
@@ -802,7 +952,7 @@ export default function PriceTrendChart({
               background: "transparent",
               border: "none",
               color: "var(--text-sub)",
-              fontSize: "0.72rem",
+              fontSize: "0.75rem",
               fontWeight: 700,
               cursor: "pointer",
               minHeight: "44px",

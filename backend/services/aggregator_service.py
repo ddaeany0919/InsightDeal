@@ -1692,7 +1692,10 @@ class AggregatorService:
         url = normalize_url(scraped_data.get("url", "") or "")
         scraped_data["url"] = url
         if scraped_data.get("ecommerce_link"):
-            scraped_data["ecommerce_link"] = await self._unwrap_outbound_url_async(scraped_data["ecommerce_link"])
+            unwrapped_ecom = await self._unwrap_outbound_url_async(scraped_data["ecommerce_link"])
+            if any(ch in (unwrapped_ecom or "") for ch in ("[", "]", "<", ">")):
+                unwrapped_ecom = ""
+            scraped_data["ecommerce_link"] = unwrapped_ecom
         if scraped_data.get("sub_urls_json"):
             try:
                 import json as _sub_json
@@ -1832,7 +1835,7 @@ class AggregatorService:
                 if final_price == 0 or title_price == 0:
                     final_price = int(first_opt["price"])
                     currency = (first_opt.get("currency") or currency or "KRW").upper()
-                elif len(opt_currencies) == 1 and next(iter(opt_currencies)) in ("USD", "EUR", "CNY", "JPY") and currency == "KRW" and not has_explicit_krw_title:
+                elif len(opt_currencies) == 1 and next(iter(opt_currencies)) in ("USD", "EUR", "GBP", "CNY", "JPY") and currency == "KRW" and not has_explicit_krw_title:
                     final_price = int(first_opt["price"])
                     currency = next(iter(opt_currencies))
             if not image_url:
@@ -1869,7 +1872,7 @@ class AggregatorService:
                                     meta_curr_tag = soup.find('meta', property='product:price:currency') or soup.find('meta', property='og:price:currency')
                                     meta_curr = (meta_curr_tag.get('content') if meta_curr_tag else None) or 'KRW'
                                     meta_curr = str(meta_curr).strip().upper() or 'KRW'
-                                    if meta_curr in ("USD", "EUR", "CNY"):
+                                    if meta_curr in ("USD", "EUR", "GBP", "CNY"):
                                         return int(round(raw_f * 100)), meta_curr
                                     return int(round(raw_f)), meta_curr
                                 return None

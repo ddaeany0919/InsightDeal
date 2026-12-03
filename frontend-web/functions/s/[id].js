@@ -28,6 +28,11 @@ function formatDealPriceText(price, currency, isFree) {
     const euros = rawStr.includes(".") ? num : num / 100;
     return `€${euros.toFixed(2).replace(/\.00$/, "")}`;
   }
+  if (normCurr === "GBP") {
+    const rawStr = String(price).trim();
+    const pounds = rawStr.includes(".") ? num : num / 100;
+    return `£${pounds.toFixed(2).replace(/\.00$/, "")}`;
+  }
   if (normCurr === "CNY") {
     const rawStr = String(price).trim();
     const yuan = rawStr.includes(".") ? num : num / 100;
@@ -39,10 +44,35 @@ function formatDealPriceText(price, currency, isFree) {
   return `${Math.round(num).toLocaleString("en-US")}원`;
 }
 
+const UNKNOWN_SHIPPING_VALUES = new Set([
+  "정보없음",
+  "확인필요",
+  "배송비확인",
+  "가격확인",
+  "미정",
+  "없음",
+  "null",
+  "undefined",
+  "none",
+  "n/a",
+  "-",
+  "--",
+]);
+
+function cleanDisplayShippingFee(raw) {
+  const s = String(raw ?? "").trim();
+  const compact = s.replace(/\s+/g, "").toLowerCase();
+  if (!s || UNKNOWN_SHIPPING_VALUES.has(compact)) return "";
+  return s;
+}
+
 function resolveProxyOgImage(imageUrl, backendOrigin, siteOrigin) {
   const raw = String(imageUrl || "").trim();
   if (!/^https?:\/\//i.test(raw)) {
     return `${siteOrigin}/brand-logo.png`;
+  }
+  if (raw.startsWith("https://") && /quasarzone\.com/i.test(raw)) {
+    return raw;
   }
   return `${backendOrigin}/api/proxy-image?url=${encodeURIComponent(raw)}`;
 }
@@ -108,7 +138,7 @@ export async function onRequestGet(context) {
 
         const metaParts = [
           deal.shop_name,
-          deal.shipping_fee,
+          cleanDisplayShippingFee(deal.shipping_fee),
           deal.site_name,
         ]
           .map((v) => String(v || "").trim())

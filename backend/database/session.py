@@ -324,7 +324,7 @@ class DatabaseManager:
 
                 src_conn = sqlite3.connect(self.db_file_path, timeout=30)
                 try:
-                    src_conn.execute("PRAGMA wal_checkpoint(PASSIVE)")
+                    src_conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                     dst_conn = sqlite3.connect(backup_file)
                     try:
                         src_conn.backup(dst_conn, pages=200, sleep=0.05)

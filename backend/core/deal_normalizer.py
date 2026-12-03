@@ -75,10 +75,12 @@ _BODY_CONTEXT_PREFIX_MASK_RE = re.compile(
 )
 
 _BODY_CONTEXT_SUFFIX_MASK_RE = re.compile(
-    r"[+\-]\s*[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불|위안|엔|유로)"
-    r"|(?:[$₩￦€¥￥]?\s*[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불|위안|엔|유로))"
+    r"[+\-]\s*[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불(?![가-힣])|위안|엔|유로|파운드)"
+    r"|(?:[$₩￦€£¥￥]\s*[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불(?![가-힣])|위안|엔|유로|파운드)"
+    r"|[0-9,]+(?:\.[0-9]+)?\s*(?:만\s*원?|천\s*원?|원|달러|불(?![가-힣])|위안|엔|유로|파운드))"
     r"(?:[이가을를은는도]|\s*(?:정도|가량|만큼|더))?\s*"
-    r"(?:추가|할인(?!\s*가)|적립금?|포인트|리뷰|증정|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|차감|인하|절감|배송비|택배비|이상\s*(?:구매|결제|무료|무배|주문))",
+    r"(?:추가|할인(?!\s*가)|적립금?|포인트|리뷰|증정|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|차감|인하|절감|배송비|택배비|이상\s*(?:구매|결제|무료|무배|주문))"
+    r"|(?:[$€£¥￥]\s*[0-9,]+(?:\.[0-9]+)?\s*(?:짜리\s*(?:코드|쿠폰)|(?:코드|쿠폰(?!\s*(?:가|적용\s*가))|할인(?!\s*가))))",
     re.IGNORECASE,
 )
 
@@ -992,6 +994,9 @@ def is_pure_coupon_guide_post(raw_title: str, body_text: str = "", extracted_pri
     return False
 
 
+_BUL_USD_GUARD = r"(?=(?:[^가-힣]|$|짜리|정도|가량|이상|이하|미만|부터|까지|(?:만|에|도|씩|로)(?![가-힣])))"
+
+
 def parse_price_string(
     price_str: Optional[str],
     fallback_currency: str = "KRW",
@@ -1041,12 +1046,12 @@ def parse_price_string(
 
     ctx_low = f"{s_no_ship} {context_hint}".lower()
 
-    # 1) 외화 명시 기호/단위 판별 (USD / EUR / GBP / JPY / CNY)
+        # 1) 외화 명시 기호/단위 판별 (USD / EUR / GBP / JPY / CNY)
     # 숫자 바로 뒤 영문 통화코드(779USD, 89EUR 등)는 '\b'가 매칭되지 않으므로 알파벳 경계 lookaround 사용
     is_usd = bool(
         "$" in s_no_ship
         or re.search(r"(?<![a-z])usd(?![a-z])|달러", s_no_ship, re.IGNORECASE)
-        or re.search(r"\d\s*불(?!가|량|능|편|안|발|포함|투명|필요|완전|만)", s_no_ship)
+        or re.search(rf"\d\s*불{_BUL_USD_GUARD}", s_no_ship)
     )
     is_eur = bool("€" in s_no_ship or re.search(r"(?<![a-z])eur(?![a-z])|유로", s_no_ship, re.IGNORECASE))
     is_gbp = bool("£" in s_no_ship or re.search(r"(?<![a-z])gbp(?![a-z])|파운드", s_no_ship, re.IGNORECASE))
@@ -1230,28 +1235,37 @@ def _parse_paren_candidate(inner_raw: str, is_unclosed_end: bool = False, contex
         if re.match(r"^(?:적립금?|포인트|할인|쿠폰|캐시백|페이백|증정|토스\s*포인트|네페)", ship_part, re.IGNORECASE):
             return 0, "KRW", ""
     else:
-        m_comma = re.match(r"^(.+?)\s*,\s*(?![0-9]{3}(?:\D|$))(.+)$", cleaned)
-        is_trunc_comma_num = bool(
-            m_comma
-            and re.fullmatch(r"\d+", m_comma.group(2).strip())
-            and re.search(r"\d,\d+\s*$", cleaned)
-            and not re.search(r"(?:원|만|달러|유로|위안|엔|\$|€|¥|￥)\s*$", m_comma.group(1).strip())
+        m_dot_ship = re.match(
+            r"^([0-9]{1,4}\.[0-9]{1,2})\s*\.\s*(무배|무료배송|무료|직배\s*(?:무료|무배)|유배|배송비[^\)\]]*)$",
+            cleaned,
+            re.IGNORECASE,
         )
-        if m_comma and not is_trunc_comma_num and (
-            _EXPLICIT_SHIPPING_KEYWORD_RE.search(m_comma.group(2))
-            or m_comma.group(2).strip().lower() in ("무", "0", "0원", "무배", "무료", "무료배송", "free", "fs", "다양")
-        ):
-            price_part = m_comma.group(1).strip()
-            ship_part = m_comma.group(2).strip()
+        if m_dot_ship:
+            price_part = m_dot_ship.group(1).strip()
+            ship_part = m_dot_ship.group(2).strip()
         else:
-            m_ship_kw = re.match(
-                r"^(.+?)\s+((?:무배|무료배송|무료|유배|유료배송|배송비[^\)\]]*|택배비?[^\)\]]*|와우무료|와우무배|네멤무료|네멤무배|유클무료|유클무배|스클무료|스클무배|조건부무료|free(?:\s*shipping)?|fs))$",
-                cleaned,
-                re.IGNORECASE,
+            m_comma = re.match(r"^(.+?)\s*,\s*(?![0-9]{3}(?:\D|$))(.+)$", cleaned)
+            is_trunc_comma_num = bool(
+                m_comma
+                and re.fullmatch(r"\d+", m_comma.group(2).strip())
+                and re.search(r"\d,\d+\s*$", cleaned)
+                and not re.search(r"(?:원|만|달러|유로|위안|엔|\$|€|¥|￥)\s*$", m_comma.group(1).strip())
             )
-            if m_ship_kw:
-                price_part = m_ship_kw.group(1).strip()
-                ship_part = m_ship_kw.group(2).strip()
+            if m_comma and not is_trunc_comma_num and (
+                _EXPLICIT_SHIPPING_KEYWORD_RE.search(m_comma.group(2))
+                or m_comma.group(2).strip().lower() in ("무", "0", "0원", "무배", "무료", "무료배송", "free", "fs", "다양")
+            ):
+                price_part = m_comma.group(1).strip()
+                ship_part = m_comma.group(2).strip()
+            else:
+                m_ship_kw = re.match(
+                    r"^(.+?)\s+((?:무배|무료배송|무료|유배|유료배송|배송비[^\)\]]*|택배비?[^\)\]]*|와우무료|와우무배|네멤무료|네멤무배|유클무료|유클무배|스클무료|스클무배|조건부무료|free(?:\s*shipping)?|fs))$",
+                    cleaned,
+                    re.IGNORECASE,
+                )
+                if m_ship_kw:
+                    price_part = m_ship_kw.group(1).strip()
+                    ship_part = m_ship_kw.group(2).strip()
 
     # 가격 파트 뒤쪽 '외', '부터', '~', '각', '전후' 접미어 정리
     price_part_core = re.sub(r"\s*(?:외(?:\s*\d+\s*종)?|부터|~|각|전후|대)\s*$", "", price_part).strip()
@@ -1269,7 +1283,7 @@ def _parse_paren_candidate(inner_raw: str, is_unclosed_end: bool = False, contex
         )
     )
 
-    # 해외직구/해외배송 괄호 내 무기호 소수점 가격 처리 (예: '(89.99/직배무료)', '(181.92/미국내무료)', '[amazon] ... (19.99/무배)')
+    # 해외직구/해외배송 괄호 내 무기호 소수점 가격 처리 (예: '(89.99/직배무료)', '(181.92/미국내무료)', '[amazon] ... (19.99/무배)', '(39.65.무료)')
     if re.fullmatch(r"[0-9]{1,4}\.[0-9]{1,2}", price_part_core):
         overseas_ctx = f"{context_hint} {ship_part}".lower()
         overseas_hints = (
@@ -1277,10 +1291,20 @@ def _parse_paren_candidate(inner_raw: str, is_unclosed_end: bool = False, contex
             "직배", "직구", "배대지", "해외", "달러", "usd", "free shipping", "fs",
             "미국내", "국내까지", "프라임", "coravin", "woot", "jomashop", "costco", "bestbuy", "walmart", "target", "b&h",
         )
-        if any(h in overseas_ctx for h in overseas_hints) and (
-            has_valid_ship or any(u in overseas_ctx for u in ("usd", "달러", "직배", "미국내", "국내까지", "프라임", "배대지"))
+        is_two_decimal_with_ship = bool(
+            re.fullmatch(r"[0-9]{1,4}\.[0-9]{2}", price_part_core) and has_valid_ship
+        )
+        if (
+            is_two_decimal_with_ship
+            or (
+                any(h in overseas_ctx for h in overseas_hints)
+                and (
+                    has_valid_ship
+                    or any(u in overseas_ctx for u in ("usd", "달러", "직배", "미국내", "국내까지", "프라임", "배대지"))
+                )
+            )
         ) and not re.search(
-            r"(?:인치|inch|mm|cm|kg|g|mg|ml|l|gb|tb|w|v|hz)\b", cleaned, re.IGNORECASE
+            r"(?:인치|inch|mm|cm|kg|g|mg|ml|l|gb|tb|w|v|hz|평)\b", cleaned, re.IGNORECASE
         ):
             usd_dec_val = float(price_part_core)
             if 0.5 <= usd_dec_val <= 10000:
@@ -1340,7 +1364,7 @@ _MSRP_PAREN_MASK_RE = re.compile(
     re.IGNORECASE,
 )
 _TITLE_NONZERO_PRICE_RE = re.compile(
-    r"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|달러|\d*불(?!가|량|능)|유로|파운드|위안|엔|円|€|£|\$|¥|￥|(?<![a-z])(?:USD|EUR|GBP|CNY|RMB|JPY)(?![a-z]))"
+    rf"[1-9][\d,.]*\s*(?:만\s*원?|천\s*원?|원|발(?![가-힣])|달러|\d*불{_BUL_USD_GUARD}|유로|파운드|위안|엔|円|€|£|\$|¥|￥|(?<![a-z])(?:USD|EUR|GBP|CNY|RMB|JPY)(?![a-z]))"
     r"|(?:[$€£¥￥]|(?<![a-z])(?:GBP|EUR|USD)(?![a-z]))\s*[1-9][\d,.]*",
     re.IGNORECASE,
 )
@@ -1363,7 +1387,7 @@ _SLASH_PRICE_SHIP_RE = re.compile(
     re.IGNORECASE,
 )
 _TITLE_USD_RE = re.compile(
-    r"(?:\$\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)(?:\s*(?:달러|USD|불(?!가|량|능|편|안|발|포함|빛))|\$(?!\d)))",
+    rf"(?:\$\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)(?:\s*(?:달러|USD|불{_BUL_USD_GUARD})|\$(?!\d)))",
     re.IGNORECASE,
 )
 _TITLE_EUR_RE = re.compile(
@@ -1389,6 +1413,9 @@ _TITLE_MAN_CHUN_RE = re.compile(
 _TITLE_MAN_RE = re.compile(
     r"(?<!보배\s)(?<!보조배터리\s)(?<![0-9Ww]\s)(\d(?:[\d,]*\d)?(?:\.[\d]+)?)\s*만(?!\s*(?:원\s*)?(?:할인(?!\s*가)|적립금?|포인트|리뷰|네페|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|증정|상당|이상|이하|권|mAh|mah|암페어|개|명))"
 )
+_TITLE_BAL_RE = re.compile(
+    r"(?<![0-9Ww가-힣a-zA-Z.])(\d{1,3}(?:\.\d{1,2})?)\s*발(?=~|\s|$|[^가-힣a-zA-Z0-9])"
+)
 _TITLE_WON_RE = re.compile(
     r"(?<![+\-\d,])(?<!\d\s~\s)(?<!~\s)([0-9]{1,3}(?:,[0-9]{3})+|[0-9]{3,7}|[1-9][0-9]?)\s*원"
     r"(?!\s*(?:할인(?!\s*가)|적립\s*쿠폰|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|청구|즉시|추가|이상|권))"
@@ -1408,7 +1435,8 @@ _TITLE_BARE_DEC_UNIT_RE = re.compile(
 )
 _TITLE_COMMA_FALLBACK_RE = re.compile(
     r"(?:(?<![a-zA-Z0-9.])([1-9][0-9]{0,2}(?:,[0-9]{3}){2})(?![0-9a-zA-Z]|(?:\s*원)?\s*(?:할인(?!\s*가)|적립금?|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|포인트|증정|배송비|택배비))"
-    r"|(?:결제가?|체감가?|최종가?|할인가?|혜택가?|쿠폰가?|/)\s*([1-9][0-9]{0,2}(?:,[0-9]{3})+)(?![0-9a-zA-Z]|(?:\s*원)?\s*(?:할인(?!\s*가)|적립금?|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|포인트|증정|배송비|택배비)))"
+    r"|(?:결제가?|체감가?|최종가?|할인가?|혜택가?|쿠폰가?|/)\s*([1-9][0-9]{0,2}(?:,[0-9]{3})+)(?![0-9a-zA-Z]|(?:\s*원)?\s*(?:할인(?!\s*가)|적립금?|쿠폰(?!\s*(?:가|적용\s*가|할인\s*가))|캐시백|페이백|포인트|증정|배송비|택배비))"
+    r"|(?:^|\s)([1-9][0-9]{1,2},[0-9]{3})(?=(?:\s*\([^\)]*\)|\s*[/~]|\s*$)))"
 )
 _PLUS_SPLIT_RE = re.compile(r"\s+\+\s+")
 
@@ -1510,9 +1538,10 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
             m_cny_all = list(_TITLE_CNY_RE.finditer(masked))
             m_jpy_all = list(_TITLE_JPY_RE.finditer(masked))
 
-            # 만원 / 원화 패턴
+            # 만원 / '발' / 원화 패턴
             m_man_chun = _TITLE_MAN_CHUN_RE.search(masked)
             m_man = _TITLE_MAN_RE.search(masked)
+            m_bal = _TITLE_BAL_RE.search(masked)
             if m_man and ("$" in masked and "만원" not in masked and "만 원" not in masked):
                 m_man = None
 
@@ -1523,6 +1552,9 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
                 title_curr = "KRW"
             elif m_man:
                 title_price = int(round(float(m_man.group(1).replace(",", "")) * 10000))
+                title_curr = "KRW"
+            elif m_bal and 0.1 <= float(m_bal.group(1)) <= 300.0:
+                title_price = int(round(float(m_bal.group(1)) * 10000))
                 title_curr = "KRW"
             elif won_matches:
                 # 우측(최종 할인가) 우선 선택하되 100원 미만은 소액 적립 딜일 때만 허용, 적립/포인트/증정/배송비 토큰은 배제
@@ -1592,7 +1624,9 @@ def _parse_title_price_and_shipping_cached(raw_title: str) -> tuple[int, str, st
         ):
             m_comma_fallback = list(_TITLE_COMMA_FALLBACK_RE.finditer(masked))
             for mcf in reversed(m_comma_fallback):
-                tok = mcf.group(1) or mcf.group(2)
+                tok = mcf.group(1) or mcf.group(2) or mcf.group(3)
+                if not tok:
+                    continue
                 cand_cf = int(tok.replace(",", ""))
                 if 1000 <= cand_cf <= 15000000:
                     title_price = cand_cf
@@ -1651,16 +1685,25 @@ def extract_body_fallback_price(body_text: Optional[str], title_text: str = "") 
     cleaned = _BODY_CONTEXT_PREFIX_MASK_RE.sub(" ", cleaned)
     cleaned = _BODY_CONTEXT_SUFFIX_MASK_RE.sub(" ", cleaned)
 
-    # 외화 표기 탐색 (trailing `$`는 숫자 바로 뒤 공백 없음만 허용)
-    m_usd = re.search(
-        r"(?:\$\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)(?:\s*(?:달러|USD|불(?!가|량|능|편|안|발|포함|빛))|\$(?!\d)))",
-        cleaned,
-        re.IGNORECASE,
+    # 외화 표기 탐색 (trailing `$`는 숫자 바로 뒤 공백 없음만 허용, '$19짜리 코드' / '0.6$ 소액 애드온' 오탐 방어)
+    usd_matches = list(
+        re.finditer(
+            rf"(?:\$\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)(?:\s*(?:달러|USD|불{_BUL_USD_GUARD})|\$(?!\d)))",
+            cleaned,
+            re.IGNORECASE,
+        )
     )
-    if m_usd:
-        val = float((m_usd.group(1) or m_usd.group(2)).replace(",", ""))
-        if 0.5 <= val <= 50000:
-            return round(val * 100), "USD"
+    if usd_matches:
+        non_micro = [
+            float((m.group(1) or m.group(2)).replace(",", ""))
+            for m in usd_matches
+            if 1.0 <= float((m.group(1) or m.group(2)).replace(",", "")) <= 50000
+        ]
+        if non_micro:
+            return round(non_micro[0] * 100), "USD"
+        first_usd = float((usd_matches[0].group(1) or usd_matches[0].group(2)).replace(",", ""))
+        if 0.5 <= first_usd <= 50000:
+            return round(first_usd * 100), "USD"
 
     m_eur = re.search(
         r"(?:€\s*(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)|(\d(?:[\d,]*\d)?(?:\.[0-9]+)?)\s*(?:유로|EUR|€))",
@@ -2078,7 +2121,7 @@ def infer_currency_from_deal_context(
 
     # 1) 소수점 USD 표기($82.93, 82.93달러 등)와 센트 단위 정밀 일치 검사
     for m_usd in re.finditer(
-        r"(?:\$\s*([0-9]{1,4}\.[0-9]{1,2})|([0-9]{1,4}\.[0-9]{1,2})\s*(?:\$|달러|불(?!가|량|능)|USD))",
+        rf"(?:\$\s*([0-9]{{1,4}}\.[0-9]{{1,2}})|([0-9]{{1,4}}\.[0-9]{{1,2}})\s*(?:\$|달러|불{_BUL_USD_GUARD}|USD))",
         body_txt,
         re.IGNORECASE,
     ):
@@ -2250,13 +2293,16 @@ def renormalize_existing_deals(db_session: Any, dry_run: bool = False) -> dict[s
             new_price = 0
             new_currency = "KRW"
         elif title_p > 0:
-            # 3-a) 과거 KRW <= 10000 -> USD * 100 독소 휴리스틱 피해 복구 ([알리] 2,500원 -> USD 250000)
-            if curr_currency == "USD" and title_c == "KRW" and curr_price == title_p * 100:
+            # 3-a) 과거 KRW <= 10000 -> USD * 100 독소 휴리스틱 피해 복구 ([알리] 2,500원 -> USD 250000) 또는 '불독' 등 '불' 오탐 복구
+            if curr_currency == "USD" and title_c == "KRW" and (
+                curr_price == title_p * 100
+                or not re.search(rf"(?:\$|달러|USD|\d\s*불{_BUL_USD_GUARD})", f"{effective_title} {body_html[:600]}", re.IGNORECASE)
+            ):
                 new_price = title_p
                 new_currency = "KRW"
-            # 3-b) 타오바오/위안화(¥189)·퀘이사존 소수점 USD(145.99 -> 145) 절단 오파싱 복구
+            # 3-b) 타오바오/위안화(¥189)·파운드(35£)·퀘이사존 소수점 USD(145.99 -> 145) 절단 오파싱 복구
             elif (
-                title_c in ("CNY", "USD", "EUR")
+                title_c in ("CNY", "USD", "EUR", "GBP")
                 and curr_price != title_p
                 and (
                     (curr_currency == "KRW" and (curr_price in (title_p // 100, round(title_p / 100)) or curr_price < 500))
@@ -2362,7 +2408,7 @@ def renormalize_existing_deals(db_session: Any, dry_run: bool = False) -> dict[s
             elif (
                 curr_currency == "USD"
                 and curr_price > 0
-                and not re.search(r"(?:\$|달러|USD|\d\s*불(?!가|량|능))", combined_hint, re.IGNORECASE)
+                and not re.search(rf"(?:\$|달러|USD|\d\s*불{_BUL_USD_GUARD})", combined_hint, re.IGNORECASE)
                 and re.search(rf"\(\s*{curr_price / 100:g}\s*(?:인치|inch|mm|cm|kg|l)\s*\)", effective_title, re.IGNORECASE)
             ):
                 fb_p, fb_c = extract_body_fallback_price(body_html, "")

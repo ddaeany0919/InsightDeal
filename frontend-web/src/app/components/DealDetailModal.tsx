@@ -70,6 +70,7 @@ import {
   mapRawDealToDeal,
   formatRelativeTimeKo,
   isFreeGiveawayTitle,
+  formatDisplayShippingFee,
 } from "../lib/utils";
 import type { PriceTrendStats } from "./PriceTrendChart";
 import DealDetailSecondarySections, {
@@ -353,7 +354,7 @@ export default function DealDetailModal({
     const { signal } = controller;
 
     const initCurr = (currentDeal.currency || "KRW").toUpperCase();
-    const isSubunitInit = initCurr === "USD" || initCurr === "EUR" || initCurr === "CNY";
+    const isSubunitInit = initCurr === "USD" || initCurr === "EUR" || initCurr === "GBP" || initCurr === "CNY";
     const rawPriceNum = parseInt(String(currentDeal.price || "").replace(/[^0-9]/g, ""), 10) || 0;
     const defaultTarget = isSubunitInit
       ? rawPriceNum >= 500
@@ -747,7 +748,7 @@ export default function DealDetailModal({
   useEffect(() => {
     if (dealId === null) return;
     const preCurr = (preActiveCurrency || "KRW").toUpperCase();
-    const isSubunitPre = preCurr === "USD" || preCurr === "EUR" || preCurr === "CNY";
+    const isSubunitPre = preCurr === "USD" || preCurr === "EUR" || preCurr === "GBP" || preCurr === "CNY";
     const rawPriceNum =
       typeof preActivePrice === "number"
         ? preActivePrice
@@ -1023,7 +1024,7 @@ export default function DealDetailModal({
     ecommerce_url: activeEcommerceUrl,
   });
   const displayTitle = stripLeadingShopBracket(deal.title, shopBadge);
-  const displayShipping = deal.shipping_fee ? decodeHtmlEntities(deal.shipping_fee) : null;
+  const displayShipping = formatDisplayShippingFee(deal.shipping_fee);
 
   const fallbackBodyImages =
     detailBodyImages.length > 0
@@ -1048,16 +1049,18 @@ export default function DealDetailModal({
 
   const normActiveCurr = (activeCurrency || "KRW").toUpperCase();
   const isSubunitCurr =
-    normActiveCurr === "USD" || normActiveCurr === "EUR" || normActiveCurr === "CNY";
+    normActiveCurr === "USD" || normActiveCurr === "EUR" || normActiveCurr === "GBP" || normActiveCurr === "CNY";
   const isForeignCurr = isSubunitCurr || normActiveCurr === "JPY";
   const currSymbol =
     normActiveCurr === "USD"
       ? "$"
       : normActiveCurr === "EUR"
         ? "€"
-        : normActiveCurr === "CNY" || normActiveCurr === "JPY"
-          ? "¥"
-          : "원";
+        : normActiveCurr === "GBP"
+          ? "£"
+          : normActiveCurr === "CNY" || normActiveCurr === "JPY"
+            ? "¥"
+            : "원";
   const rawPriceNum =
     typeof activePrice === "number"
       ? activePrice
@@ -1342,7 +1345,7 @@ export default function DealDetailModal({
     const sharePrice = showZeroWonPrice
       ? "0원 (무료)"
       : formatPrice(deal.price, deal.currency, cleanShareTitle);
-    const cleanShip = decodeHtmlEntities(deal.shipping_fee || "");
+    const cleanShip = formatDisplayShippingFee(deal.shipping_fee) ?? "";
     const shareUnitBadge =
       !isClosedState && !showZeroWonPrice
         ? (computeUnitPriceBadge(
@@ -2256,6 +2259,7 @@ export default function DealDetailModal({
           onHistoryStatus={(hasData, stats) => {
             setChartStats(hasData && stats ? stats : null);
           }}
+          onOpenTargetAlert={canShowTargetAlert ? () => handleJumpToSection("target") : undefined}
           buyCount={buyCount}
           saveCount={saveCount}
           userVote={userVote}

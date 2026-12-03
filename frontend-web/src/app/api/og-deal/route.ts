@@ -47,9 +47,20 @@ function formatOgPrice(price: unknown, currency: unknown, isFree?: unknown): str
   const curr = String(currency || "KRW").trim().toUpperCase();
   if (curr === "USD") return `$${(num / 100).toFixed(num % 100 === 0 ? 0 : 2)}`;
   if (curr === "EUR") return `€${(num / 100).toFixed(num % 100 === 0 ? 0 : 2)}`;
+  if (curr === "GBP") return `£${(num / 100).toFixed(num % 100 === 0 ? 0 : 2)}`;
   if (curr === "CNY") return `¥${(num / 100).toFixed(num % 100 === 0 ? 0 : 2)}`;
   if (curr === "JPY") return `¥${Math.round(num).toLocaleString("ko-KR")}`;
   return `${Math.round(num).toLocaleString("ko-KR")}원`;
+}
+
+const UNKNOWN_SHIP_SET = new Set([
+  "정보없음", "확인필요", "배송비확인", "가격확인", "미정", "없음", "null", "undefined", "none", "n/a", "-", "--",
+]);
+
+function cleanOgShip(raw: unknown): string {
+  const s = String(raw || "").trim();
+  const compact = s.replace(/\s+/g, "").toLowerCase();
+  return !s || UNKNOWN_SHIP_SET.has(compact) ? "" : s;
 }
 
 function upsertMetaTag(
@@ -115,7 +126,7 @@ export async function GET(req: NextRequest) {
       const priceLabel = formatOgPrice(detail.price, detail.currency, detail.is_free);
       const shopLabel = String(detail.shop_name || detail.shopName || "").trim();
       const commLabel = String(detail.site_name || detail.community_name || "").trim();
-      const shipLabel = String(detail.shipping_fee || detail.shippingFee || "").trim();
+      const shipLabel = cleanOgShip(detail.shipping_fee || detail.shippingFee || "");
       if (rawTitle) {
         metaTitle = `[${priceLabel}] ${rawTitle} | 얼만데`;
         const descParts = [

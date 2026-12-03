@@ -799,13 +799,18 @@ async def prewarm_recent_deal_thumbnails(urls: Optional[list[str]] = None, limit
             candidate_urls = await run_in_threadpool(_query_recent_deal_image_urls_sync, limit)
         else:
             seen: set[str] = set()
+            # 만료 임박 서명 URL(arca.live 등)을 최우선 순위로 선적재하고, 명시적 전달 배치는 잘라내지 않음
+            prioritized = sorted(
+                urls,
+                key=lambda u: 0 if (u and ("arca.live" in u.lower() or "expires=" in u.lower())) else 1,
+            )
             candidate_urls = []
-            for raw_u in urls:
+            for raw_u in prioritized:
                 if not raw_u or raw_u in seen or not _is_proxy_prewarm_candidate(raw_u):
                     continue
                 seen.add(raw_u)
                 candidate_urls.append(raw_u)
-                if len(candidate_urls) >= limit:
+                if len(candidate_urls) >= max(limit, len(urls)):
                     break
 
         if not candidate_urls:

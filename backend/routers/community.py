@@ -1355,14 +1355,31 @@ def extract_true_model_codes(words) -> set[str]:
     codes = set()
     for w in words:
         w_low = w.lower().strip()
-        if (len(w_low) >= 4
-                and re.match(r'^[a-zA-Z0-9\-]+$', w_low)
-                and any(c.isdigit() for c in w_low)
-                and any(c.isascii() and c.isalpha() for c in w_low)
-                and not re.match(r'^\d+(gb|tb|mb|kg|g|ml|l|w|v|a|hz|fps|pcs|ea|mah|ah|gsm|in1|p|구|미|쪽|봉|팩|개|캔)$', w_low)
-                and not re.match(r'^\d+x\d+$', w_low)):
+        is_short_alpha_model = bool(
+            2 <= len(w_low) <= 4
+            and re.match(r'^[a-z]{1,2}\d{1,3}$', w_low)
+            and not re.match(r'^(?:v\d+|p\d+|h\d+|m[12])$', w_low)
+        )
+        is_long_code = bool(
+            len(w_low) >= 4
+            and re.match(r'^[a-zA-Z0-9\-]+$', w_low)
+            and any(c.isdigit() for c in w_low)
+            and any(c.isascii() and c.isalpha() for c in w_low)
+            and not re.match(r'^\d+(gb|tb|mb|kg|g|ml|l|w|v|a|hz|fps|pcs|ea|mah|ah|gsm|in1|p|구|미|쪽|봉|팩|개|캔)$', w_low)
+            and not re.match(r'^\d+x\d+$', w_low)
+        )
+        if is_short_alpha_model or is_long_code:
             codes.add(w_low.replace('-', ''))
     return codes
+
+
+def _normalize_compound_tiers(words_iter) -> set[str]:
+    text = " ".join(str(w).lower() for w in words_iter if w)
+    text = re.sub(r'프로\s+맥스', '프로맥스', text)
+    text = re.sub(r'\bpro\s+max\b', 'promax', text)
+    text = re.sub(r'울트라\s+기어', '울트라기어', text)
+    return set(re.split(r'[\s,\[\]\(\)/]+', text)) - {""}
+
 
 def has_model_conflict(words_a, words_b):
     if isinstance(words_a, str):
@@ -1380,9 +1397,14 @@ def has_model_conflict(words_a, words_b):
             # 고유 제조사 모델코드(예: WIZ040, LS32FM701 등)가 명확히 일치하면 동일 제품으로 인정
             return False
 
-    tier_tokens = {"pro", "max", "plus", "ultra", "mini", "se", "fe", "lite", "air", "ti", "super", "oled", "qled", "프로", "맥스", "플러스", "울트라", "미니", "라이트", "에어"}
-    tiers_a = {w.lower() for w in words_a if w.lower() in tier_tokens}
-    tiers_b = {w.lower() for w in words_b if w.lower() in tier_tokens}
+    norm_a = _normalize_compound_tiers(words_a)
+    norm_b = _normalize_compound_tiers(words_b)
+    tier_tokens = {
+        "pro", "max", "promax", "plus", "ultra", "mini", "se", "fe", "lite", "air",
+        "ti", "super", "oled", "qled", "프로", "맥스", "프로맥스", "플러스", "울트라", "미니", "라이트", "에어",
+    }
+    tiers_a = {w for w in norm_a if w in tier_tokens}
+    tiers_b = {w for w in norm_b if w in tier_tokens}
     if tiers_a != tiers_b:
         return True
 
@@ -4919,13 +4941,24 @@ def _collect_raw_history_events(
 
     from sqlalchemy import or_
     search_clauses = []
-    if curr_model and len(curr_model) >= 3:
+    if curr_model and len(curr_model) >= 2:
         esc_model = _escape_like(curr_model)
         search_clauses.append(models.Deal.model_code.ilike(f"%{esc_model}%", escape="\\"))
         search_clauses.append(models.Deal.title.ilike(f"%{esc_model}%", escape="\\"))
     for code_tok in list(curr_true_codes)[:2]:
         esc_code = _escape_like(code_tok)
         search_clauses.append(models.Deal.title.ilike(f"%{esc_code}%", escape="\\"))
+
+    if n_url and "_" in n_url:
+        canon_prefix, _, canon_id_tail = n_url.partition("_")
+        if canon_prefix in {
+            "gmarket", "auction", "11st", "coupang", "aliexpress",
+            "naver", "lotteon", "ssg", "musinsa", "ohouse", "kakao",
+            "himart", "compuzone", "hmall", "toss",
+        }:
+            prod_pid = canon_id_tail.split("_")[0].strip()
+            if len(prod_pid) >= 4:
+                search_clauses.append(models.Deal.ecommerce_link.ilike(f"%{_escape_like(prod_pid)}%", escape="\\"))
 
     sorted_core = sorted(core_tokens, key=lambda x: len(x), reverse=True)
     for cw in sorted_core[:3]:
@@ -5001,7 +5034,14 @@ def _collect_raw_history_events(
         # 1) 쇼핑몰 고유 상품 키(Canonical URL Key) 일치
         d_url = get_normalized_url(d)
         if n_url and d_url and n_url == d_url and not any(x in n_url for x in ["ppomppu", "fmkorea", "ruliweb", "quasarzone", "clien", "bbasak", "dealbada", "eomisae", "coolenjoy", "arca.live"]):
-            if len(core_tokens.intersection(d_core_tokens)) >= 1:
+            compact_curr_s = "".join(core_tokens)
+            compact_cand_s = "".join(d_core_tokens)
+            has_canonical_overlap = (
+                len(core_tokens.intersection(d_core_tokens)) >= 1
+                or any(len(t) >= 2 and t in compact_cand_s for t in core_tokens)
+                or any(len(t) >= 2 and t in compact_curr_s for t in d_core_tokens)
+            )
+            if has_canonical_overlap:
                 matched_deals.append(d)
                 continue
 
@@ -5015,7 +5055,7 @@ def _collect_raw_history_events(
                 matched_deals.append(d)
                 continue
 
-        # 3) 순수 상품명 핵심 토큰(단위/수량 제외) 유사도 검사
+        # 3) 순수 상품명 핵심 토큰(단위/수량 제외) 및 복합어 공백 정규화 유사도 검사
         if not core_tokens or not d_core_tokens:
             continue
 
@@ -5024,13 +5064,21 @@ def _collect_raw_history_events(
         core_jaccard = len(core_inter) / len(core_union) if core_union else 0
         core_min_len = min(len(core_tokens), len(d_core_tokens))
         core_subset = len(core_inter) / core_min_len if core_min_len else 0
+        compact_curr = "".join(sorted(core_tokens))
+        compact_cand = "".join(sorted(d_core_tokens))
+        compact_match = bool(
+            len(compact_curr) >= 6
+            and (compact_curr == compact_cand or (
+                "".join(t for t in sorted_core) == "".join(sorted(d_core_tokens, key=len, reverse=True))
+            ))
+        )
         same_cat = (
             normalize_category_key(getattr(deal, "category", None))
             == normalize_category_key(getattr(d, "category", None))
             and normalize_category_key(getattr(deal, "category", None)) != "기타"
         )
 
-        if (core_min_len == 1 and core_jaccard == 1.0) or (
+        if compact_match or (core_min_len == 1 and core_jaccard == 1.0) or (
             len(core_inter) >= 2
             and (
                 core_jaccard >= 0.55
@@ -5133,7 +5181,15 @@ def _collect_raw_history_events(
         except Exception as exc:
             logger.debug(f"_compute_deal_history price_history row skipped: {exc}")
 
-    # 2-2. 각 매칭 Deal별 시계열 이벤트 구성
+    # 2-2. 각 매칭 Deal별 시계열 이벤트 구성 (Additive-only 메타 포함)
+    comm_display_by_id: dict[int, str] = {}
+    try:
+        comm_rows = db.query(models.Community.id, models.Community.display_name, models.Community.name).all()
+        for cid, disp, cname in comm_rows:
+            comm_display_by_id[cid] = disp or _COMMUNITY_DISPLAY_MAP.get(cname, cname or "")
+    except Exception:
+        pass
+
     seq_counter = 0
     for d in matched_deals:
         try:
@@ -5143,11 +5199,16 @@ def _collect_raw_history_events(
                 if p_val < target_price_val * 0.40 or p_val > target_price_val * 2.20:
                     continue
 
+            d_shop_name = _resolve_canonical_shop_name(d, getattr(d, "ecommerce_link", "") or "")
+            d_site_name = comm_display_by_id.get(getattr(d, "source_community_id", None) or 0, "")
+
             ph_rows = sorted(ph_by_deal.get(d.id, []), key=lambda item: item[0])
             if ph_rows:
                 for ph_dt, ph_price in ph_rows:
                     raw_comm_events.append({
                         "deal_id": d.id,
+                        "shop_name": d_shop_name,
+                        "site_name": d_site_name,
                         "dt": ph_dt,
                         "price": ph_price,
                         "seq": seq_counter,
@@ -5157,6 +5218,8 @@ def _collect_raw_history_events(
                     synth_dt = max(normalize_kst_dt(d.indexed_at), ph_rows[-1][0] + timedelta(seconds=1))
                     raw_comm_events.append({
                         "deal_id": d.id,
+                        "shop_name": d_shop_name,
+                        "site_name": d_site_name,
                         "dt": synth_dt,
                         "price": p_val,
                         "seq": seq_counter,
@@ -5165,6 +5228,8 @@ def _collect_raw_history_events(
             elif p_val > 0:
                 raw_comm_events.append({
                     "deal_id": d.id,
+                    "shop_name": d_shop_name,
+                    "site_name": d_site_name,
                     "dt": normalize_kst_dt(d.indexed_at),
                     "price": p_val,
                     "seq": seq_counter,
@@ -5187,15 +5252,16 @@ def _format_history_events(
     effective_currency: str,
 ) -> list[dict]:
     community_points = []
-    for ev in raw_comm_events:
+    for ev in sorted(raw_comm_events, key=lambda x: (x["dt"], x.get("deal_id") or 0)):
         dt = ev["dt"]
         p_val = ev["price"]
         base_label = dt.strftime(time_format).replace(" 00:00", "")
 
         if community_points:
             prev = community_points[-1]
-            # 동일 딜에서 연속된 동일 가격 스냅샷이거나 동일 라벨·동일 가격인 중복 포인트만 병합 (20,000 -> 25,000 -> 20,000 반등 곡선은 유지)
-            if prev["price"] == p_val and (prev["deal_id"] == ev["deal_id"] or prev["recordedAt"] == base_label):
+            # 24시간 이내 동일 가격 재수집/동일 딜 연속 스냅샷/동일 라벨 중복 포인트 압축 (20,000 -> 25,000 -> 20,000 반등 곡선은 유지)
+            within_24h = abs((dt - prev["dt"]).total_seconds()) <= 86400
+            if prev["price"] == p_val and (prev["deal_id"] == ev["deal_id"] or prev["recordedAt"] == base_label or within_24h):
                 continue
 
         community_points.append({
@@ -5206,6 +5272,8 @@ def _format_history_events(
             "source": "community",
             "dt": dt,
             "deal_id": ev["deal_id"],
+            "shop_name": ev.get("shop_name") or "",
+            "site_name": ev.get("site_name") or "",
         })
 
     naver_points = []
@@ -5231,7 +5299,7 @@ def _format_history_events(
     result = []
     for p in all_points:
         iso_utc = to_utc_iso(p["dt"])
-        result.append({
+        item = {
             "price": p["price"],
             "currency": effective_currency,
             "originalPrice": p["originalPrice"],
@@ -5241,7 +5309,14 @@ def _format_history_events(
             "recorded_at": iso_utc,
             "source": p["source"],
             "platform": p["source"],
-        })
+        }
+        if "deal_id" in p and p["deal_id"] is not None:
+            item["deal_id"] = p["deal_id"]
+        if p.get("shop_name"):
+            item["shop_name"] = p["shop_name"]
+        if p.get("site_name"):
+            item["site_name"] = p["site_name"]
+        result.append(item)
     return result
 
 

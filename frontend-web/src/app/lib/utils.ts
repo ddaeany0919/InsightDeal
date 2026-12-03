@@ -467,11 +467,21 @@ export const extractPriceFromTitle = (
 
   const eurMatch =
     cleanTitle.match(/€\s*([0-9]+(?:\.[0-9]+)?)/i) ||
-    cleanTitle.match(/([0-9]+(?:\.[0-9]+)?)\s*유로(?![가-힣])/i);
+    cleanTitle.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:유로|EUR|€)(?![가-힣])/i);
   if (eurMatch && eurMatch[1]) {
     const val = parseFloat(eurMatch[1]);
     if (val > 0 && val < 100000) {
       return { price: String(Math.round(val * 100)), currency: "EUR" };
+    }
+  }
+
+  const gbpMatch =
+    cleanTitle.match(/(?:£|GBP)\s*([0-9]+(?:\.[0-9]+)?)/i) ||
+    cleanTitle.match(/([0-9]+(?:\.[0-9]+)?)\s*(?:파운드|GBP|£)(?![가-힣])/i);
+  if (gbpMatch && gbpMatch[1]) {
+    const val = parseFloat(gbpMatch[1]);
+    if (val > 0 && val < 100000) {
+      return { price: String(Math.round(val * 100)), currency: "GBP" };
     }
   }
 
@@ -580,6 +590,7 @@ export const formatPrice = (
     (price.includes("원") ||
       price.includes("$") ||
       price.includes("€") ||
+      price.includes("£") ||
       price.includes("¥")) &&
     /[1-9]/.test(price)
   ) {
@@ -610,6 +621,10 @@ export const formatPrice = (
   if (normCurrency === "EUR") {
     const euros = hasDecimalPoint ? parsedNum : parsedNum / 100;
     return formatSubunitCurrency(euros, "€");
+  }
+  if (normCurrency === "GBP") {
+    const pounds = hasDecimalPoint ? parsedNum : parsedNum / 100;
+    return formatSubunitCurrency(pounds, "£");
   }
   if (normCurrency === "CNY") {
     const yuan = hasDecimalPoint ? parsedNum : parsedNum / 100;
@@ -1282,7 +1297,7 @@ export const polishDealBodyText = (
         return false;
       }
       if (inFxWidget) {
-        if (/^(?:\d+(?:\.\d+)?|USD|EUR|JPY|CNY)$/i.test(l)) return false;
+        if (/^(?:\d+(?:\.\d+)?|USD|EUR|GBP|JPY|CNY)$/i.test(l)) return false;
         inFxWidget = false;
       }
       if (/^\[상품이미지\s*:\s*https?:\/\/[^\]]+\]$/i.test(l)) return false;
@@ -3259,6 +3274,7 @@ export function prefetchDealDetail(dealId: number): void {
 const _FOREIGN_TO_KRW_RATES = {
   USD: 1450,
   EUR: 1550,
+  GBP: 1780,
   CNY: 200,
   JPY: 9.5,
 } as const;
@@ -3273,6 +3289,7 @@ function resolveForeignMajorAmount(
   if (
     normCurr !== "USD" &&
     normCurr !== "EUR" &&
+    normCurr !== "GBP" &&
     normCurr !== "CNY" &&
     normCurr !== "JPY"
   ) {
@@ -3289,7 +3306,7 @@ function resolveForeignMajorAmount(
     return { currency: "JPY", amount: parsed };
   }
   const hasDecimal = rawStr.includes(".");
-  const hasExplicitSymbol = /[$€¥]/.test(rawStr);
+  const hasExplicitSymbol = /[$€£¥]/.test(rawStr);
   const major = hasDecimal || hasExplicitSymbol ? parsed : parsed / 100;
   return { currency: normCurr, amount: major };
 }

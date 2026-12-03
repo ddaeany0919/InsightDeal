@@ -25,7 +25,7 @@ import {
   saveStoredAccountAuth,
   type StoredAccountUser,
 } from "../lib/utils";
-import { copyTextSafe } from "../lib/tossBridge";
+import { copyTextSafe, isTossMiniAppEnv } from "../lib/tossBridge";
 import { useDialogA11y } from "../lib/useDialogA11y";
 
 interface DeviceSyncModalProps {
@@ -364,7 +364,9 @@ function DeviceSyncModalContent({
               다기기 동기화 및 연동
             </h3>
             <p style={{ fontSize: "0.84rem", color: "var(--text-sub)", lineHeight: 1.45 }}>
-              로그인 없이 6자리 코드로 찜·키워드·알림을 웹, 안드로이드 앱, 토스 미니앱에 즉시 이어받으세요.
+              {isTossMiniAppEnv()
+                ? "로그인 없이 6자리 코드로 찜·키워드·알림 설정을 안전하게 백업하고 복원하세요."
+                : "로그인 없이 6자리 코드로 찜·키워드·알림을 웹, 안드로이드 앱, 토스 미니앱에 즉시 이어받으세요."}
             </p>
           </div>
           <button

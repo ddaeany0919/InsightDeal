@@ -32,6 +32,7 @@ interface DealDetailSecondarySectionsProps {
   // 가격 추이
   historyCount: number;
   onHistoryStatus: (hasData: boolean, stats?: PriceTrendStats) => void;
+  onOpenTargetAlert?: () => void;
   // 살까/말까 투표
   buyCount: number;
   saveCount: number;
@@ -79,6 +80,7 @@ export default function DealDetailSecondarySections({
   onToggleSection,
   historyCount,
   onHistoryStatus,
+  onOpenTargetAlert,
   buyCount,
   saveCount,
   userVote,
@@ -163,6 +165,7 @@ export default function DealDetailSecondarySections({
               initialHistory={initialHistory}
               initialHistoryPeriod={initialHistoryPeriod}
               onHistoryStatus={onHistoryStatus}
+              onOpenTargetAlert={onOpenTargetAlert}
             />
           </div>
         )}
@@ -498,7 +501,7 @@ export default function DealDetailSecondarySections({
                             {c.nickname}
                           </span>
                           {createdRaw && nowTs > 0 && (
-                            <span style={{ fontSize: "0.72rem", color: "var(--text-muted)" }}>
+                            <span style={{ fontSize: "0.75rem", color: "var(--text-muted)" }}>
                               {formatRelativeTimeKo(createdRaw, nowTs, "")}
                             </span>
                           )}

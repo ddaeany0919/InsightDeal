@@ -644,7 +644,7 @@ async def validate_closed_deals():
             "Accept-Language": "ko-KR,ko;q=0.9,en-US;q=0.8,en;q=0.7",
         }
 
-        async with AsyncSession(impersonate='chrome120', timeout=6.0) as client:
+        async with AsyncSession(impersonate='chrome120', timeout=12.0) as client:
             for deal_id, post_link, orig_merged_str, deal_title in deal_targets:
                 try:
                     async def check_url_deleted(url: str) -> bool:

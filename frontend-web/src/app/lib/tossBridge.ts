@@ -1406,7 +1406,7 @@ export async function createTossPaybackLink(
         ok: false,
         tracking_url: "",
         min_order_krw: 10000,
-        reward_krw: 300,
+        reward_krw: 0,
         message: extractApiErrorMessage(
           data,
           "상품 링크를 열지 못했어요. 링크 주소를 다시 확인해 주세요."

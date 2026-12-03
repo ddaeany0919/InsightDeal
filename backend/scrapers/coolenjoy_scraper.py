@@ -289,11 +289,10 @@ class CoolenjoyScraper(AsyncBaseScraper):
                 for raw_u in re.findall(r"https?://[^\s<>\"']+", con_el.get_text(" ")):
                     await add_link(raw_u)
 
-        # 실제 쇼핑몰 직링크가 있으면 오픈채팅/카카오채널 링크보다 우선 배치
-        if len(outlinks) > 1:
-            non_kakao = [u for u in outlinks if not any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
-            kakao_only = [u for u in outlinks if any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
-            outlinks = non_kakao + kakao_only
+        # 실제 쇼핑몰 직링크가 있으면 우선 배치하고, 카카오 오픈채팅/채널만 있을 때는 ecommerce_link에서 제외
+        non_kakao = [u for u in outlinks if not any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
+        kakao_only = [u for u in outlinks if any(k in u.lower() for k in ("pf.kakao.com", "open.kakao.com"))]
+        outlinks = non_kakao + kakao_only
 
         # 본문 이미지
         body_images: list[str] = []
@@ -315,7 +314,7 @@ class CoolenjoyScraper(AsyncBaseScraper):
         return {
             "title": parsed_title or full_title,
             "content_html": str(con_el) if con_el else "",
-            "ecommerce_link": outlinks[0] if outlinks else "",
+            "ecommerce_link": non_kakao[0] if non_kakao else "",
             "body_outlinks": outlinks,
             "image_url": body_images[0] if body_images else "",
             "body_images": body_images,

@@ -702,7 +702,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
 
     // 0ms 동기 렌더링: 로딩 스피너 및 추가 fetch 없이 즉시 SVG 차트 표시
     expect(screen.queryByText(/불러오고 있어요/)).toBeNull();
-    expect(screen.getByText("실거래 3건")).toBeInTheDocument();
+    expect(screen.getByText("핫딜 기록 3건")).toBeInTheDocument();
     expect(container.querySelector("polyline")).not.toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(onHistoryStatus).toHaveBeenCalledWith(true, {
@@ -802,7 +802,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     // 가격 추이 클릭 시 추가 /history fetch 없이 즉시 0ms 차트 렌더링
     fireEvent.click(chartPill);
     expect(chartPill).toHaveAttribute("aria-expanded", "true");
-    expect(screen.getByText("실거래 3건")).toBeInTheDocument();
+    expect(screen.getByText("핫딜 기록 3건")).toBeInTheDocument();
     expect(fetchCalls).toHaveLength(1);
   });
 

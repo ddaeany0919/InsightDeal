@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import LegalQueryLink from "../components/LegalQueryLink";
 
 export const metadata: Metadata = {
   title: "개인정보 처리방침 - 얼만데",
@@ -13,12 +13,12 @@ export default function PrivacyPage() {
       <div className="legal-page-card">
         <header className="legal-page-header">
           <div className="legal-page-nav">
-            <Link href="/" prefetch={false} className="legal-back-link">
+            <LegalQueryLink href="/" className="legal-back-link">
               ← 얼만데 홈으로
-            </Link>
-            <Link href="/terms" prefetch={false} className="legal-cross-link">
+            </LegalQueryLink>
+            <LegalQueryLink href="/terms" className="legal-cross-link">
               서비스 이용약관 보기
-            </Link>
+            </LegalQueryLink>
           </div>
           <h1 className="legal-page-title">개인정보 처리방침</h1>
           <p className="legal-page-meta">

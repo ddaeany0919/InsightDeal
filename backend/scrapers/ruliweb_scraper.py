@@ -158,6 +158,16 @@ class RuliwebScraper(AsyncBaseScraper):
 
         from urllib.parse import urlparse, parse_qs, unquote
 
+        def _is_valid_external_href(candidate: str) -> bool:
+            if not candidate or any(ch in candidate for ch in ("[", "]", "<", ">", " ", "\n", "\r", "\t", '"', "'")):
+                return False
+            try:
+                p = urlparse(candidate)
+                host = (p.netloc or "").strip()
+                return p.scheme in ("http", "https") and "." in host and len(host) >= 4
+            except Exception:
+                return False
+
         def unwrap_ruliweb_link(raw_href: str) -> str:
             if not raw_href:
                 return ""
@@ -166,10 +176,11 @@ class RuliwebScraper(AsyncBaseScraper):
                 try:
                     qs = parse_qs(urlparse(raw_href).query)
                     if 'ol' in qs and qs['ol']:
-                        return unquote(qs['ol'][0]).strip()
+                        unwrapped = unquote(qs['ol'][0]).strip()
+                        return unwrapped if _is_valid_external_href(unwrapped) else ""
                 except Exception:
-                    pass
-            return raw_href
+                    return ""
+            return raw_href if _is_valid_external_href(raw_href) else ""
 
         # 목록에서 긴 제목이 '...'으로 잘리는 경우 상세 페이지에서 원본 전체 제목 복원
         detail_title = ""
