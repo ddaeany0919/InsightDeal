@@ -140,17 +140,19 @@ def test_openapi_security_headers_and_hmac_contracts():
     assert 'HEADER_DEVICE_TOKEN = "X-Device-Token"' in android_net_src
 
 
-def test_15_categories_and_11_sources_cross_platform_parity():
+def test_15_categories_and_15_sources_cross_platform_parity():
     backend_cats = [(c["key"], c["label"]) for c in STANDARD_CATEGORIES]
     backend_sources = list(STANDARD_SOURCES)
 
     assert len(backend_cats) == 15
-    assert len(backend_sources) == 11
+    assert len(backend_sources) == 15
     assert "뽐뿌해외" in backend_sources
     assert ("가전제품", "가전/TV") in backend_cats
     assert ("해외직구", "해외직구") in backend_cats
     assert all("여행.해외핫딜" not in pair for pair in backend_cats)
     assert "빠삭육아" in backend_sources
+    for src in ("딜바다", "어미새", "쿨엔조이", "아카라이브"):
+        assert src in backend_sources
 
     # Web (frontend-web/src/app/page.tsx & frontend-web/src/app/lib/utils.ts)
     web_page_src = _read_text("frontend-web/src/app/page.tsx")
