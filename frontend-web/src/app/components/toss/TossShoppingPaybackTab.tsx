@@ -219,7 +219,13 @@ export default function TossShoppingPaybackTab({
   };
 
   const handleDealBuyClick = async (deal: TossPaybackDealItem) => {
-    const targetUrl = String(deal.ecommerce_url || deal.post_url || "").trim();
+    const targetUrl = String(
+      deal.ecommerce_url ||
+        deal.ecommerce_link ||
+        deal.post_url ||
+        deal.post_link ||
+        ""
+    ).trim();
     if (!targetUrl) {
       onShowToast?.("구매 링크가 없는 상품이에요.");
       return;

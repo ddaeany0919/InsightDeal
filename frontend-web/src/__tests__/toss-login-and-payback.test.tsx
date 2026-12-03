@@ -226,6 +226,16 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
               image_url: "https://cdn.example.com/water.jpg",
               ecommerce_url: "https://toss.shopping/products/8801",
             },
+            {
+              id: 8802,
+              title: "[토스쇼핑] 햇반 210g 24입",
+              price: 21900,
+              currency: "KRW",
+              shop_name: "토스쇼핑",
+              image_url: null,
+              ecommerce_link: "https://service.toss.im/shopping-discovery/item/8802",
+              post_link: "https://toss.shopping/products/8802",
+            },
           ],
           min_order_krw: 10000,
           reward_krw: 300,
@@ -485,6 +495,7 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
     // 딜 목록 및 내 적립 현황(대기/지급 완료/거절) 확인
     await waitFor(() => {
       expect(screen.getByText("[토스쇼핑] 삼다수 2L 24병")).toBeInTheDocument();
+      expect(screen.getByText("[토스쇼핑] 햇반 210g 24입")).toBeInTheDocument();
       expect(screen.getAllByText("1만원↑ +300원").length).toBeGreaterThan(0);
       expect(screen.getByText("대기")).toBeInTheDocument();
       expect(screen.getByText("지급 완료")).toBeInTheDocument();
@@ -492,12 +503,26 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
     });
 
     // 딜 구매 버튼 클릭 시에도 /api/toss/payback/link 호출 + Device.openURL 오픈
+    // (ecommerce_url 및 ecommerce_link/post_link 양쪽 호환 검증)
+    const buyButtons = screen.getAllByRole("button", { name: "적립받고 구매" });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "적립받고 구매" }));
+      fireEvent.click(buyButtons[0]);
     });
     await waitFor(() => {
       expect(sdkMocks.openURL).toHaveBeenCalledWith(
         expect.stringContaining("https://toss.shopping/track?ref=ref_999")
+      );
+    });
+    sdkMocks.openURL.mockClear();
+
+    await act(async () => {
+      fireEvent.click(buyButtons[1]);
+    });
+    await waitFor(() => {
+      expect(sdkMocks.openURL).toHaveBeenCalledWith(
+        expect.stringContaining(
+          encodeURIComponent("https://service.toss.im/shopping-discovery/item/8802")
+        )
       );
     });
     sdkMocks.openURL.mockClear();
@@ -515,7 +540,7 @@ describe("토스 미니앱 v12 로그인 · 15원 키워드 미션 · 토스쇼�
     const paybackCallsAfterInvalid = fetchSpy.mock.calls.filter(([u]) =>
       String(u).includes("/api/toss/payback/link")
     );
-    expect(paybackCallsAfterInvalid).toHaveLength(1);
+    expect(paybackCallsAfterInvalid).toHaveLength(2);
 
     // 유효한 토스쇼핑 링크 제출 시 /api/toss/payback/link 호출 + Device.openURL 오픈
     fireEvent.change(urlInput, {

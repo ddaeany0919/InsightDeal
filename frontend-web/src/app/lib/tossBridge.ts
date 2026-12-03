@@ -916,7 +916,9 @@ export interface TossPaybackDealItem {
   shop_name?: string | null;
   image_url?: string | null;
   ecommerce_url?: string | null;
+  ecommerce_link?: string | null;
   post_url?: string | null;
+  post_link?: string | null;
   shipping_fee?: string | null;
   category?: string | null;
   min_order_krw?: number;
