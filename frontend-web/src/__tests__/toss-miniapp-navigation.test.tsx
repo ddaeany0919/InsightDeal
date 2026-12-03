@@ -327,4 +327,26 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
     });
     expect(isTossMiniAppEnv()).toBe(true);
   });
+
+  it("NEXT_PUBLIC_TOSS_MINIAPP이 false/미설정인 일반 웹 빌드에서도 eolmande.pages.dev/는 false, ?toss=1 프리뷰는 true를 반환한다", () => {
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "false");
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      search: "",
+    });
+    expect(isTossMiniAppEnv()).toBe(false);
+
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      search: "?toss=1",
+    });
+    expect(isTossMiniAppEnv()).toBe(true);
+  });
 });

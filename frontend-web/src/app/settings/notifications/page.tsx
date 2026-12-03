@@ -1137,7 +1137,7 @@ export default function NotificationSettingsPage() {
                       {hasTossPush ? '알림 켜짐' : '알림 꺼짐(동의 필요)'}
                     </span>
                   </div>
-                  <p style={{ color: 'var(--text-sub)', fontSize: '0.86rem', lineHeight: 1.45 }}>
+                  <p style={{ color: 'var(--text-sub)', fontSize: '0.86rem', lineHeight: 1.45, wordBreak: 'keep-all' }}>
                     등록한 키워드 특가가 올라오면 토스 알림으로 알려드려요
                   </p>
                 </div>
@@ -1565,7 +1565,7 @@ export default function NotificationSettingsPage() {
                   placeholder={
                     isTossMiniApp
                       ? '키워드 입력 (예: 제로콜라)'
-                      : '예: 제로콜라 :15000 / 아이폰 -케이스 -필름'
+                      : '예: 제로콜라 :15000 / 아이폰 -케이스'
                   }
                   aria-label="알림 키워드 입력"
                   style={{

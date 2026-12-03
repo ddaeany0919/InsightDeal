@@ -1967,6 +1967,14 @@ mark.search-highlight {
   }
 }
 
+@media (max-width: 440px) {
+  .feed-header-controls .sort-segment-btn {
+    padding: 0 7px;
+    font-size: 0.72rem;
+    letter-spacing: -0.02em;
+  }
+}
+
 /* 적용 필터 바 & 개별 해제 칩 (보조 필터 1줄) */
 .applied-filters-bar {
   display: flex;
@@ -2850,8 +2858,8 @@ mark.search-highlight {
 
 .deal-source-link {
   position: relative;
-  min-height: 0;
-  min-width: 0;
+  min-height: 24px;
+  min-width: 24px;
   padding: 0;
   display: inline-flex;
   align-items: center;
@@ -3041,10 +3049,10 @@ mark.search-highlight {
 
 .deal-card-bell-btn {
   position: relative;
-  width: 22px;
-  height: 22px;
-  min-width: 22px;
-  min-height: 22px;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
   border-radius: 50%;
   border: 1px solid var(--card-border);
   background: var(--surface-subtle);

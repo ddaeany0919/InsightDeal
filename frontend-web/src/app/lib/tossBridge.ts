@@ -120,6 +120,7 @@ export function isTossMiniAppEnv(): boolean {
     if (process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true") return true;
     if (hasTossBridge()) return true;
     return (
+      hasTossDebugQuery ||
       ua.includes("TossApp") ||
       hostname.includes("tossmini") ||
       hostname.includes("apps-in-toss")
