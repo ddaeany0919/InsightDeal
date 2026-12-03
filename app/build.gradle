@@ -8,8 +8,39 @@ plugins {
 
 def keystorePropertiesFile = rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
+def hasValidReleaseKeystore = false
 if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    keystorePropertiesFile.withInputStream { stream ->
+        keystoreProperties.load(stream)
+    }
+    def storeFilePath = keystoreProperties.getProperty('storeFile')?.trim()
+    def storePasswordVal = keystoreProperties.getProperty('storePassword')?.trim()
+    def keyAliasVal = keystoreProperties.getProperty('keyAlias')?.trim()
+    def keyPasswordVal = keystoreProperties.getProperty('keyPassword')?.trim()
+    if (storeFilePath && storePasswordVal && keyAliasVal && keyPasswordVal) {
+        hasValidReleaseKeystore = file(storeFilePath).exists()
+    }
+}
+
+gradle.taskGraph.whenReady { taskGraph ->
+    def requireReleaseSigning = project.hasProperty("requireReleaseSigning") &&
+        project.property("requireReleaseSigning").toString().equalsIgnoreCase("true")
+    def hasBundleReleaseTask = taskGraph.allTasks.any { it.name == "bundleRelease" }
+    def hasReleaseBuildTask = taskGraph.allTasks.any {
+        it.name == "assembleRelease" || it.name == "bundleRelease"
+    }
+
+    if (!hasValidReleaseKeystore) {
+        if (requireReleaseSigning || hasBundleReleaseTask) {
+            throw new GradleException(
+                "Release signing requires a valid keystore.properties (storeFile, storePassword, keyAlias, keyPassword) when running bundleRelease or -PrequireReleaseSigning=true."
+            )
+        } else if (hasReleaseBuildTask) {
+            logger.warn(
+                "[InsightDeal] keystore.properties가 없거나 불완전하여 서명 없는(unsigned) assembleRelease APK로 빌드합니다. 스토어 배포 시 keystore.properties를 구성하거나 -PrequireReleaseSigning=true 옵션을 사용하세요."
+            )
+        }
+    }
 }
 
 android {
@@ -29,7 +60,7 @@ android {
 
     signingConfigs {
         release {
-            if (keystorePropertiesFile.exists()) {
+            if (hasValidReleaseKeystore) {
                 storeFile file(keystoreProperties['storeFile'])
                 storePassword keystoreProperties['storePassword']
                 keyAlias keystoreProperties['keyAlias']
@@ -40,7 +71,7 @@ android {
 
     buildTypes {
         release {
-            if (keystorePropertiesFile.exists()) {
+            if (hasValidReleaseKeystore) {
                 signingConfig signingConfigs.release
             }
             minifyEnabled true

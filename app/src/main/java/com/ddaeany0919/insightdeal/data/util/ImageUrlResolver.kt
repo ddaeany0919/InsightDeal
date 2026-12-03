@@ -18,7 +18,6 @@ object ImageUrlResolver {
         "ppomppu.co.kr",
         "fmkorea.com",
         "fmkorea.org",
-        "quasarzone.com",
         "ruliweb.com",
         "bbasak.com",
         "dealbada.com",
@@ -27,9 +26,15 @@ object ImageUrlResolver {
         "coolenjoy.net",
         "coolenjoy.co.kr",
         "damoang.net",
+        "seorincomputer.co.kr",
         "arca.live",
         "ac.arca.live",
         "ac-o.arca.live"
+    )
+
+    // GCP 미국 백엔드 프록시 및 해외 CDN(wsrv.nl)에서 403/404 차단되는 국내 도메인은 기기에서 직접 HTTPS 로드
+    val DIRECT_HTTPS_DOMAINS = listOf(
+        "quasarzone.com"
     )
 
     private val LOCAL_HOSTS = setOf("10.0.2.2", "localhost", "127.0.0.1")
@@ -52,6 +57,11 @@ object ImageUrlResolver {
     fun isBlockedCommunity(url: String): Boolean {
         val lower = url.lowercase()
         return BLOCKED_DOMAINS.any { lower.contains(it) }
+    }
+
+    fun isDirectHttpsDomain(url: String): Boolean {
+        val lower = url.lowercase()
+        return DIRECT_HTTPS_DOMAINS.any { lower.contains(it) }
     }
 
     /**
@@ -131,8 +141,13 @@ object ImageUrlResolver {
             }
         }
 
-        // 5. 비차단 외부 도메인: http:// -> https:// 강제 업그레이드 후 wsrv.nl CDN 최적화
+        // 5. 해외 프록시(GCP/wsrv.nl) 차단 국내 도메인(예: quasarzone.com): 직접 HTTPS 로드 (실패 시 onError에서 백엔드 프록시 폴백)
         val httpsUrl = ensureHttpsForExternal(normalizedInput)
+        if (isDirectHttpsDomain(httpsUrl)) {
+            return httpsUrl
+        }
+
+        // 6. 일반 외부 도메인: http:// -> https:// 강제 업그레이드 후 wsrv.nl CDN 최적화
         return try {
             val encoded = URLEncoder.encode(httpsUrl, "UTF-8")
             val widthParam = if (targetWidth != null && targetWidth > 0) "&w=$targetWidth" else ""

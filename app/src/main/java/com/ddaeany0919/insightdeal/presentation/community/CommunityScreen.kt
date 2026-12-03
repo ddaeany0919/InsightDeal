@@ -33,6 +33,7 @@ import com.ddaeany0919.insightdeal.data.HotDealDto
 import com.ddaeany0919.insightdeal.data.util.ImageUrlResolver
 import coil.compose.AsyncImage
 import com.ddaeany0919.insightdeal.presentation.A11yIconButton
+import com.ddaeany0919.insightdeal.presentation.formatDisplayShippingFee
 import com.ddaeany0919.insightdeal.presentation.rememberRelativeTime
 import com.ddaeany0919.insightdeal.presentation.theme.LocalInsightDealColors
 
@@ -53,7 +54,14 @@ fun CommunityScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("커뮤니티 핫딜", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        text = "커뮤니티 핫딜",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                },
                 actions = {
                     A11yIconButton(
                         onClick = { viewModel.loadHotDeals() },
@@ -301,18 +309,26 @@ fun HotDealCard(deal: HotDealDto, onClick: () -> Unit = {}) {
                         val hideShipping = deal.category in digitalCategories || isDigitalTitle
                         
                         if (!hideShipping) {
-                            val trimmed = deal.shippingFee?.trim() ?: "정보 없음"
+                            val cleaned = formatDisplayShippingFee(deal.shippingFee)
                             val displayShipping = when {
-                                trimmed == "정보 없음" || trimmed.isEmpty() -> "배송비 확인 필요"
-                                trimmed == "0" || trimmed == "0원" || trimmed == "무배" || trimmed == "무료" || trimmed == "무료배송" -> "무료"
-                                trimmed.matches(Regex("^0(원)?\\s*(/|\\+).*")) -> trimmed.replace(Regex("^0(원)?\\s*"), "무료 ")
-                                trimmed == "유료" || trimmed == "유료배송" -> "유료"
-                                else -> trimmed.replace("무료배송", "무료").replace("유료배송", "유료")
+                                cleaned == null || cleaned == "배송비 확인 필요" || cleaned == "배송비확인필요" -> null
+                                cleaned == "0" || cleaned == "0원" || cleaned == "무배" || cleaned == "무료" || cleaned == "무료배송" -> "무료"
+                                cleaned.matches(Regex("^0(원)?\\s*(/|\\+).*")) -> cleaned.replace(Regex("^0(원)?\\s*"), "무료 ")
+                                cleaned == "유료" || cleaned == "유료배송" -> "유료"
+                                else -> cleaned.replace("무료배송", "무료").replace("유료배송", "유료")
                             }
-                            Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
-                                Text(text = " 배송비: $displayShipping ", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier=Modifier.padding(vertical=2.dp))
+                            if (displayShipping != null) {
+                                Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                    Text(
+                                        text = "배송비: $displayShipping",
+                                        fontSize = 11.sp,
+                                        lineHeight = 15.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text(
                             text = rememberRelativeTime(deal.createdAt ?: deal.timeAgo),
@@ -361,7 +377,10 @@ fun Badge(text: String, color: Color, contentColor: Color) {
         Text(
             text = text,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelMedium.copy(
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            ),
             color = contentColor
         )
     }

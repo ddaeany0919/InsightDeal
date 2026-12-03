@@ -74,7 +74,7 @@
 -dontwarn androidx.work.**
 
 # Coil Image Loader
--keep class io.coilkt.** { *; }
+-keep class coil.** { *; }
 -dontwarn coil.**
 
 # Kotlinx Serialization (Release R8 난독화 시 Companion Serializer 보호)

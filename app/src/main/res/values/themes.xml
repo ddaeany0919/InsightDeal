@@ -2,58 +2,76 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Splash Screen Theme -->
     <style name="Theme.InsightDeal.Splash" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">@color/light_orange_background</item>
+        <item name="windowSplashScreenBackground">@color/light_emerald_background</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/splash_icon_padded</item>
         <item name="postSplashScreenTheme">@style/Theme.InsightDeal</item>
     </style>
 
-    <!-- Base Light Theme - Orange -->
+    <!-- Base Light Theme - Emerald -->
     <style name="Theme.InsightDeal" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/light_orange_primary</item>
-        <item name="colorOnPrimary">@color/light_orange_onPrimary</item>
-        <item name="colorPrimaryContainer">@color/light_orange_primaryContainer</item>
-        <item name="colorOnPrimaryContainer">@color/light_orange_onPrimaryContainer</item>
-        <item name="colorSurface">@color/light_orange_surface</item>
-        <item name="colorOnSurface">@color/light_orange_onSurface</item>
-        <item name="android:colorBackground">@color/light_orange_background</item>
-        <item name="colorOnBackground">@color/light_orange_onBackground</item>
-        
+        <item name="colorPrimary">@color/light_emerald_primary</item>
+        <item name="colorOnPrimary">@color/light_emerald_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/light_emerald_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/light_emerald_onPrimaryContainer</item>
+        <item name="colorSecondary">@color/light_emerald_secondary</item>
+        <item name="colorOnSecondary">@color/light_emerald_onSecondary</item>
+        <item name="colorSecondaryContainer">@color/light_emerald_secondaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/light_emerald_onSecondaryContainer</item>
+        <item name="colorTertiary">@color/light_emerald_primary</item>
+        <item name="colorOnTertiary">@color/light_emerald_onPrimary</item>
+        <item name="colorSurface">@color/light_emerald_surface</item>
+        <item name="colorOnSurface">@color/light_emerald_onSurface</item>
+        <item name="android:colorBackground">@color/light_emerald_background</item>
+        <item name="colorOnBackground">@color/light_emerald_onBackground</item>
+
         <!-- Status Bar -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
     </style>
-    
-    <!-- Dark Theme - Orange -->
+
+    <!-- Dark Theme - Emerald -->
     <style name="Theme.InsightDeal.Dark" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/dark_orange_primary</item>
-        <item name="colorOnPrimary">@color/dark_orange_onPrimary</item>
-        <item name="colorPrimaryContainer">@color/dark_orange_primaryContainer</item>
-        <item name="colorOnPrimaryContainer">@color/dark_orange_onPrimaryContainer</item>
-        <item name="colorSurface">@color/dark_orange_surface</item>
-        <item name="colorOnSurface">@color/dark_orange_onSurface</item>
-        <item name="android:colorBackground">@color/dark_orange_background</item>
-        <item name="colorOnBackground">@color/dark_orange_onBackground</item>
-        
+        <item name="colorPrimary">@color/dark_emerald_primary</item>
+        <item name="colorOnPrimary">@color/dark_emerald_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/dark_emerald_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/dark_emerald_onPrimaryContainer</item>
+        <item name="colorSecondary">@color/dark_emerald_secondary</item>
+        <item name="colorOnSecondary">@color/dark_emerald_onSecondary</item>
+        <item name="colorSecondaryContainer">@color/dark_emerald_secondaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/dark_emerald_onSecondaryContainer</item>
+        <item name="colorTertiary">@color/dark_emerald_primary</item>
+        <item name="colorOnTertiary">@color/dark_emerald_onPrimary</item>
+        <item name="colorSurface">@color/dark_emerald_surface</item>
+        <item name="colorOnSurface">@color/dark_emerald_onSurface</item>
+        <item name="android:colorBackground">@color/dark_emerald_background</item>
+        <item name="colorOnBackground">@color/dark_emerald_onBackground</item>
+
         <!-- Status Bar -->
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
     </style>
-    
-    <!-- AMOLED Theme - Orange -->
+
+    <!-- AMOLED Theme - Emerald -->
     <style name="Theme.InsightDeal.Amoled" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/amoled_orange_primary</item>
-        <item name="colorOnPrimary">@color/amoled_orange_onPrimary</item>
-        <item name="colorPrimaryContainer">@color/amoled_orange_primaryContainer</item>
-        <item name="colorOnPrimaryContainer">@color/amoled_orange_onPrimaryContainer</item>
-        <item name="colorSurface">@color/amoled_orange_surface</item>
-        <item name="colorOnSurface">@color/amoled_orange_onSurface</item>
-        <item name="android:colorBackground">@color/amoled_orange_background</item>
-        <item name="colorOnBackground">@color/amoled_orange_onBackground</item>
-        
+        <item name="colorPrimary">@color/amoled_emerald_primary</item>
+        <item name="colorOnPrimary">@color/amoled_emerald_onPrimary</item>
+        <item name="colorPrimaryContainer">@color/amoled_emerald_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/amoled_emerald_onPrimaryContainer</item>
+        <item name="colorSecondary">@color/amoled_emerald_secondary</item>
+        <item name="colorOnSecondary">@color/amoled_emerald_onSecondary</item>
+        <item name="colorSecondaryContainer">@color/amoled_emerald_secondaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/amoled_emerald_onSecondaryContainer</item>
+        <item name="colorTertiary">@color/amoled_emerald_primary</item>
+        <item name="colorOnTertiary">@color/amoled_emerald_onPrimary</item>
+        <item name="colorSurface">@color/amoled_emerald_surface</item>
+        <item name="colorOnSurface">@color/amoled_emerald_onSurface</item>
+        <item name="android:colorBackground">@color/amoled_emerald_background</item>
+        <item name="colorOnBackground">@color/amoled_emerald_onBackground</item>
+
         <!-- Status Bar -->
         <item name="android:statusBarColor">@color/black</item>
         <item name="android:windowLightStatusBar">false</item>

@@ -1,9 +1,11 @@
 package com.ddaeany0919.insightdeal.presentation.home
 
 import com.ddaeany0919.insightdeal.presentation.computeUnitPriceBadge
+import com.ddaeany0919.insightdeal.presentation.components.DndTimePickerDialog
 import com.ddaeany0919.insightdeal.presentation.decodeHtmlEntities
 import com.ddaeany0919.insightdeal.presentation.extractPaymentConditionBadge
 import com.ddaeany0919.insightdeal.presentation.formatDetailPriceText
+import com.ddaeany0919.insightdeal.presentation.formatDisplayShippingFee
 import com.ddaeany0919.insightdeal.presentation.formatPrice
 import com.ddaeany0919.insightdeal.presentation.resolveShopBadgeAndCleanTitle
 import com.ddaeany0919.insightdeal.presentation.theme.LocalInsightDealColors
@@ -362,7 +364,7 @@ fun HomeScreen(
     val catalogCategories by CategoryCatalog.categoriesState.collectAsStateWithLifecycle()
     val configuration = LocalConfiguration.current
     val isExpandedScreen = configuration.screenWidthDp >= 600
-    val isCompactHeader = configuration.screenWidthDp < 380
+    val isCompactHeader = configuration.screenWidthDp < 380 || LocalDensity.current.fontScale >= 1.3f
     val focusManager = LocalFocusManager.current
     var searchInput by rememberSaveable { mutableStateOf(filterState.keyword.orEmpty()) }
     var showSearchPopover by rememberSaveable { mutableStateOf(false) }
@@ -568,10 +570,10 @@ fun HomeScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "특가 타이밍을 가장 먼저 알려드릴게요",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 24.sp
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Black
+                        ),
+                        textAlign = TextAlign.Center
                     )
                 }
             },
@@ -612,6 +614,7 @@ fun HomeScreen(
                             Text(
                                 text = benefit,
                                 fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
@@ -880,9 +883,10 @@ fun HomeScreen(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "얼만데",
-                                    fontSize = 17.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = (-0.5).sp,
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = (-0.5).sp
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false
@@ -1025,6 +1029,7 @@ fun HomeScreen(
                                             Text(
                                                 text = "전체 삭제",
                                                 fontSize = 11.5.sp,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = homeSemantic.textMuted,
                                                 modifier = Modifier
@@ -1124,6 +1129,7 @@ fun HomeScreen(
                                                 Text(
                                                     text = "전체 순위",
                                                     fontSize = 11.5.sp,
+                                                    lineHeight = 16.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.primary
                                                 )
@@ -1179,7 +1185,8 @@ fun HomeScreen(
                                                         ) {
                                                             Text(
                                                                 text = "HOT",
-                                                                fontSize = 9.5.sp,
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 14.sp,
                                                                 fontWeight = FontWeight.ExtraBold,
                                                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
@@ -1236,6 +1243,7 @@ fun HomeScreen(
                                             else -> "찜"
                                         },
                                         fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
@@ -1274,7 +1282,7 @@ fun HomeScreen(
                                     color = homeSemantic.danger,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .sizeIn(minWidth = 16.dp, minHeight = 16.dp)
+                                        .sizeIn(minWidth = 18.dp, minHeight = 18.dp)
                                         .clearAndSetSemantics {}
                                 ) {
                                     Box(
@@ -1284,7 +1292,8 @@ fun HomeScreen(
                                         Text(
                                             text = "+$alertsCount",
                                             color = Color.White,
-                                            fontSize = 9.5.sp,
+                                            fontSize = 11.sp,
+                                            lineHeight = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             style = TextStyle(
                                                 platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -1399,7 +1408,7 @@ fun HomeScreen(
 
                     // 2줄: 좌측 가로 스크롤 카테고리 밑줄 탭 (+ 양쪽 페이드 · 하단 슬라이더) + 우측 [인기 딜만] + [상세 필터(배지)]
                     val categoryListState = rememberLazyListState()
-                    val isLargeFontScale = LocalDensity.current.fontScale >= 1.15f
+                    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
                     val showLeftCategoryFade by remember {
                         derivedStateOf { categoryListState.canScrollBackward }
                     }
@@ -1669,12 +1678,16 @@ fun HomeScreen(
                                             Surface(
                                                 shape = CircleShape,
                                                 color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(17.dp)
+                                                modifier = Modifier.sizeIn(minWidth = 18.dp, minHeight = 18.dp)
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                Box(
+                                                    contentAlignment = Alignment.Center,
+                                                    modifier = Modifier.padding(horizontal = 4.dp)
+                                                ) {
                                                     Text(
                                                         text = "$activeSheetFilterCount",
-                                                        fontSize = 10.sp,
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 14.sp,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         color = MaterialTheme.colorScheme.onPrimary,
                                                         maxLines = 1,
@@ -1969,7 +1982,8 @@ fun HomeScreen(
                                             Text(
                                                 text = "여기를 눌러 실시간 키워드 알림 권한을 허용해 주세요",
                                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 16.sp,
                                                 fontWeight = FontWeight.Medium
                                             )
                                         }
@@ -2037,8 +2051,9 @@ fun HomeScreen(
                                     ) {
                                         Text(
                                             text = "오늘의 핫딜",
-                                            fontWeight = FontWeight.ExtraBold,
-                                            fontSize = 18.sp,
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
                                             modifier = Modifier
                                                 .padding(bottom = 12.dp, start = 4.dp)
                                                 .semantics { heading() },
@@ -2100,9 +2115,9 @@ fun HomeScreen(
 
                                                     if (hideShipping) null
                                                     else {
-                                                        val trimmed = decodeHtmlEntities(pick.shippingFee).trim().ifEmpty { "정보 없음" }
+                                                        val trimmed = formatDisplayShippingFee(pick.shippingFee) ?: return@remember null
                                                         when {
-                                                            trimmed == "정보 없음" || trimmed == "배송비 확인 필요" -> "확인 필요"
+                                                            trimmed == "배송비 확인 필요" || trimmed == "배송비확인필요" -> null
                                                             trimmed.contains("와우") -> "와우무료"
                                                             trimmed.contains("스마일") || trimmed.contains("스클") -> "스클무료"
                                                             trimmed.contains("우주패스") -> "우주패스"
@@ -2177,7 +2192,8 @@ fun HomeScreen(
                                                                 ?: "핫딜"
                                                             Text(
                                                                 text = cardSourceLabel,
-                                                                fontSize = 10.sp,
+                                                                fontSize = 11.sp,
+                                                                lineHeight = 15.sp,
                                                                 fontWeight = FontWeight.SemiBold,
                                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                                 maxLines = 1,
@@ -2236,7 +2252,8 @@ fun HomeScreen(
                                                                         ) {
                                                                             Text(
                                                                                 text = "배송비: $displayShipping",
-                                                                                fontSize = 10.5.sp,
+                                                                                fontSize = 11.sp,
+                                                                                lineHeight = 15.sp,
                                                                                 color = if (isDark) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                                                                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
                                                                                 maxLines = 1,
@@ -2390,8 +2407,9 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = "실시간 핫딜",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.ExtraBold
+                            ),
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             softWrap = false,
@@ -2441,6 +2459,7 @@ fun HomeScreen(
                                             Text(
                                                 text = sortLabel,
                                                 fontSize = 11.5.sp,
+                                                lineHeight = 15.sp,
                                                 fontWeight = if (isSortSelected) FontWeight.Bold else FontWeight.Medium,
                                                 color = if (isSortSelected) MaterialTheme.colorScheme.onSurface
                                                 else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2901,8 +2920,9 @@ fun HomeScreen(
                 ) {
                     Text(
                         text = "구매처 이동 안내",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
                         color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
                     )
@@ -3267,7 +3287,7 @@ fun HomeScreen(
                 shadowElevation = 6.dp,
                 border = BorderStroke(0.75.dp, homeSemantic.cardBorder)
             ) {
-                val compactScrollTopFab = LocalDensity.current.fontScale >= 1.35f
+                val compactScrollTopFab = LocalDensity.current.fontScale >= 1.3f
                 Row(
                     modifier = Modifier
                         .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
@@ -3339,8 +3359,9 @@ private fun HomeRecentDealsTray(
         ) {
             Text(
                 text = "최근 본 핫딜 (${recentDeals.size})",
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontWeight = FontWeight.ExtraBold
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
@@ -3425,7 +3446,7 @@ private fun HomeRecentDealsTray(
                                 BrandPlaceholder(
                                     siteName = rd.siteName,
                                     modifier = Modifier.fillMaxSize(),
-                                    textStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                                    textStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                                 )
                             } else {
                                 SubcomposeAsyncImage(
@@ -3448,7 +3469,7 @@ private fun HomeRecentDealsTray(
                                         BrandPlaceholder(
                                             siteName = rd.siteName,
                                             modifier = Modifier.fillMaxSize(),
-                                            textStyle = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                                            textStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                                         )
                                     }
                                 )
@@ -3570,8 +3591,9 @@ private fun HomeFilterBottomSheet(
             ) {
                 Text(
                     text = "상세 필터",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() }
                 )
@@ -4368,7 +4390,7 @@ fun DealCardComposable(
         }
     }
 
-    // 5. 배송비 연산 캐싱 (HTML 엔티티 디코딩 보장)
+    // 5. 배송비 연산 캐싱 (HTML 엔티티 디코딩 및 미확인 필터링 보장)
     val displayShipping = remember(deal.id, deal.shippingFee, deal.category, resolvedShopTitle.cleanTitle) {
         val digitalCategories = HOME_DIGITAL_CATEGORIES
         val isDigitalTitle = resolvedShopTitle.cleanTitle.contains("요금제") || resolvedShopTitle.cleanTitle.contains("데이터")
@@ -4376,9 +4398,9 @@ fun DealCardComposable(
 
         if (hideShipping) null
         else {
-            val trimmed = decodeHtmlEntities(deal.shippingFee).trim().ifEmpty { "정보 없음" }
+            val trimmed = formatDisplayShippingFee(deal.shippingFee) ?: return@remember null
             when {
-                trimmed == "정보 없음" || trimmed == "배송비 확인 필요" -> "확인 필요"
+                trimmed == "배송비 확인 필요" || trimmed == "배송비확인필요" -> null
                 trimmed.contains("와우") -> "와우무료"
                 trimmed.contains("스마일") || trimmed.contains("스클") -> "스클무료"
                 trimmed.contains("우주패스") -> "우주패스"
@@ -4604,7 +4626,8 @@ fun DealCardComposable(
                                     Text(
                                         text = "종료",
                                         color = Color.White,
-                                        fontSize = 10.sp,
+                                        fontSize = 11.sp,
+                                        lineHeight = 14.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         softWrap = false,
@@ -4713,6 +4736,7 @@ fun DealCardComposable(
                                 Text(
                                     text = leadMetaText,
                                     fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis,
@@ -4723,6 +4747,7 @@ fun DealCardComposable(
                                 Text(
                                     text = if (leadMetaText.isNotEmpty()) " · $timeAgo" else timeAgo,
                                     fontSize = 11.5.sp,
+                                    lineHeight = 15.sp,
                                     fontWeight = FontWeight.Normal,
                                     color = mutedMetaColor,
                                     maxLines = 1,
@@ -4792,7 +4817,7 @@ fun DealCardComposable(
                                 null -> null
                                 "무료" -> "무료배송"
                                 "유료" -> "유료배송"
-                                "확인 필요" -> "배송 확인 필요"
+                                "확인 필요" -> null
                                 "와우무료", "스클무료", "우주패스" -> displayShipping
                                 else -> if (displayShipping.contains("배송") || displayShipping.contains("무료")) displayShipping else "배송 $displayShipping"
                             }
@@ -4875,6 +4900,7 @@ fun DealCardComposable(
                                     Text(
                                         text = bottomLeftText,
                                         fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis,
@@ -4898,6 +4924,7 @@ fun DealCardComposable(
                                     Text(
                                         text = appBadge.first,
                                         fontSize = 11.sp,
+                                        lineHeight = 15.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = mutedMetaColor,
                                         maxLines = 1,
@@ -5167,6 +5194,9 @@ fun KeywordSettingsBottomSheet(
 
     val coroutineScope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
+    var dndPickerStep by remember { mutableStateOf<String?>(null) }
+    var pendingDndStartTime by remember(dndStartTime) { mutableStateOf(dndStartTime) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -5174,34 +5204,89 @@ fun KeywordSettingsBottomSheet(
         containerColor = MaterialTheme.colorScheme.surface,
         dragHandle = { BottomSheetDefaults.DragHandle() }
     ) {
-        Column(modifier = Modifier.padding(24.dp).padding(bottom = 32.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
-                Text("맞춤 키워드 알림", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface)
-                val statusColors = if (dndEnabled) {
-                    MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
-                } else {
-                    MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
-                }
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = statusColors.first
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 16.dp)
+                .padding(bottom = 24.dp)
+        ) {
+            val statusColors = if (dndEnabled) {
+                MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+            }
+            if (isLargeFontScale) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = if (dndEnabled) "방해금지 중" else "실시간 수신",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = statusColors.second,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        text = "맞춤 키워드 알림",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
                     )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = statusColors.first
+                    ) {
+                        Text(
+                            text = if (dndEnabled) "방해금지 중" else "실시간 수신",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = statusColors.second,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "맞춤 키워드 알림",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .semantics { heading() }
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = statusColors.first
+                    ) {
+                        Text(
+                            text = if (dndEnabled) "방해금지 중" else "실시간 수신",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = statusColors.second,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
-            Text("원하는 키워드를 등록하면 특가가 떴을 때 즉시 푸시 알림을 쏴드립니다!", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top=8.dp, bottom=16.dp))
+            Text(
+                text = "원하는 키워드를 등록하면 특가가 떴을 때 즉시 푸시 알림을 쏴드립니다!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+            )
 
-            val context = LocalContext.current
             val formattedStartTime = dndStartTime.split(":").firstOrNull()?.let { "${it}시" } ?: dndStartTime
             val formattedEndTime = dndEndTime.split(":").firstOrNull()?.let { "${it}시" } ?: dndEndTime
 
-            // 야간 알림 수신 동의 및 DND 상태 토글 UI (2번째 캡쳐 피드백 반영: 둥근 18.dp 연회색 박스형 카드 레이아웃)
+            // 야간 알림 수신 동의 및 DND 상태 토글 UI (Compose Material 3 DndTimePickerDialog 2단계 연동)
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
@@ -5209,44 +5294,8 @@ fun KeywordSettingsBottomSheet(
                     .fillMaxWidth()
                     .padding(bottom = 16.dp)
                     .clickable {
-                        val startParts = dndStartTime.split(":")
-                        val startHour = startParts.firstOrNull()?.toIntOrNull() ?: 22
-                        val startMinute = startParts.getOrNull(1)?.toIntOrNull() ?: 0
-
-                        val endParts = dndEndTime.split(":")
-                        val endHour = endParts.firstOrNull()?.toIntOrNull() ?: 8
-                        val endMinute = endParts.getOrNull(1)?.toIntOrNull() ?: 0
-
-                        android.app.TimePickerDialog(
-                            context,
-                            { _, pickedStartHour, pickedStartMinute ->
-                                val formattedStart = String.format(Locale.ROOT, "%02d:%02d", pickedStartHour, pickedStartMinute)
-
-                                android.app.TimePickerDialog(
-                                    context,
-                                    { _, pickedEndHour, pickedEndMinute ->
-                                        val formattedEnd = String.format(Locale.ROOT, "%02d:%02d", pickedEndHour, pickedEndMinute)
-                                        keywordViewModel.updateDndSettings(
-                                            enabled = true,
-                                            startTime = formattedStart,
-                                            endTime = formattedEnd
-                                        )
-                                    },
-                                    endHour,
-                                    endMinute,
-                                    true
-                                ).apply {
-                                    setTitle("야간 알림 차단 종료 시간")
-                                    show()
-                                }
-                            },
-                            startHour,
-                            startMinute,
-                            true
-                        ).apply {
-                            setTitle("야간 알림 차단 시작 시간")
-                            show()
-                        }
+                        pendingDndStartTime = dndStartTime
+                        dndPickerStep = "start"
                     }
             ) {
                 Row(
@@ -5271,18 +5320,53 @@ fun KeywordSettingsBottomSheet(
                     Column {
                         Text(
                             text = "야간(${formattedStartTime}~${formattedEndTime}) 알림 차단",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = 15.sp,
+                                lineHeight = 21.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "해제 시각(${dndEndTime})에 놓친 핫딜을 요약해 알려드려요 (탭하여 시간 변경)",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = LocalInsightDealColors.current.textMuted
                         )
                     }
                 }
+            }
+
+            if (dndPickerStep == "start") {
+                DndTimePickerDialog(
+                    title = "방해금지 시작 시간",
+                    subtitle = "시작 시간을 설정하면 종료 시간 설정으로 이어집니다.",
+                    initialTime = pendingDndStartTime,
+                    defaultHour = 22,
+                    defaultMinute = 0,
+                    onDismiss = { dndPickerStep = null },
+                    onConfirm = { formattedStart ->
+                        pendingDndStartTime = formattedStart
+                        dndPickerStep = "end"
+                    }
+                )
+            } else if (dndPickerStep == "end") {
+                DndTimePickerDialog(
+                    title = "방해금지 종료 시간",
+                    subtitle = "시작 시간 ${pendingDndStartTime} · 종료 시간을 선택해 주세요.",
+                    initialTime = dndEndTime,
+                    defaultHour = 8,
+                    defaultMinute = 0,
+                    onDismiss = { dndPickerStep = null },
+                    onConfirm = { formattedEnd ->
+                        keywordViewModel.updateDndSettings(
+                            enabled = true,
+                            startTime = pendingDndStartTime,
+                            endTime = formattedEnd
+                        )
+                        dndPickerStep = null
+                    }
+                )
             }
 
             OutlinedTextField(
@@ -5330,14 +5414,13 @@ fun KeywordSettingsBottomSheet(
                     ) {
                         Text(
                             "아직 등록된 키워드가 없어요.",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "원하는 키워드를 입력하고 + 버튼을 눌러 추가해보세요!",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = LocalInsightDealColors.current.textMuted
                         )
                     }
@@ -5418,9 +5501,21 @@ fun CoupangSettingsDialog(onDismiss: () -> Unit) {
         ) {
             Column(modifier = Modifier.padding(24.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("쿠팡 파트너스 연동 안내", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        text = "쿠팡 파트너스 연동 안내",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
-                Text("API Key를 입력하시면 앱 내 핫딜 터치 시 대표님의 AF코드를 타도록 자동 변환됩니다.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top=8.dp, bottom=16.dp))
+                Text(
+                    text = "API Key를 입력하시면 앱 내 핫딜 터치 시 대표님의 AF코드를 타도록 자동 변환됩니다.",
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 16.dp)
+                )
 
                 OutlinedTextField(
                     value = coupangAccessKey,
@@ -5458,7 +5553,8 @@ fun CoupangSettingsDialog(onDismiss: () -> Unit) {
 
                 Text(
                     text = "공정위 지침에 따라 상세 페이지에 파트너스 안내 문구가 함께 표시됩니다.",
-                    fontSize = 11.sp,
+                    fontSize = 11.5.sp,
+                    lineHeight = 16.sp,
                     color = MaterialTheme.colorScheme.error,
                     modifier = Modifier.padding(bottom = 16.dp)
                 )
@@ -5594,6 +5690,7 @@ fun BrandPlaceholder(
                 style = textStyle.copy(
                     color = fgColor,
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.3).sp
                 ),
@@ -5641,7 +5738,14 @@ fun NotificationHistoryBottomSheet(
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("알림 내역", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurface)
+                    Text(
+                        text = "알림 내역",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.semantics { heading() }
+                    )
                     Spacer(modifier = Modifier.width(8.dp))
                     Surface(
                         shape = RoundedCornerShape(12.dp),
@@ -5713,7 +5817,7 @@ fun NotificationHistoryBottomSheet(
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             "키워드를 등록하면 새 특가가 올라올 때 바로 알려드려요",
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = LocalInsightDealColors.current.textMuted,
                             textAlign = TextAlign.Center
                         )
@@ -5758,7 +5862,8 @@ fun NotificationHistoryBottomSheet(
                                 ) {
                                     Text(
                                         text = "키워드: ${alert.keyword}",
-                                        fontSize = 11.sp,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 16.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -5780,8 +5885,9 @@ fun NotificationHistoryBottomSheet(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = alert.title,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
@@ -5789,7 +5895,8 @@ fun NotificationHistoryBottomSheet(
                                 Spacer(modifier = Modifier.height(8.dp))
                                 Text(
                                     text = dateText,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     color = LocalInsightDealColors.current.textMuted
                                 )
                             }
@@ -5887,7 +5994,8 @@ private fun HomeHotDealBadge(
         Text(
             text = "인기",
             color = Color.White,
-            fontSize = if (compact) 9.5.sp else 10.sp,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
             softWrap = false,
@@ -5957,7 +6065,7 @@ fun CompactDealCardComposable(
         val isDigitalTitle = resolvedShopTitle.cleanTitle.contains("요금제") || resolvedShopTitle.cleanTitle.contains("데이터")
         if (deal.category in HOME_DIGITAL_CATEGORIES || isDigitalTitle) null
         else {
-            val trimmed = decodeHtmlEntities(deal.shippingFee).trim().ifEmpty { "정보 없음" }
+            val trimmed = formatDisplayShippingFee(deal.shippingFee) ?: return@remember null
             when {
                 trimmed == "0" || trimmed == "0원" || trimmed == "무배" || trimmed == "무료" || trimmed == "무료배송" -> "무료"
                 trimmed.startsWith("0원/") || trimmed.startsWith("0원+") || trimmed.startsWith("0/") || trimmed.startsWith("0+") -> "무료"
@@ -6034,7 +6142,7 @@ fun CompactDealCardComposable(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(thumbShape),
-                        textStyle = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                        textStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -6059,7 +6167,7 @@ fun CompactDealCardComposable(
                                 BrandPlaceholder(
                                     siteName = safeSiteName,
                                     modifier = Modifier.fillMaxSize(),
-                                    textStyle = TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
+                                    textStyle = TextStyle(fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                                 )
                             }
                         )
@@ -6075,7 +6183,8 @@ fun CompactDealCardComposable(
                                     text = "종료",
                                     color = MaterialTheme.colorScheme.inverseOnSurface,
                                     fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 10.sp
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp
                                 )
                             }
                         }
@@ -6186,6 +6295,7 @@ fun CompactDealCardComposable(
                         Text(
                             text = compactMiddleMeta,
                             fontSize = 11.sp,
+                            lineHeight = 15.sp,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -6202,7 +6312,8 @@ fun CompactDealCardComposable(
                     if (timeAgo.isNotEmpty()) {
                         Text(
                             text = if (compactMiddleMeta.isNotEmpty()) "· $timeAgo" else timeAgo,
-                            fontSize = 10.5.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 15.sp,
                             fontWeight = FontWeight.Normal,
                             color = compactMutedColor,
                             maxLines = 1,
@@ -6284,9 +6395,11 @@ private fun MutedKeywordsBottomSheet(
             ) {
                 Text(
                     text = "숨김 · 키워드 뮤트",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() }
                 )
                 IconButton(
                     onClick = onDismiss,

@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -105,6 +106,7 @@ import com.ddaeany0919.insightdeal.presentation.wishlist.WishlistUiState
 import com.ddaeany0919.insightdeal.presentation.wishlist.WishlistViewModel
 import com.ddaeany0919.insightdeal.utils.CustomTabLauncher
 import java.util.Locale
+import kotlin.math.roundToInt
 
 // [jetpack-compose-performance] 정규식, 날짜 포매터 및 정적 컬렉션 파일 레벨 호이스팅
 private val DIGITAL_CATEGORIES = setOf("적립", "이벤트", "모바일/기프티콘", "상품권", "패키지/이용권")
@@ -112,12 +114,102 @@ private val SHIPPING_ZERO_SLASH_REGEX = Regex("^0(원)?\\s*(/|\\+).*")
 private val SHIPPING_ZERO_PREFIX_REGEX = Regex("^0(원)?\\s*")
 private val SHIPPING_NUMERIC_REGEX = Regex("^[0-9,]+$")
 private val PRESET_DISCOUNT_PERCENTS = listOf(5, 10, 15)
-private val PERIOD_OPTIONS = listOf(
+internal val PERIOD_OPTIONS = listOf(
     "7d" to "7일",
     "1m" to "1개월",
     "3m" to "3개월",
-    "6m" to "6개월"
+    "6m" to "6개월",
+    "1y" to "1년",
+    "all" to "전체"
 )
+// 백엔드 backend/core/deal_normalizer.py CURRENCY_KRW_RATES 정합 (저장 단위 기준 원화 환산 계수)
+internal val DETAIL_CURRENCY_KRW_RATES: Map<String, Double> = mapOf(
+    "KRW" to 1.0,
+    "USD" to 14.0,
+    "EUR" to 15.2,
+    "GBP" to 17.8,
+    "CNY" to 1.95,
+    "JPY" to 9.3
+)
+
+internal fun estimateKrwEquivalent(price: Long, currency: String?): Long? {
+    if (price <= 0L) return null
+    val norm = currency?.trim()?.uppercase(Locale.US).orEmpty()
+    if (norm.isEmpty() || norm == "KRW") return null
+    val rate = DETAIL_CURRENCY_KRW_RATES[norm] ?: return null
+    return kotlin.math.round(price * rate).toLong().takeIf { it > 0L }
+}
+
+internal fun formatCurrencyUnitLabel(currency: String?): String =
+    when (currency?.trim()?.uppercase(Locale.US)) {
+        "USD" -> "USD ($)"
+        "EUR" -> "EUR (€)"
+        "GBP" -> "GBP (£)"
+        "CNY" -> "CNY (¥)"
+        "JPY" -> "JPY (¥)"
+        else -> "원"
+    }
+
+internal fun formatPriceDeltaAmount(diffVal: Long, currency: String?): String {
+    val absDiff = kotlin.math.abs(diffVal)
+    return if (absDiff == 0L) {
+        when (currency?.trim()?.uppercase(Locale.US)) {
+            "USD" -> "$0"
+            "EUR" -> "€0"
+            "GBP" -> "£0"
+            "CNY", "JPY" -> "¥0"
+            else -> "0원"
+        }
+    } else {
+        formatPrice(absDiff, currency)
+    }
+}
+
+internal fun buildTwoPointDeltaHeadline(
+    prevPrice: Int,
+    currentPrice: Int,
+    currency: String?
+): String {
+    val diff = currentPrice - prevPrice
+    if (diff == 0) return "직전 핫딜과 같은 가격이에요"
+    val diffPct = if (prevPrice > 0) {
+        ((kotlin.math.abs(diff).toFloat() / prevPrice.toFloat()) * 100f).roundToInt()
+    } else {
+        0
+    }
+    val formattedDiff = formatPriceDeltaAmount(diff.toLong(), currency)
+    return if (diff < 0) {
+        "직전 핫딜보다 ${formattedDiff}(-${diffPct}%) 저렴해요"
+    } else {
+        "직전 핫딜보다 ${formattedDiff}(+${diffPct}%) 높아요"
+    }
+}
+
+internal fun buildMultiPointSummaryLine(
+    count: Int,
+    latestPrice: Int,
+    minPrice: Int,
+    maxPrice: Int,
+    avgPrice: Int
+): String {
+    if (maxPrice <= minPrice) {
+        return "최근 ${count}건 모두 동일가 유지"
+    }
+    val vsAvgPct = if (avgPrice > 0) {
+        (((latestPrice - avgPrice).toFloat() / avgPrice.toFloat()) * 100f).roundToInt()
+    } else {
+        0
+    }
+    return when {
+        latestPrice <= minPrice -> {
+            if (vsAvgPct < 0) "과거 핫딜 ${count}건 중 최저가예요 · 평균보다 ${-vsAvgPct}% 저렴"
+            else "과거 핫딜 ${count}건 중 최저가예요"
+        }
+        vsAvgPct < 0 -> "과거 핫딜 ${count}건 중 평균보다 ${-vsAvgPct}% 저렴해요"
+        vsAvgPct > 0 -> "과거 핫딜 ${count}건 중 평균보다 ${vsAvgPct}% 높아요"
+        else -> "과거 핫딜 ${count}건의 평균가 수준이에요"
+    }
+}
 private val DETAIL_DATE_FORMATTER: java.time.format.DateTimeFormatter =
     java.time.format.DateTimeFormatter.ofPattern("yyyy.MM.dd HH:mm", Locale.getDefault())
 private val DETAIL_CLOSED_COLOR_FILTER by lazy {
@@ -279,7 +371,7 @@ private fun DealDetailStatusScaffold(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleLarge
                     )
                 },
                 navigationIcon = {
@@ -511,6 +603,7 @@ fun DealDetailRoute(
     DealDetailScreen(
         deal = deal,
         priceHistory = uiState.priceHistory,
+        isHistoryLoading = uiState.isHistoryLoading,
         mallPrices = pricesList,
         isBookmarked = isBookmarked,
         initialTargetPrice = existingWishlistItem?.targetPrice,
@@ -648,6 +741,7 @@ fun DealDetailRoute(
 fun DealDetailScreen(
     deal: DealItem,
     priceHistory: List<PriceHistoryPoint>,
+    isHistoryLoading: Boolean = false,
     mallPrices: List<MallPrice>,
     isBookmarked: Boolean,
     initialTargetPrice: Int? = null,
@@ -728,6 +822,7 @@ fun DealDetailScreen(
     var voteExpanded by rememberSaveable(deal.id) { mutableStateOf(false) }
     var commentsExpanded by rememberSaveable(deal.id) { mutableStateOf(false) }
     var targetExpanded by rememberSaveable(deal.id) { mutableStateOf(false) }
+    var openTargetAlertDialogSeq by rememberSaveable(deal.id) { mutableIntStateOf(0) }
 
     // 🛡️ 제휴 수수료 고지 BottomSheet 상태 관리
     var showAffiliateSheet by remember { mutableStateOf(false) }
@@ -878,7 +973,7 @@ fun DealDetailScreen(
                     modifier = Modifier.navigationBarsPadding()
                 ) {
                     val detailFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-                    val isLargeDetailFont = detailFontScale >= 1.35f
+                    val isLargeDetailFont = detailFontScale >= 1.3f
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -967,7 +1062,7 @@ fun DealDetailScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleLarge
                     )
                 },
                 navigationIcon = {
@@ -1071,7 +1166,7 @@ fun DealDetailScreen(
                 DetailAccordionSection(
                     title = "가격 추이 · 시세 요약",
                     icon = Icons.AutoMirrored.Filled.ShowChart,
-                    summaryBadge = if (effectiveHistoryCount >= 2) "${effectiveHistoryCount}건" else "이력 부족",
+                    summaryBadge = if (effectiveHistoryCount >= 2) "기록 ${effectiveHistoryCount}건" else "최초 포착 핫딜",
                     expanded = chartExpanded,
                     onToggle = { chartExpanded = !chartExpanded }
                 ) {
@@ -1080,7 +1175,21 @@ fun DealDetailScreen(
                             history = priceHistory,
                             currency = effectiveCurrency,
                             selectedPeriod = selectedPeriod,
-                            onPeriodSelected = onPeriodSelected
+                            onPeriodSelected = onPeriodSelected,
+                            currentDealId = deal.id,
+                            isHistoryLoading = isHistoryLoading,
+                            similarDeals = similarDeals,
+                            onNavigateToDeal = onNavigateToDeal,
+                            initialTargetPrice = initialTargetPrice,
+                            onRequestTargetAlert = if (canShowTargetAlert) {
+                                {
+                                    targetExpanded = true
+                                    openTargetAlertDialogSeq += 1
+                                    scope.launch { listState.animateScrollToItem(4) }
+                                }
+                            } else {
+                                null
+                            }
                         )
                         if (priceHistory.size > 1 || deal.honeyScore > 0) {
                             AIBuyerGuide(
@@ -1179,6 +1288,7 @@ fun DealDetailScreen(
                             titleHint = activeAlertTitleHint,
                             priceHistory = priceHistory,
                             initialTargetPrice = initialTargetPrice,
+                            openDialogTriggerSeq = openTargetAlertDialogSeq,
                             onAlertClick = onTargetPriceAlertRegister
                         )
                     }
@@ -1237,7 +1347,7 @@ private fun DealSummaryPillsRow(
         item(key = "pill_history") {
             SummaryActionPill(
                 icon = Icons.AutoMirrored.Filled.ShowChart,
-                label = "가격 추이 ${historyCount}건",
+                label = if (historyCount >= 2) "가격 추이 ${historyCount}건" else "최초 포착 핫딜",
                 onClick = onHistoryPillClick
             )
         }
@@ -1873,6 +1983,7 @@ private fun PriceAlertRegistrationButton(
     titleHint: String? = null,
     priceHistory: List<PriceHistoryPoint> = emptyList(),
     initialTargetPrice: Int? = null,
+    openDialogTriggerSeq: Int = 0,
     onAlertClick: (Int) -> Unit
 ) {
     if (currentPrice == 0) return
@@ -1891,6 +2002,11 @@ private fun PriceAlertRegistrationButton(
         }
     }
     var showDialog by remember { mutableStateOf(false) }
+    LaunchedEffect(openDialogTriggerSeq) {
+        if (openDialogTriggerSeq > 0) {
+            showDialog = true
+        }
+    }
     var inputPrice by remember(defaultTargetPrice, isSubunitCurrency) {
         mutableStateOf(formatEditableTargetInput(defaultTargetPrice, isSubunitCurrency))
     }
@@ -2011,7 +2127,7 @@ private fun PriceAlertRegistrationButton(
                                     label = {
                                         Text(
                                             text = "역대 최저 ${formatPrice(historyMinPrice.toLong(), currency, titleHint)}",
-                                            fontSize = 11.5.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                     },
@@ -2036,7 +2152,7 @@ private fun PriceAlertRegistrationButton(
                                     label = {
                                         Text(
                                             text = "평균가 ${formatPrice(historyAvgPrice.toLong(), currency, titleHint)}",
-                                            fontSize = 11.5.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             fontWeight = FontWeight.Bold
                                         )
                                     },
@@ -2072,13 +2188,7 @@ private fun PriceAlertRegistrationButton(
                     Spacer(Modifier.height(12.dp))
 
                     val currencyUnitLabel = remember(currency) {
-                        when (currency?.trim()?.uppercase(Locale.US)) {
-                            "USD" -> "USD ($)"
-                            "EUR" -> "EUR (€)"
-                            "CNY" -> "CNY (¥)"
-                            "JPY" -> "JPY (¥)"
-                            else -> "원"
-                        }
+                        formatCurrencyUnitLabel(currency)
                     }
 
                     OutlinedTextField(
@@ -2171,88 +2281,31 @@ private fun PriceHistoryInteractiveCard(
     history: List<PriceHistoryPoint>,
     currency: String = "KRW",
     selectedPeriod: String = "7d",
-    onPeriodSelected: (String) -> Unit
+    onPeriodSelected: (String) -> Unit,
+    currentDealId: Int = -1,
+    isHistoryLoading: Boolean = false,
+    similarDeals: List<DealItem> = emptyList(),
+    onNavigateToDeal: (Int) -> Unit = {},
+    initialTargetPrice: Int? = null,
+    onRequestTargetAlert: (() -> Unit)? = null
 ) {
-    if (history.size <= 1) {
-        val singlePoint = history.firstOrNull()
-        Card(
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "가격 변동 이력 없음",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            letterSpacing = (-0.2).sp
-                        )
-                        androidx.compose.material3.Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant
-                        ) {
-                            Text(
-                                text = if (singlePoint != null) "초기 1건" else "기록 없음",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "아직 비교할 가격 이력이 충분하지 않아요",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodySmall,
-                        lineHeight = 18.sp,
-                        letterSpacing = (-0.1).sp
-                    )
-                }
-                if (singlePoint != null && singlePoint.price > 0) {
-                    Spacer(Modifier.width(12.dp))
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            text = "최초 등록가",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = formatPrice(singlePoint.price.toLong(), currency),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
-            }
-        }
-        return
-    }
+    val validHistory = remember(history) { history.filter { it.price > 0 } }
+    val chartSemantic = LocalInsightDealColors.current
+    val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val isLargeFont = fontScale >= 1.3f
 
     Card(
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            // Header Row (핫딜 가격 변동 + 기간 선택 칩들)
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // 상단 헤더 (항상 표시 + 표본 상태 배지)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -2267,269 +2320,809 @@ private fun PriceHistoryInteractiveCard(
                     modifier = Modifier.semantics { heading() }
                 )
 
-                // 기간 선택 칩들 (7일, 1개월, 3개월, 6개월)
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                val headerBadgeBg = if (validHistory.size >= 2) {
+                    chartSemantic.successContainer
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                }
+                val headerBadgeFg = if (validHistory.size >= 2) {
+                    chartSemantic.onSuccessContainer
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                val headerBadgeLabel = if (validHistory.size >= 2) {
+                    "핫딜 기록 ${validHistory.size}건"
+                } else {
+                    "최초 포착 핫딜"
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = headerBadgeBg
                 ) {
-                    PERIOD_OPTIONS.forEach { (periodKey, label) ->
-                        val isSelected = periodKey == selectedPeriod
-                        val containerColor = if (isSelected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent
-                        val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                        val borderStroke = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    Text(
+                        text = headerBadgeLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = headerBadgeFg,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
 
-                        Box(
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Tab
-                                    selected = isSelected
-                                }
-                                .clickable { onPeriodSelected(periodKey) },
-                            contentAlignment = Alignment.Center
+            // 6종 기간 선택 칩 (7일 / 1개월 / 3개월 / 6개월 / 1년 / 전체) — 1건 이하에서도 항상 전환 가능
+            LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(PERIOD_OPTIONS, key = { it.first }) { (periodKey, label) ->
+                    val isSelected = periodKey == selectedPeriod
+                    val containerColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
+                    val contentColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                    val borderStroke = if (isSelected) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Tab
+                                selected = isSelected
+                            }
+                            .clickable { onPeriodSelected(periodKey) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = containerColor,
+                            contentColor = contentColor,
+                            border = borderStroke,
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
-                            androidx.compose.material3.Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = containerColor,
-                                contentColor = contentColor,
-                                border = borderStroke,
-                                modifier = Modifier.heightIn(min = 32.dp)
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
                             ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                ) {
-                                    Text(
-                                        text = label,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                    )
-                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            if (isHistoryLoading) {
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(999.dp)),
+                    color = MaterialTheme.colorScheme.primary,
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant
+                )
+            }
 
-            run {
-                // [jetpack-compose-performance] 리컴포지션 시 매번 리스트가 재할당되지 않도록 remember로 캐싱
-                val chartPrices = remember(history) { history.map { it.price.toFloat() } }
-                val chartDates = remember(history) { history.map { it.date } }
-                val minPrice = remember(history) { history.minOfOrNull { it.price } ?: 0 }
-                val maxPrice = remember(history) { history.maxOfOrNull { it.price } ?: 0 }
-                val avgPrice = remember(history) {
-                    if (history.isNotEmpty()) history.map { it.price }.average().toInt() else 0
-                }
-                val latestPrice = remember(history) { history.lastOrNull()?.price ?: 0 }
-                val vsAvgPercent = remember(latestPrice, avgPrice) {
-                    if (avgPrice > 0) (((latestPrice - avgPrice).toFloat() / avgPrice) * 100).toInt() else 0
-                }
-
-                val chartSemantic = LocalInsightDealColors.current
-                // 핫구사(Hotgusa) 스타일 핵심 3대 가격 요약 지표 바 (역대 최저가 / 평균 핫딜가 / 최고가)
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "역대 최저가",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = formatPrice(minPrice.toLong(), currency),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = chartSemantic.success
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(28.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "평균 핫딜가",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = formatPrice(avgPrice.toLong(), currency),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(1.dp)
-                                .height(28.dp)
-                                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "기간 최고가",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = formatPrice(maxPrice.toLong(), currency),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = chartSemantic.warning
-                            )
-                        }
-                    }
-                }
-
-                if (maxPrice > minPrice) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    val posFraction = ((latestPrice - minPrice).toFloat() / (maxPrice - minPrice).toFloat()).coerceIn(0f, 1f)
-                    val posPercent = (posFraction * 100f).toInt()
-                    val pinColor = when {
-                        posPercent <= 25 -> chartSemantic.success
-                        posPercent <= 60 -> MaterialTheme.colorScheme.primary
-                        else -> chartSemantic.warning
-                    }
+            when {
+                // ① count <= 1: [최초 포착 핫딜] + 표준 안내 카피 + 유사 핫딜 아카이브 프리뷰 + 원클릭 [목표가 알림 설정] CTA
+                validHistory.size <= 1 -> {
+                    val singlePoint = validHistory.firstOrNull()
                     Surface(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.55f),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "최저가 구간",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = chartSemantic.success
-                                )
-                                Text(
-                                    text = if (posPercent == 0) "현재 역대 최저가 (0%)" else "현재 가격 위치 하위 ${posPercent}%",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = pinColor
-                                )
-                                Text(
-                                    text = "최고가 구간",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = chartSemantic.warning
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer
+                                ) {
+                                    Text(
+                                        text = "최초 포착 핫딜",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                                if (singlePoint != null && singlePoint.date.isNotBlank()) {
+                                    Text(
+                                        text = singlePoint.date,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = chartSemantic.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
-                            Spacer(modifier = Modifier.height(6.dp))
-                            BoxWithConstraints(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(14.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                Box(
+
+                            Text(
+                                text = "아직 비교할 가격 이력이 충분하지 않아요",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                lineHeight = 20.sp
+                            )
+                            Text(
+                                text = "동일 상품의 핫딜이 2건 이상 쌓이면 가격 추이를 비교해 드려요. 위 기간 탭을 넓혀 과거 기록을 확인해 볼 수 있어요.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                lineHeight = 18.sp
+                            )
+
+                            if (singlePoint != null && singlePoint.price > 0) {
+                                val singleSource = remember(singlePoint) {
+                                    formatHistoryPointSource(singlePoint.siteName, singlePoint.shopName, singlePoint.platform)
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "현재 포착 가격",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = chartSemantic.textMuted
+                                            )
+                                            if (!singleSource.isNullOrBlank()) {
+                                                Text(
+                                                    text = singleSource,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = formatPrice(singlePoint.price.toLong(), singlePoint.currency ?: currency),
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 기존 similarDeals 기반 과거·유사 핫딜 아카이브 프리뷰 (최대 3건)
+                            val previewDeals = remember(similarDeals) { similarDeals.take(3) }
+                            if (previewDeals.isNotEmpty()) {
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                Text(
+                                    text = "비슷한 상품 최근 핫딜 참고",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    previewDeals.forEach { simDeal ->
+                                        @Suppress("USELESS_CAST")
+                                        val simRawTitle = (simDeal.title as String?) ?: ""
+                                        @Suppress("USELESS_CAST")
+                                        val simSiteName = (simDeal.siteName as String?) ?: ""
+                                        @Suppress("USELESS_CAST")
+                                        val simCurrency = (simDeal.currency as String?)?.ifBlank { "KRW" } ?: "KRW"
+                                        val simResolved = remember(simDeal.id, simRawTitle, simDeal.shopName) {
+                                            resolveShopBadgeAndCleanTitle(
+                                                rawTitle = simRawTitle,
+                                                shopName = simDeal.shopName,
+                                                ecommerceUrl = null
+                                            )
+                                        }
+                                        val simTime = rememberRelativeTime(simDeal.createdAt)
+                                        val simBadge = simResolved.shopBadge?.takeIf { it.isNotBlank() }
+                                            ?: simSiteName.takeIf { it.isNotBlank() }
+                                            ?: "핫딜"
+                                        Surface(
+                                            shape = RoundedCornerShape(10.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .clickable { onNavigateToDeal(simDeal.id) }
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                ) {
+                                                    Text(
+                                                        text = simResolved.cleanTitle.ifBlank { simRawTitle.ifBlank { "관련 핫딜" } },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = listOfNotNull(simBadge, simTime.takeIf { it.isNotBlank() }).joinToString(" · "),
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = chartSemantic.textMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                Spacer(Modifier.width(10.dp))
+                                                Text(
+                                                    text = formatPrice(simDeal.price, simCurrency, simResolved.cleanTitle),
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    ),
+                                                    color = chartSemantic.priceAccent,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 원클릭 [목표가 알림 설정] CTA
+                            if (onRequestTargetAlert != null) {
+                                val isTargetAlreadySet = initialTargetPrice != null && initialTargetPrice > 0
+                                Button(
+                                    onClick = onRequestTargetAlert,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
-                                        .background(
-                                            brush = Brush.horizontalGradient(
-                                                colors = listOf(
-                                                    chartSemantic.success,
-                                                    MaterialTheme.colorScheme.primary,
-                                                    chartSemantic.warning
-                                                )
-                                            ),
-                                            shape = RoundedCornerShape(999.dp)
-                                        )
-                                )
-                                val offsetDp = (maxWidth - 12.dp) * posFraction
-                                Box(
-                                    modifier = Modifier
-                                        .offset(x = offsetDp)
-                                        .size(12.dp)
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(pinColor)
-                                        .then(
-                                            Modifier.padding(0.dp)
-                                        )
-                                )
+                                        .heightIn(min = 48.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary
+                                    )
+                                ) {
+                                    Icon(
+                                        imageVector = if (isTargetAlreadySet) Icons.Default.CheckCircle else Icons.Default.Notifications,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isTargetAlreadySet) {
+                                            "목표가 알림 설정됨 (${formatPrice(initialTargetPrice!!.toLong(), currency)})"
+                                        } else {
+                                            "목표가 알림 설정"
+                                        },
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // 현재가 위치 한줄 인사이트 배지 (이모지 대신 시맨틱 컬러 도트 인디케이터 적용)
-                val insightBadgeText = remember(latestPrice, minPrice, vsAvgPercent, history.size) {
-                    when {
-                        latestPrice <= minPrice && maxPrice > minPrice ->
-                            if (vsAvgPercent < 0) "최근 ${history.size}건 중 가장 낮은 가격이에요 · 평균보다 ${-vsAvgPercent}% 저렴"
-                            else "최근 ${history.size}건 중 가장 낮은 가격이에요"
-                        vsAvgPercent < 0 ->
-                            "평균가보다 ${-vsAvgPercent}% 저렴해요 (${history.size}건 기준)"
-                        vsAvgPercent > 0 ->
-                            "평균가보다 ${vsAvgPercent}% 높아요 (${history.size}건 기준)"
-                        else ->
-                            "최근 ${history.size}건 가격이 일정하게 유지되고 있어요"
+                // ② count == 2: 빈약한 점 2개 차트 대신 직전 핫딜 대비 증감 비교 카드 + 2건 타임라인 리스트
+                validHistory.size == 2 -> {
+                    val prevPoint = validHistory[0]
+                    val currPoint = validHistory[1]
+                    val diff = currPoint.price - prevPoint.price
+                    val deltaHeadline = remember(prevPoint.price, currPoint.price, currency) {
+                        buildTwoPointDeltaHeadline(prevPoint.price, currPoint.price, currency)
                     }
+                    val accentColor = when {
+                        diff < 0 -> chartSemantic.success
+                        diff > 0 -> chartSemantic.warning
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    val containerBg = when {
+                        diff < 0 -> chartSemantic.successContainer.copy(alpha = 0.65f)
+                        diff > 0 -> chartSemantic.warningContainer.copy(alpha = 0.65f)
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                    val containerFg = when {
+                        diff < 0 -> chartSemantic.onSuccessContainer
+                        diff > 0 -> chartSemantic.onWarningContainer
+                        else -> MaterialTheme.colorScheme.onSurface
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = containerBg,
+                        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                                Text(
+                                    text = deltaHeadline,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = containerFg,
+                                    lineHeight = 20.sp
+                                )
+                            }
+
+                            if (isLargeFont) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    TwoPointComparisonTile(
+                                        label = "직전 핫딜 (${prevPoint.date})",
+                                        priceText = formatPrice(prevPoint.price.toLong(), prevPoint.currency ?: currency),
+                                        highlight = false,
+                                        accentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    TwoPointComparisonTile(
+                                        label = "최근 핫딜 (${currPoint.date})",
+                                        priceText = formatPrice(currPoint.price.toLong(), currPoint.currency ?: currency),
+                                        highlight = true,
+                                        accentColor = accentColor,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    TwoPointComparisonTile(
+                                        label = "직전 핫딜",
+                                        priceText = formatPrice(prevPoint.price.toLong(), prevPoint.currency ?: currency),
+                                        highlight = false,
+                                        accentColor = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = null,
+                                        tint = chartSemantic.textMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    TwoPointComparisonTile(
+                                        label = "최근 핫딜",
+                                        priceText = formatPrice(currPoint.price.toLong(), currPoint.currency ?: currency),
+                                        highlight = true,
+                                        accentColor = accentColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    PriceHistoryTimelineList(
+                        history = validHistory,
+                        currency = currency,
+                        minPrice = minOf(prevPoint.price, currPoint.price),
+                        hasVariance = prevPoint.price != currPoint.price,
+                        currentDealId = currentDealId,
+                        onNavigateToDeal = onNavigateToDeal
+                    )
                 }
-                val isFavorablePrice = latestPrice <= minPrice || vsAvgPercent < 0
-                val badgeAccentColor = if (isFavorablePrice) chartSemantic.success else MaterialTheme.colorScheme.primary
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+
+                // ③ count >= 3: 3구간 포지션 게이지 + 1줄 요약 + 개선된 PriceChart + 과거 핫딜 타임라인
+                else -> {
+                    val chartPrices = remember(validHistory) { validHistory.map { it.price.toFloat() } }
+                    val chartDates = remember(validHistory) { validHistory.map { it.date } }
+                    val chartSources = remember(validHistory) {
+                        validHistory.map { pt -> formatHistoryPointSource(pt.siteName, pt.shopName, pt.platform) }
+                    }
+                    val minPrice = remember(validHistory) { validHistory.minOf { it.price } }
+                    val maxPrice = remember(validHistory) { validHistory.maxOf { it.price } }
+                    val avgPrice = remember(validHistory) { validHistory.map { it.price }.average().roundToInt() }
+                    val latestPrice = remember(validHistory) { validHistory.last().price }
+                    val hasVariance = maxPrice > minPrice
+
+                    // 핵심 3대 요약 지표 바 (역대 최저가 / 평균 핫딜가 / 기간 최고가)
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "역대 최저가",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatPrice(minPrice.toLong(), currency),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = chartSemantic.success,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(28.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "평균 핫딜가",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatPrice(avgPrice.toLong(), currency),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(28.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                            )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "기간 최고가",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = formatPrice(maxPrice.toLong(), currency),
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = chartSemantic.warning,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // 3구간 포지션 게이지 (역대가 근접 / 평균 핫딜가 / 다소 높음)
+                    if (hasVariance) {
+                        PricePositionGauge(
+                            currentPrice = latestPrice,
+                            minPrice = minPrice,
+                            avgPrice = avgPrice,
+                            maxPrice = maxPrice,
+                            currency = currency
+                        )
+                    }
+
+                    // 1줄 요약 (수평선일 때는 "최근 N건 모두 동일가 유지" 정직 표시)
+                    val summaryLine = remember(validHistory.size, latestPrice, minPrice, maxPrice, avgPrice) {
+                        buildMultiPointSummaryLine(
+                            count = validHistory.size,
+                            latestPrice = latestPrice,
+                            minPrice = minPrice,
+                            maxPrice = maxPrice,
+                            avgPrice = avgPrice
+                        )
+                    }
+                    val isFavorablePrice = hasVariance && (latestPrice <= minPrice || latestPrice < avgPrice)
+                    val badgeAccentColor = when {
+                        !hasVariance -> chartSemantic.textMuted
+                        isFavorablePrice -> chartSemantic.success
+                        latestPrice > avgPrice -> chartSemantic.warning
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(badgeAccentColor)
+                        )
+                        Text(
+                            text = summaryLine,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeAccentColor,
+                            letterSpacing = (-0.2).sp
+                        )
+                    }
+
+                    // 고도화된 PriceChart (Y축 눈금 + 마커 강조 + 탭 출처 툴팁)
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
-                            .background(badgeAccentColor, RoundedCornerShape(4.dp))
-                    )
+                            .fillMaxWidth()
+                            .height(225.dp)
+                    ) {
+                        PriceChart(
+                            prices = chartPrices,
+                            dates = chartDates,
+                            modifier = Modifier.fillMaxSize(),
+                            currency = currency,
+                            sources = chartSources
+                        )
+                    }
+
                     Text(
-                        text = insightBadgeText,
+                        text = "포인트를 탭하거나 좌우로 움직여 날짜·출처별 가격을 확인해 보세요",
                         style = MaterialTheme.typography.labelMedium,
+                        color = chartSemantic.textMuted,
+                        letterSpacing = (-0.1).sp
+                    )
+
+                    // 과거 핫딜 타임라인 리스트
+                    PriceHistoryTimelineList(
+                        history = validHistory,
+                        currency = currency,
+                        minPrice = minPrice,
+                        hasVariance = hasVariance,
+                        currentDealId = currentDealId,
+                        onNavigateToDeal = onNavigateToDeal
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TwoPointComparisonTile(
+    label: String,
+    priceText: String,
+    highlight: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = if (highlight) 0.95f else 0.72f),
+        border = BorderStroke(
+            width = if (highlight) 1.2.dp else 1.dp,
+            color = if (highlight) accentColor.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+        ),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = LocalInsightDealColors.current.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = priceText,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                    fontWeight = FontWeight.ExtraBold
+                ),
+                color = if (highlight) accentColor else MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun PriceHistoryTimelineList(
+    history: List<PriceHistoryPoint>,
+    currency: String,
+    minPrice: Int,
+    hasVariance: Boolean,
+    currentDealId: Int,
+    onNavigateToDeal: (Int) -> Unit
+) {
+    if (history.isEmpty()) return
+    val semantic = LocalInsightDealColors.current
+    var showAll by remember(history) { mutableStateOf(false) }
+
+    // 최신순 표시를 위해 역순 인덱스 리스트 구성 (직전 기록 대비 증감 계산 유지)
+    val reversedIndices = remember(history) { history.indices.reversed().toList() }
+    val visibleIndices = if (showAll || reversedIndices.size <= 5) reversedIndices else reversedIndices.take(5)
+
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "과거 핫딜 타임라인",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            visibleIndices.forEachIndexed { displayOrder, originalIdx ->
+                val point = history[originalIdx]
+                val prevPoint = history.getOrNull(originalIdx - 1)
+                val diff = if (prevPoint != null && prevPoint.price > 0) point.price - prevPoint.price else 0
+                val isMin = hasVariance && point.price == minPrice
+                val isLatest = originalIdx == history.lastIndex
+                val pointCurrency = point.currency?.takeIf { it.isNotBlank() } ?: currency
+                val sourceLabel = remember(point) {
+                    formatHistoryPointSource(point.siteName, point.shopName, point.platform)
+                }
+                val linkedDealId = point.dealId?.takeIf { it > 0 && it != currentDealId }
+
+                if (displayOrder > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .then(
+                            if (linkedDealId != null) {
+                                Modifier.clickable { onNavigateToDeal(linkedDealId) }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    when {
+                                        isMin -> semantic.success
+                                        isLatest -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.outline
+                                    }
+                                )
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = point.date.ifBlank { "기록" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1
+                                )
+                                if (isMin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = semantic.successContainer
+                                    ) {
+                                        Text(
+                                            text = "최저",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = semantic.onSuccessContainer,
+                                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            if (!sourceLabel.isNullOrBlank()) {
+                                Text(
+                                    text = sourceLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = semantic.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            text = formatPrice(point.price.toLong(), pointCurrency),
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isMin) semantic.success else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
+                        )
+                        if (diff != 0) {
+                            val sign = if (diff > 0) "+" else "-"
+                            Text(
+                                text = "$sign${formatPriceDeltaAmount(diff.toLong(), pointCurrency)}",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                color = if (diff < 0) semantic.success else semantic.warning,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (reversedIndices.size > 5) {
+                TextButton(
+                    onClick = { showAll = !showAll },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                ) {
+                    Text(
+                        text = if (showAll) "타임라인 접기" else "과거 기록 전체 보기 (${reversedIndices.size}건)",
+                        style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
-                        color = badgeAccentColor,
-                        letterSpacing = (-0.2).sp
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                Box(modifier = Modifier.fillMaxWidth().height(210.dp)) {
-                    PriceChart(
-                        prices = chartPrices,
-                        dates = chartDates,
-                        modifier = Modifier.fillMaxSize(),
-                        currency = currency
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "차트를 좌우로 움직여 날짜별 가격을 확인해 보세요",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = LocalInsightDealColors.current.textMuted,
-                    letterSpacing = (-0.1).sp
-                )
             }
         }
     }
@@ -2548,7 +3141,10 @@ private fun AIBuyerGuide(
     val currency = remember(currencyOverride, deal.currency) { currencyOverride ?: deal.currency }
     val minPrice = remember(validHistory, currentPrice) { validHistory.minOfOrNull { it.price } ?: currentPrice }
     val maxPrice = remember(validHistory, currentPrice) { validHistory.maxOfOrNull { it.price } ?: currentPrice }
-    val isRecordLow = remember(currentPrice, minPrice, validHistory) { currentPrice <= minPrice && validHistory.size > 1 }
+    val isFlatHistory = remember(validHistory, minPrice, maxPrice) { validHistory.size >= 2 && maxPrice <= minPrice }
+    val isRecordLow = remember(currentPrice, minPrice, maxPrice, validHistory) {
+        validHistory.size >= 2 && maxPrice > minPrice && currentPrice <= minPrice
+    }
 
     val isGoodDeal = deal.honeyScore >= 100
 
@@ -2577,21 +3173,9 @@ private fun AIBuyerGuide(
         }
     }
 
-    // 통화별 가격 차이 포매팅 헬퍼 함수 (USD/EUR/CNY 센트 단위 및 JPY/KRW 모두 formatPrice로 일원화)
+    // 통화별 가격 차이 포매팅 헬퍼 함수 (USD/EUR/GBP/CNY 센트·펜스 단위 및 JPY/KRW 모두 일원화)
     val formatDiff = remember(currency) {
-        { diffVal: Int ->
-            val absDiff = kotlin.math.abs(diffVal.toLong())
-            if (absDiff == 0L) {
-                when (currency.trim().uppercase(Locale.US)) {
-                    "USD" -> "$0"
-                    "EUR" -> "€0"
-                    "CNY", "JPY" -> "¥0"
-                    else -> "0원"
-                }
-            } else {
-                formatPrice(absDiff, currency)
-            }
-        }
+        { diffVal: Int -> formatPriceDeltaAmount(diffVal.toLong(), currency) }
     }
 
     Card(
@@ -2634,7 +3218,7 @@ private fun AIBuyerGuide(
                     )
                     Text(
                         text = if (isRecordLow || isGoodDeal) "지금 구매하기 좋은 가격이에요" else "목표가 알림 설정을 추천해요",
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (isRecordLow || isGoodDeal) guideSemantic.success else guideSemantic.textMuted,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = (-0.2).sp
@@ -2668,6 +3252,22 @@ private fun AIBuyerGuide(
                 }
                 Text(
                     text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
+                    lineHeight = 22.sp,
+                    letterSpacing = (-0.2).sp
+                )
+            } else if (isFlatHistory) {
+                Text(
+                    text = "동일한 핫딜가가 유지되고 있어요",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-0.3).sp
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "최근 ${validHistory.size}건 모두 같은 가격(${formatPrice(minPrice.toLong(), currency)})으로 유지되고 있어요. 더 낮은 특가가 올라오면 바로 받을 수 있게 목표가 알림을 설정해 보세요.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (isDark) Color(0xFFCBD5E1) else Color(0xFF334155),
                     lineHeight = 22.sp,
@@ -3018,20 +3618,24 @@ fun DealHeader(
                 if (hideShipping) {
                     null
                 } else {
-                    val trimmed = decodeHtmlEntities(deal.shippingFee).trim().ifEmpty { "정보 없음" }
-                    val compactShip = trimmed.replace(Regex("\\s+"), "")
-                    val isNoiseShipping = trimmed.contains(Regex("(평생|선착순|적립|증정|무제한|약정|할부)")) ||
-                        trimmed.matches(Regex("^\\d+(?:개월|년|일)$"))
-                    when {
-                        isNoiseShipping -> "확인 필요"
-                        compactShip == "유클무료" -> "무료 (유클)"
-                        compactShip == "스클무료" -> "무료 (스클)"
-                        trimmed == "정보 없음" || trimmed == "배송비 확인 필요" -> "확인 필요"
-                        trimmed == "0" || trimmed == "0원" || trimmed == "무배" || trimmed == "무료" || trimmed == "무료배송" -> "무료"
-                        trimmed.matches(SHIPPING_ZERO_SLASH_REGEX) -> trimmed.replace(SHIPPING_ZERO_PREFIX_REGEX, "무료 ")
-                        trimmed == "유료" || trimmed == "유료배송" -> "유료"
-                        trimmed.matches(SHIPPING_NUMERIC_REGEX) -> "${trimmed}원"
-                        else -> trimmed.replace("무료배송", "무료").replace("유료배송", "유료")
+                    val sanitized = formatDisplayShippingFee(deal.shippingFee)
+                    if (sanitized == null) {
+                        null
+                    } else {
+                        val compactShip = sanitized.replace(Regex("\\s+"), "")
+                        val isNoiseShipping = sanitized.contains(Regex("(평생|선착순|적립|증정|무제한|약정|할부)")) ||
+                            sanitized.matches(Regex("^\\d+(?:개월|년|일)$"))
+                        when {
+                            isNoiseShipping -> null
+                            compactShip == "유클무료" -> "무료 (유클)"
+                            compactShip == "스클무료" -> "무료 (스클)"
+                            sanitized == "배송비 확인 필요" -> null
+                            sanitized == "0" || sanitized == "0원" || sanitized == "무배" || sanitized == "무료" || sanitized == "무료배송" -> "무료"
+                            sanitized.matches(SHIPPING_ZERO_SLASH_REGEX) -> sanitized.replace(SHIPPING_ZERO_PREFIX_REGEX, "무료 ")
+                            sanitized == "유료" || sanitized == "유료배송" -> "유료"
+                            sanitized.matches(SHIPPING_NUMERIC_REGEX) -> "${sanitized}원"
+                            else -> sanitized.replace("무료배송", "무료").replace("유료배송", "유료")
+                        }
                     }
                 }
             }
@@ -3082,7 +3686,11 @@ fun DealHeader(
                             siteNameLower.contains("펨코") ||
                             siteNameLower.contains("에펨코리아") ||
                             siteNameLower.contains("빠삭") ||
-                            siteNameLower.contains("클리앙")
+                            siteNameLower.contains("클리앙") ||
+                            siteNameLower.contains("딜바다") ||
+                            siteNameLower.contains("어미새") ||
+                            siteNameLower.contains("쿨엔조이") ||
+                            siteNameLower.contains("아카라이브")
                         val (bgColor, textColor) = if (isKnownCommunity) {
                             primaryContainer to onPrimaryContainer
                         } else {
@@ -3236,6 +3844,25 @@ fun DealHeader(
                 }
             }
 
+            val estimatedForeignKrw = remember(effectivePrice, effectiveCurrency, isClosed, isFreeDeal) {
+                if (!isClosed && !isFreeDeal) {
+                    estimateKrwEquivalent(effectivePrice, effectiveCurrency)
+                } else {
+                    null
+                }
+            }
+            if (estimatedForeignKrw != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "약 ${formatPrice(estimatedForeignKrw, "KRW")} (참고 환율 기준)",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = PriceTextStyle.fontFeatureSettings,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = semantic.textMuted
+                )
+            }
+
             if (
                 !isClosed &&
                 !isFreeDeal &&
@@ -3355,7 +3982,8 @@ fun DealHeader(
                         ) {
                             Text(
                                 text = detailUnitPriceBadge.label,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = semantic.onInfoContainer,
                                 style = PriceTextStyle,
@@ -3384,7 +4012,8 @@ fun DealHeader(
                         ) {
                             Text(
                                 text = detailPaymentCondBadge,
-                                fontSize = 11.sp,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = semantic.onWarningContainer,
                                 maxLines = 1,
@@ -3636,7 +4265,7 @@ fun DealHeader(
                             continue
                         }
                         if (inFxWidget) {
-                            if (ln.matches(Regex("^(?:\\d+(?:\\.\\d+)?|USD|EUR|JPY|CNY)$", RegexOption.IGNORE_CASE))) continue
+                            if (ln.matches(Regex("^(?:\\d+(?:\\.\\d+)?|USD|EUR|GBP|JPY|CNY)$", RegexOption.IGNORE_CASE))) continue
                             inFxWidget = false
                         }
                         if (ln.matches(Regex("^[\\-=*_~.,:;()\\[\\]/\\\\]+$"))) continue
@@ -4561,9 +5190,8 @@ private fun SimilarDealsSection(
                     formatPrice(item.price, safeCurrency, cleanTitle)
                 }
                 val shippingText = remember(item.id, item.shippingFee) {
-                    item.shippingFee
-                        ?.let { decodeHtmlEntities(it).trim() }
-                        ?.takeIf { it.isNotEmpty() && it != "정보 없음" && it != "배송비 확인 필요" }
+                    formatDisplayShippingFee(item.shippingFee)
+                        ?.takeIf { it != "배송비 확인 필요" }
                 }
                 val relativeTime = rememberRelativeTime(item.createdAt)
                 val rawImageUrl = item.imageUrl?.takeIf { it.isNotBlank() }
@@ -4646,7 +5274,8 @@ private fun SimilarDealsSection(
                                 ) {
                                     Text(
                                         text = badgeText,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                                         maxLines = 1,
@@ -4657,7 +5286,8 @@ private fun SimilarDealsSection(
                                 if (relativeTime.isNotEmpty()) {
                                     Text(
                                         text = relativeTime,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         color = semantic.textMuted,
                                         maxLines = 1
                                     )
@@ -4666,9 +5296,9 @@ private fun SimilarDealsSection(
 
                             Text(
                                 text = cleanTitle.ifBlank { "관련 핫딜" },
-                                fontSize = 12.5.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                lineHeight = 16.sp,
+                                lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
@@ -4683,6 +5313,7 @@ private fun SimilarDealsSection(
                                     text = priceText,
                                     style = PriceTextStyle.copy(
                                         fontSize = 13.5.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.ExtraBold
                                     ),
                                     color = if (item.price > 0L || priceText == "무료") semantic.priceAccent else semantic.textMuted,
@@ -4693,7 +5324,8 @@ private fun SimilarDealsSection(
                                 if (shippingText != null) {
                                     Text(
                                         text = shippingText,
-                                        fontSize = 10.sp,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         color = semantic.textMuted,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

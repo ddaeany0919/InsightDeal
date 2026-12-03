@@ -226,7 +226,14 @@ fun CommunityPostDetailScreen(
         modifier = Modifier.fillMaxSize().imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text("게시글", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                title = {
+                    Text(
+                        text = "게시글",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                },
                 navigationIcon = {
                     A11yIconButton(
                         onClick = {
@@ -268,6 +275,7 @@ fun CommunityPostDetailScreen(
                             Text(
                                 text = if (editingCommentId != null) "댓글 수정 중..." else "↳ $replyingToNickname 님에게 답글 작성 중...",
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 color = MaterialTheme.colorScheme.secondary,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -280,7 +288,7 @@ fun CommunityPostDetailScreen(
                                 },
                                 contentDescription = "답글 취소"
                             ) {
-                                Text("✕", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("✕", fontSize = 14.sp, lineHeight = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -304,7 +312,8 @@ fun CommunityPostDetailScreen(
                                 Text(
                                     text = "조언이나 피드백을 남겨주세요...",
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontSize = 13.sp
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp
                                 )
                             }
                             androidx.compose.foundation.text.BasicTextField(
@@ -312,6 +321,7 @@ fun CommunityPostDetailScreen(
                                 onValueChange = { commentText = it },
                                 textStyle = androidx.compose.ui.text.TextStyle(
                                     fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     color = MaterialTheme.colorScheme.onSurface
                                 ),
                                 cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.primary),
@@ -405,6 +415,7 @@ fun CommunityPostDetailScreen(
                                     Text(
                                         text = currentPost.nickname ?: "익명",
                                         fontSize = 13.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -417,8 +428,11 @@ fun CommunityPostDetailScreen(
                                             Text(
                                                 text = "해결됨",
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.SemiBold,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold
+                                                ),
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
@@ -431,7 +445,8 @@ fun CommunityPostDetailScreen(
                                 ) {
                                     Text(
                                         text = formatRelativeTime(currentPost.createdAt),
-                                        fontSize = 11.sp,
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 15.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -444,7 +459,8 @@ fun CommunityPostDetailScreen(
                                         Spacer(modifier = Modifier.width(2.dp))
                                         Text(
                                             text = "${currentPost.viewCount}",
-                                            fontSize = 11.sp,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 15.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
@@ -547,7 +563,8 @@ fun CommunityPostDetailScreen(
                                             ) {
                                                 Text(
                                                     text = deal.siteName,
-                                                    fontSize = 10.sp,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -557,6 +574,7 @@ fun CommunityPostDetailScreen(
                                                 Text(
                                                     text = "${deal.discountRate}% 할인",
                                                     fontSize = 12.sp,
+                                                    lineHeight = 16.sp,
                                                     fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.secondary
                                                 )
@@ -566,6 +584,7 @@ fun CommunityPostDetailScreen(
                                         Text(
                                             text = cleanDealTitle,
                                             fontSize = 14.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             maxLines = 2,
@@ -575,6 +594,7 @@ fun CommunityPostDetailScreen(
                                         Text(
                                             text = com.ddaeany0919.insightdeal.presentation.formatPrice(deal.price, deal.currency, cleanDealTitle),
                                             fontSize = 15.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -610,6 +630,7 @@ fun CommunityPostDetailScreen(
                         Text(
                             text = "댓글 ${currentPost.comments?.size ?: 0}",
                             fontSize = 15.sp,
+                            lineHeight = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onBackground
                         )
@@ -635,6 +656,7 @@ fun CommunityPostDetailScreen(
                                 Text(
                                     text = "아직 등록된 댓글이 없습니다.",
                                     fontSize = 13.sp,
+                                    lineHeight = 18.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Medium
                                 )
@@ -688,7 +710,8 @@ fun CommunityPostDetailScreen(
                                             Text(
                                                 text = comment.nickname.take(1).uppercase(),
                                                 color = if (comment.isAccepted) semanticColors.onWarningContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
+                                                lineHeight = 14.sp,
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -696,6 +719,7 @@ fun CommunityPostDetailScreen(
                                         Text(
                                             text = comment.nickname,
                                             fontSize = 13.sp,
+                                            lineHeight = 18.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
@@ -709,9 +733,10 @@ fun CommunityPostDetailScreen(
                                                 Text(
                                                     text = "채택됨",
                                                     color = semanticColors.onWarningContainer,
-                                                    fontSize = 9.sp,
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 15.sp,
                                                     fontWeight = FontWeight.ExtraBold,
-                                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                 )
                                             }
                                         }
@@ -720,7 +745,8 @@ fun CommunityPostDetailScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             text = formatRelativeTime(comment.createdAt),
-                                            fontSize = 10.sp,
+                                            fontSize = 11.sp,
+                                            lineHeight = 15.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         if (currentUserId.isNotBlank() && comment.userId == currentUserId) {
@@ -738,7 +764,8 @@ fun CommunityPostDetailScreen(
                                             ) {
                                                 Text(
                                                     text = "수정",
-                                                    fontSize = 11.sp,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 15.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -753,7 +780,8 @@ fun CommunityPostDetailScreen(
                                             ) {
                                                 Text(
                                                     text = "삭제",
-                                                    fontSize = 11.sp,
+                                                    fontSize = 11.5.sp,
+                                                    lineHeight = 15.sp,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
                                             }
@@ -771,7 +799,8 @@ fun CommunityPostDetailScreen(
                                         ) {
                                             Text(
                                                 text = "답글달기",
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 15.sp,
                                                 color = MaterialTheme.colorScheme.secondary,
                                                 fontWeight = FontWeight.Bold
                                             )
@@ -813,7 +842,8 @@ fun CommunityPostDetailScreen(
                                             )
                                             Text(
                                                 text = "핫딜 링크 바로가기",
-                                                fontSize = 11.sp,
+                                                fontSize = 11.5.sp,
+                                                lineHeight = 15.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.secondary
                                             )
@@ -838,7 +868,7 @@ fun CommunityPostDetailScreen(
                                             },
                                             colors = ButtonDefaults.textButtonColors(contentColor = semanticColors.warning)
                                         ) {
-                                            Text("답변 채택하기", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                            Text("답변 채택하기", fontSize = 11.5.sp, lineHeight = 15.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -892,15 +922,13 @@ fun ShouldIBuyDetailVotePanel(
             ) {
                 Text(
                     text = "구매 투표",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = if (totalVotes > 0) "${totalVotes}명 참여" else "투표 참여 전",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
                 )
             }
 
@@ -916,13 +944,15 @@ fun ShouldIBuyDetailVotePanel(
                         text = "살까 ${"%.0f".format(buyRatio * 100)}% (${post.bountyPoints})",
                         fontWeight = FontWeight.SemiBold,
                         color = if (buyRatio >= skipRatio) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp
                     )
                     Text(
                         text = "말까 ${"%.0f".format(skipRatio * 100)}% (${post.likeCount})",
                         fontWeight = FontWeight.SemiBold,
                         color = if (skipRatio > buyRatio) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontSize = 11.sp
+                        fontSize = 11.5.sp,
+                        lineHeight = 15.sp
                     )
                 }
                 Spacer(modifier = Modifier.height(6.dp))

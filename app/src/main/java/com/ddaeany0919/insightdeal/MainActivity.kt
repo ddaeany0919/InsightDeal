@@ -184,6 +184,107 @@ class MainActivity : FragmentActivity() {
             }
             var correctPin by remember { mutableStateOf(prefs?.getString("app_lock_pin", "") ?: "") }
             var isLocked by remember { mutableStateOf(false) }
+            var isBiometricOnlyLock by remember { mutableStateOf(false) }
+            var biometricPromptInFlight by remember { mutableStateOf(false) }
+            var biometricLockMessage by remember { mutableStateOf("등록된 생체 인증으로 앱 잠금을 해제해 주세요.") }
+
+            val launchBiometricUnlock: (android.content.SharedPreferences, String) -> Unit = { activePrefs, savedPin ->
+                if (!biometricPromptInFlight) {
+                    val hasPinFallback = savedPin.isNotBlank()
+                    val biometricManager = androidx.biometric.BiometricManager.from(this@MainActivity)
+                    val authenticators = if (!hasPinFallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
+                            androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                    } else {
+                        androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
+                    }
+
+                    if (biometricManager.canAuthenticate(authenticators) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
+                        isLocked = true
+                        isBiometricOnlyLock = !hasPinFallback
+                        biometricPromptInFlight = true
+                        val executor = androidx.core.content.ContextCompat.getMainExecutor(this@MainActivity)
+                        val biometricPrompt = androidx.biometric.BiometricPrompt(
+                            this@MainActivity,
+                            executor,
+                            object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
+                                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                                    super.onAuthenticationError(errorCode, errString)
+                                    biometricPromptInFlight = false
+                                    if (hasPinFallback) {
+                                        isBiometricOnlyLock = false
+                                        android.widget.Toast.makeText(
+                                            this@MainActivity,
+                                            "생체 인증에 실패했어요. PIN 번호를 입력해 주세요.",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        val isUnrecoverableError =
+                                            errorCode == androidx.biometric.BiometricPrompt.ERROR_NO_BIOMETRICS ||
+                                                errorCode == androidx.biometric.BiometricPrompt.ERROR_HW_NOT_PRESENT ||
+                                                errorCode == androidx.biometric.BiometricPrompt.ERROR_HW_UNAVAILABLE ||
+                                                errorCode == androidx.biometric.BiometricPrompt.ERROR_NO_DEVICE_CREDENTIAL ||
+                                                errorCode == androidx.biometric.BiometricPrompt.ERROR_LOCKOUT_PERMANENT
+                                        if (isUnrecoverableError) {
+                                            activePrefs.edit().putBoolean("biometric_lock_enabled", false).apply()
+                                            isLocked = false
+                                            isBiometricOnlyLock = false
+                                            android.widget.Toast.makeText(
+                                                this@MainActivity,
+                                                "생체 인증을 사용할 수 없고 설정된 PIN이 없어 잠금을 안전 해제했어요.",
+                                                android.widget.Toast.LENGTH_LONG
+                                            ).show()
+                                        } else {
+                                            isBiometricOnlyLock = true
+                                            biometricLockMessage = "생체 인증이 취소되었거나 실패했어요. 다시 시도해 주세요."
+                                        }
+                                    }
+                                }
+
+                                override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
+                                    super.onAuthenticationSucceeded(result)
+                                    biometricPromptInFlight = false
+                                    isLocked = false
+                                    isBiometricOnlyLock = false
+                                }
+                            }
+                        )
+
+                        val promptBuilder = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
+                            .setTitle("앱 보안 잠금 해제")
+                            .setAllowedAuthenticators(authenticators)
+
+                        if (hasPinFallback) {
+                            promptBuilder
+                                .setSubtitle("지문 센서에 터치하거나 취소하여 PIN 번호로 해제하세요.")
+                                .setNegativeButtonText("PIN 번호 입력")
+                        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            promptBuilder
+                                .setSubtitle("생체 인증 또는 기기 화면 잠금으로 해제하세요.")
+                        } else {
+                            promptBuilder
+                                .setSubtitle("등록된 생체 인증으로 앱 잠금을 해제하세요.")
+                                .setNegativeButtonText("닫기")
+                        }
+
+                        biometricPrompt.authenticate(promptBuilder.build())
+                    } else if (hasPinFallback) {
+                        // 하드웨어 미지원 등으로 생체 인증이 불가능할 경우 저장된 PIN 잠금으로 안전 폴백
+                        isLocked = true
+                        isBiometricOnlyLock = false
+                    } else {
+                        // 저장된 PIN도 없고 생체 인증도 불가능한 경우 영구 잠금 방지를 위해 안전 해제
+                        activePrefs.edit().putBoolean("biometric_lock_enabled", false).apply()
+                        isLocked = false
+                        isBiometricOnlyLock = false
+                        android.widget.Toast.makeText(
+                            this@MainActivity,
+                            "생체 인증 정보를 확인할 수 없고 설정된 PIN이 없어 잠금을 안전 해제했어요.",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            }
 
             LaunchedEffect(prefs) {
                 if (prefs == null) {
@@ -205,48 +306,25 @@ class MainActivity : FragmentActivity() {
                         }.getOrNull()
                         if (activePrefs == null) {
                             isLocked = false
+                            isBiometricOnlyLock = false
                             return@LifecycleEventObserver
                         }
                         val pinLockEnabled = activePrefs.getBoolean("app_lock_enabled", false)
                         val bioLockEnabled = activePrefs.getBoolean("biometric_lock_enabled", false)
-                        val pin = activePrefs.getString("app_lock_pin", "") ?: ""
+                        val pin = activePrefs.getString("app_lock_pin", "")?.trim() ?: ""
                         correctPin = pin
-                        
+
                         if (bioLockEnabled) {
-                            val biometricManager = androidx.biometric.BiometricManager.from(this@MainActivity)
-                            val authenticators = androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
-                            
-                            if (biometricManager.canAuthenticate(authenticators) == androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
-                                isLocked = true // 일단 잠금
-                                val executor = androidx.core.content.ContextCompat.getMainExecutor(this@MainActivity)
-                                val biometricPrompt = androidx.biometric.BiometricPrompt(this@MainActivity, executor,
-                                    object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
-                                        override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
-                                            super.onAuthenticationError(errorCode, errString)
-                                            // 지문 인증 실패/취소 시 PIN 다이얼로그로 수동 폴백
-                                            android.widget.Toast.makeText(this@MainActivity, "생체 인증에 실패했어요. PIN 번호를 입력해 주세요.", android.widget.Toast.LENGTH_SHORT).show()
-                                        }
-                                        override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
-                                            super.onAuthenticationSucceeded(result)
-                                            isLocked = false // 잠금 해제!
-                                        }
-                                    })
-                                
-                                val promptInfo = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
-                                    .setTitle("앱 보안 잠금 해제")
-                                    .setSubtitle("지문 센서에 터치하거나 취소하여 PIN 번호로 해제하세요.")
-                                    .setNegativeButtonText("PIN 번호 입력")
-                                    .build()
-                                
-                                biometricPrompt.authenticate(promptInfo)
-                            } else {
-                                // 하드웨어 미지원 등으로 생체 인증이 불가능할 경우 PIN 잠금으로 자동 폴백
-                                if (pin.isNotEmpty()) {
-                                    isLocked = true
-                                }
-                            }
+                            launchBiometricUnlock(activePrefs, pin)
                         } else if (pinLockEnabled && pin.isNotEmpty()) {
+                            isBiometricOnlyLock = false
                             isLocked = true
+                        } else {
+                            if (pinLockEnabled && pin.isEmpty()) {
+                                activePrefs.edit().putBoolean("app_lock_enabled", false).apply()
+                            }
+                            isLocked = false
+                            isBiometricOnlyLock = false
                         }
                     }
                 }
@@ -266,16 +344,37 @@ class MainActivity : FragmentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     if (isLocked) {
-                        PinLockDialog(
-                            title = "보안 PIN 번호 입력",
-                            subtitle = "개인 정보 보호를 위해 4자리 PIN을 입력하세요.",
-                            correctPin = correctPin,
-                            isSetupMode = false,
-                            onDismiss = {},
-                            onSuccess = {
-                                isLocked = false
-                            }
-                        )
+                        if (isBiometricOnlyLock || correctPin.isBlank()) {
+                            BiometricOnlyLockOverlay(
+                                message = biometricLockMessage,
+                                onRetryBiometric = {
+                                    val activePrefs = prefs ?: runCatching {
+                                        EncryptedPrefsManager.getEncryptedPrefs(context)
+                                    }.getOrNull()
+                                    if (activePrefs == null) {
+                                        isLocked = false
+                                        isBiometricOnlyLock = false
+                                    } else {
+                                        launchBiometricUnlock(activePrefs, correctPin)
+                                    }
+                                },
+                                onExitApp = {
+                                    finishAffinity()
+                                }
+                            )
+                        } else {
+                            PinLockDialog(
+                                title = "보안 PIN 번호 입력",
+                                subtitle = "개인 정보 보호를 위해 4자리 PIN을 입력하세요.",
+                                correctPin = correctPin,
+                                isSetupMode = false,
+                                onDismiss = {},
+                                onSuccess = {
+                                    isLocked = false
+                                    isBiometricOnlyLock = false
+                                }
+                            )
+                        }
                     } else {
                         MainApp(deviceUserId, currentIntent)
                     }
@@ -476,7 +575,15 @@ fun MainApp(deviceUserId: String, currentIntent: android.content.Intent?) {
                     onNavigateBack = { navController.popBackStack() }
                 )
             }
-            composable("platform") { com.ddaeany0919.insightdeal.presentation.platform.PlatformScreen() }
+            composable("platform") {
+                com.ddaeany0919.insightdeal.presentation.platform.PlatformScreen(
+                    onNavigateToDetail = { dealId ->
+                        if (dealId > 0) {
+                            navController.navigate("deal_detail/$dealId")
+                        }
+                    }
+                )
+            }
             composable("deal_detail/{dealId}") { backStackEntry ->
                 val activityContext = androidx.compose.ui.platform.LocalContext.current
                 val dealId = backStackEntry.arguments?.getString("dealId")?.toIntOrNull() ?: -1
@@ -596,6 +703,82 @@ fun BottomNavigationBar(navController: androidx.navigation.NavController, homeVi
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun BiometricOnlyLockOverlay(
+    message: String,
+    onRetryBiometric: () -> Unit,
+    onExitApp: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 28.dp, vertical = 32.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Surface(
+            modifier = Modifier.size(72.dp),
+            shape = androidx.compose.foundation.shape.CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Filled.Fingerprint,
+                    contentDescription = "생체 인증",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(20.dp))
+        Text(
+            text = "생체 인증 잠금",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(28.dp))
+        Button(
+            onClick = onRetryBiometric,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp),
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Fingerprint,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "생체 인증 다시 시도",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        TextButton(
+            onClick = onExitApp,
+            modifier = Modifier.heightIn(min = 48.dp)
+        ) {
+            Text(
+                text = "앱 종료",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

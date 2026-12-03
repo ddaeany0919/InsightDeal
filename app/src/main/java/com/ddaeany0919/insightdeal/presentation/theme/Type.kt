@@ -67,13 +67,13 @@ val Typography = Typography(
         letterSpacing = 0.sp
     ),
     
-    // 💬 타이틀 (Button, Tab)
+    // 💬 타이틀 (TopAppBar, Button, Tab)
     titleLarge = TextStyle(
         fontFamily = DefaultFontFamily,
-        fontWeight = FontWeight.Medium,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 18.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.sp
+        letterSpacing = (-0.2).sp
     ),
     titleMedium = TextStyle(
         fontFamily = DefaultFontFamily,
@@ -131,13 +131,14 @@ val Typography = Typography(
     labelSmall = TextStyle(
         fontFamily = DefaultFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
-        letterSpacing = 0.5.sp
+        fontSize = 11.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.4.sp
     )
 )
 
-// 💰 가격 전용 타이포그래피 확장 (tnum 고정폭 숫자 적용)
+// 💰 가격 전용 타이포그래피 확장 (tnum 고정폭 숫자 + 명시적 lineHeight 토큰)
+/** 카드·리스트 대표 가격 (20sp / 26sp, Bold, tnum) */
 val PriceTextStyle = TextStyle(
     fontFamily = DefaultFontFamily,
     fontWeight = FontWeight.Bold,
@@ -147,6 +148,7 @@ val PriceTextStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+/** 상세·히어로 대형 가격 (24sp / 32sp, Bold, tnum) */
 val PriceLargeTextStyle = TextStyle(
     fontFamily = DefaultFontFamily,
     fontWeight = FontWeight.Bold,
@@ -156,9 +158,10 @@ val PriceLargeTextStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+/** 옵션·보조·차트 축 소형 가격 (14sp / 20sp, SemiBold, tnum) */
 val PriceSmallTextStyle = TextStyle(
     fontFamily = DefaultFontFamily,
-    fontWeight = FontWeight.Medium,
+    fontWeight = FontWeight.SemiBold,
     fontSize = 14.sp,
     lineHeight = 20.sp,
     letterSpacing = (-0.1).sp,

@@ -178,10 +178,10 @@ class DealDetailViewModel @JvmOverloads constructor(
                 if (cached != null) {
                     val validCached = cached.filter { it.price > 0 }
                     val currentPrice = selectedOpt?.price ?: deal?.price ?: 0L
-                    val minPrice = validCached.minOfOrNull { it.price } ?: Int.MAX_VALUE
-                    val isLow = currentPrice > 0 && validCached.isNotEmpty() && currentPrice <= minPrice
+                    val isLow = computeIsRecordLow(currentPrice, validCached)
                     _uiState.value = _uiState.value.copy(
                         priceHistory = validCached,
+                        historyCount = maxOf(_uiState.value.historyCount, validCached.size),
                         isRecordLow = isLow,
                         isHistoryLoading = false
                     )
@@ -200,10 +200,10 @@ class DealDetailViewModel @JvmOverloads constructor(
                     val history = (historyResponse.body() ?: emptyList()).filter { it.price > 0 }
                     historyCache[cacheKey] = history
                     val currentPrice = selectedOpt?.price ?: deal?.price ?: 0L
-                    val minPrice = history.minOfOrNull { it.price } ?: Int.MAX_VALUE
-                    val isLow = currentPrice > 0 && history.isNotEmpty() && currentPrice <= minPrice
+                    val isLow = computeIsRecordLow(currentPrice, history)
                     _uiState.value = _uiState.value.copy(
                         priceHistory = history,
+                        historyCount = maxOf(_uiState.value.historyCount, history.size),
                         isRecordLow = isLow,
                         isHistoryLoading = false
                     )
@@ -252,12 +252,11 @@ class DealDetailViewModel @JvmOverloads constructor(
 
                     // 1-RTT 요약의 initialHistory가 존재하고 기본 옵션·기본 기간("7d")인 경우 추가 네트워크 왕복 생략
                     val initialHistoryPoints = deal.initialHistory
-                    val history = if (
-                        firstOptQuery == null &&
+                    val usedInitialHistory = firstOptQuery == null &&
                         _selectedPeriod.value == "7d" &&
                         !initialHistoryPoints.isNullOrEmpty()
-                    ) {
-                        initialHistoryPoints.filter { it.price > 0 }
+                    val history = if (usedInitialHistory) {
+                        initialHistoryPoints.orEmpty().filter { it.price > 0 }
                     } else if (deal.historyCount > 0) {
                         // 1-RTT 요약의 historyCount가 0건인 경우 불필요한 가격 추이 API 호출 생략
                         val historyResponse = try {
@@ -283,21 +282,18 @@ class DealDetailViewModel @JvmOverloads constructor(
                         emptyList()
                     }
 
-                    if (_selectedPeriod.value == "7d" && history.size >= 2 && history.any { it.date.matches(Regex("^\\d{2}\\.\\d{2}\\.\\d{2}$")) }) {
-                        _selectedPeriod.value = "3m"
-                    }
+                    _selectedPeriod.value = resolveInitialHistoryPeriod(
+                        initialHistoryPeriod = deal.initialHistoryPeriod,
+                        currentSelectedPeriod = _selectedPeriod.value,
+                        history = history,
+                        usedInitialHistory = usedInitialHistory
+                    )
 
                     val cacheKey = "${dealId}_${firstOptQuery ?: "default"}_${firstOptCurrency}_${_selectedPeriod.value}"
                     historyCache[cacheKey] = history
 
-                    var isLow = false
-                    if (history.isNotEmpty()) {
-                        val currentPrice = firstOpt?.price ?: deal.price
-                        val minPrice = history.minOfOrNull { it.price } ?: Int.MAX_VALUE
-                        if (currentPrice > 0 && currentPrice <= minPrice) {
-                            isLow = true
-                        }
-                    }
+                    val currentPrice = firstOpt?.price ?: deal.price
+                    val isLow = computeIsRecordLow(currentPrice, history)
 
                     val summaryVotes = ApiDealVotes(
                         buy_count = deal.buyCount,
@@ -750,6 +746,46 @@ class DealDetailViewModel @JvmOverloads constructor(
     companion object {
         const val STANDARD_DETAIL_ERROR_MESSAGE =
             "상세 정보를 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+
+        val SUPPORTED_HISTORY_PERIODS: Set<String> = setOf("7d", "1m", "3m", "6m", "1y", "all")
+        private val LONG_RANGE_DATE_REGEX = Regex("^\\d{2}\\.\\d{2}\\.\\d{2}$")
+
+        /**
+         * 역대 최저가 판정 (1건 단건 및 min==max 수평선은 절대 최저가로 오판정하지 않음)
+         */
+        fun computeIsRecordLow(
+            currentPrice: Long,
+            history: List<PriceHistoryPoint>
+        ): Boolean {
+            if (currentPrice <= 0L) return false
+            val validHistory = history.filter { it.price > 0 }
+            if (validHistory.size < 2) return false
+            val minPrice = validHistory.minOf { it.price }
+            val maxPrice = validHistory.maxOf { it.price }
+            return maxPrice > minPrice && currentPrice <= minPrice
+        }
+
+        /**
+         * 백엔드 initial_history_period 필드를 우선 사용하고, 미제공 레거시 응답일 때만 날짜 포맷 폴백 적용
+         */
+        fun resolveInitialHistoryPeriod(
+            initialHistoryPeriod: String?,
+            currentSelectedPeriod: String,
+            history: List<PriceHistoryPoint>,
+            usedInitialHistory: Boolean = true
+        ): String {
+            if (currentSelectedPeriod != "7d") return currentSelectedPeriod
+            if (usedInitialHistory) {
+                val normalized = initialHistoryPeriod?.trim()?.lowercase(java.util.Locale.US)
+                if (normalized != null && normalized in SUPPORTED_HISTORY_PERIODS) {
+                    return normalized
+                }
+            }
+            if (history.size >= 2 && history.any { it.date.matches(LONG_RANGE_DATE_REGEX) }) {
+                return "3m"
+            }
+            return currentSelectedPeriod
+        }
 
         /**
          * 유효한 다중 옵션을 추출합니다.

@@ -50,9 +50,10 @@ fun CategoryDetailScreen(
                 title = {
                     Text(
                         text = displayLabel,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        letterSpacing = (-0.3).sp
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.3).sp
+                        )
                     )
                 },
                 navigationIcon = {
@@ -173,7 +174,7 @@ fun CategoryDetailScreen(
                                     ) {
                                         Text(
                                             text = "모든 핫딜을 불러왔어요",
-                                            fontSize = 12.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }

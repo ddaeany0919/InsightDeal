@@ -386,6 +386,7 @@ interface DealDao {
                   CASE UPPER(TRIM(COALESCE(currency, 'KRW')))
                       WHEN 'USD' THEN price * 14.0
                       WHEN 'EUR' THEN price * 15.2
+                      WHEN 'GBP' THEN price * 17.8
                       WHEN 'CNY' THEN price * 1.95
                       WHEN 'JPY' THEN price * 9.3
                       ELSE price * 1.0
@@ -401,6 +402,7 @@ interface DealDao {
                       CASE UPPER(TRIM(COALESCE(currency, 'KRW')))
                           WHEN 'USD' THEN price * 14.0
                           WHEN 'EUR' THEN price * 15.2
+                          WHEN 'GBP' THEN price * 17.8
                           WHEN 'CNY' THEN price * 1.95
                           WHEN 'JPY' THEN price * 9.3
                           ELSE price * 1.0
@@ -423,6 +425,7 @@ interface DealDao {
               CASE UPPER(TRIM(COALESCE(currency, 'KRW')))
                   WHEN 'USD' THEN price * 14.0
                   WHEN 'EUR' THEN price * 15.2
+                  WHEN 'GBP' THEN price * 17.8
                   WHEN 'CNY' THEN price * 1.95
                   WHEN 'JPY' THEN price * 9.3
                   ELSE price * 1.0
@@ -433,6 +436,7 @@ interface DealDao {
               CASE UPPER(TRIM(COALESCE(currency, 'KRW')))
                   WHEN 'USD' THEN price * 14.0
                   WHEN 'EUR' THEN price * 15.2
+                  WHEN 'GBP' THEN price * 17.8
                   WHEN 'CNY' THEN price * 1.95
                   WHEN 'JPY' THEN price * 9.3
                   ELSE price * 1.0

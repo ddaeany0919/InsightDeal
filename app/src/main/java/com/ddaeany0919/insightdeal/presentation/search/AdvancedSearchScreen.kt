@@ -26,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -78,6 +79,7 @@ fun AdvancedSearchScreen(
     val searchHistory by searchAutoComplete.searchHistory.collectAsState()
     val isDark = LocalIsDarkTheme.current
     val semantic = LocalInsightDealColors.current
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
     
     // 검색 전용 ViewModel 상태 (홈 피드 Room 테이블과 완전 분리)
     val searchState by viewModel.searchState.collectAsState()
@@ -169,7 +171,12 @@ fun AdvancedSearchScreen(
                             .fillMaxWidth()
                             .padding(end = 8.dp)
                             .focusRequester(focusRequester),
-                        placeholder = { Text("핫딜 상품, 브랜드를 검색해보세요", fontSize = 14.sp) },
+                        placeholder = {
+                            Text(
+                                text = "핫딜 상품, 브랜드를 검색해보세요",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        },
                         singleLine = true,
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = Color.Transparent,
@@ -275,7 +282,8 @@ fun AdvancedSearchScreen(
                             ) {
                                 Text(
                                     text = "TIP",
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
+                                    lineHeight = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = semantic.priceAccent,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -284,6 +292,7 @@ fun AdvancedSearchScreen(
                             Text(
                                 text = "'-제외어'로 케이스 제외 · ':가격'으로 상한가 검색 (예: 맥북 -파우치 :1200000)",
                                 fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 2,
@@ -315,8 +324,11 @@ fun AdvancedSearchScreen(
                                 )
                                 Text(
                                     text = "최근 검색어",
-                                    fontWeight = FontWeight.ExtraBold,
-                                    fontSize = 15.sp,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontSize = 15.sp,
+                                        lineHeight = 20.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { heading() }
                                 )
@@ -330,8 +342,9 @@ fun AdvancedSearchScreen(
                             ) {
                                 Text(
                                     text = "전체 삭제",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
                                     color = semantic.textMuted
                                 )
                             }
@@ -371,6 +384,7 @@ fun AdvancedSearchScreen(
                                             Text(
                                                 text = historyKw,
                                                 fontSize = 13.sp,
+                                                lineHeight = 18.sp,
                                                 fontWeight = FontWeight.SemiBold,
                                                 color = MaterialTheme.colorScheme.onSurface
                                             )
@@ -426,8 +440,9 @@ fun AdvancedSearchScreen(
                             )
                             Text(
                                 text = "실시간 인기 검색어",
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp,
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.semantics { heading() }
                             )
@@ -436,6 +451,7 @@ fun AdvancedSearchScreen(
                             Text(
                                 text = popularUpdatedAt,
                                 fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.Medium,
                                 color = semantic.textMuted
                             )
@@ -444,7 +460,7 @@ fun AdvancedSearchScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // 토스/네이버 스타일 2열(1~5위 / 6~10위) 실시간 랭킹 보드 카드
+                    // 토스/네이버 스타일 2열(1~5위 / 6~10위) 실시간 랭킹 보드 카드 (큰 글씨 >= 1.3x 시 1열 전환)
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -454,25 +470,19 @@ fun AdvancedSearchScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
                     ) {
-                        val leftColumn = rankingItems.take(5)
-                        val rightColumn = rankingItems.drop(5).take(5)
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min)
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            // 1~5위 컬럼
-                            Column(modifier = Modifier.weight(1f)) {
-                                leftColumn.forEachIndexed { i, item ->
+                        if (isLargeFontScale) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                rankingItems.forEachIndexed { i, item ->
                                     PopularRankingRowItem(
                                         item = item,
                                         isDark = isDark,
                                         onClick = { performSearch(item.keyword) }
                                     )
-                                    if (i < leftColumn.lastIndex) {
+                                    if (i < rankingItems.lastIndex) {
                                         HorizontalDivider(
                                             modifier = Modifier.padding(horizontal = 14.dp),
                                             thickness = 0.6.dp,
@@ -481,31 +491,60 @@ fun AdvancedSearchScreen(
                                     }
                                 }
                             }
+                        } else {
+                            val leftColumn = rankingItems.take(5)
+                            val rightColumn = rankingItems.drop(5).take(5)
 
-                            // 중앙 세로 구분선
-                            if (rightColumn.isNotEmpty()) {
-                                Box(
-                                    modifier = Modifier
-                                        .width(0.8.dp)
-                                        .fillMaxHeight()
-                                        .padding(vertical = 8.dp)
-                                        .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
-                                )
-
-                                // 6~10위 컬럼
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Min)
+                                    .padding(vertical = 8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                // 1~5위 컬럼
                                 Column(modifier = Modifier.weight(1f)) {
-                                    rightColumn.forEachIndexed { i, item ->
+                                    leftColumn.forEachIndexed { i, item ->
                                         PopularRankingRowItem(
                                             item = item,
                                             isDark = isDark,
                                             onClick = { performSearch(item.keyword) }
                                         )
-                                        if (i < rightColumn.lastIndex) {
+                                        if (i < leftColumn.lastIndex) {
                                             HorizontalDivider(
                                                 modifier = Modifier.padding(horizontal = 14.dp),
                                                 thickness = 0.6.dp,
                                                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
                                             )
+                                        }
+                                    }
+                                }
+
+                                // 중앙 세로 구분선
+                                if (rightColumn.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(0.8.dp)
+                                            .fillMaxHeight()
+                                            .padding(vertical = 8.dp)
+                                            .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+                                    )
+
+                                    // 6~10위 컬럼
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        rightColumn.forEachIndexed { i, item ->
+                                            PopularRankingRowItem(
+                                                item = item,
+                                                isDark = isDark,
+                                                onClick = { performSearch(item.keyword) }
+                                            )
+                                            if (i < rightColumn.lastIndex) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(horizontal = 14.dp),
+                                                    thickness = 0.6.dp,
+                                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -518,8 +557,9 @@ fun AdvancedSearchScreen(
                     // 추천 검색 키워드 태그 칩
                     Text(
                         text = "빠른 키워드 탐색",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.Bold
+                        ),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .padding(horizontal = 18.dp)
@@ -554,12 +594,14 @@ fun AdvancedSearchScreen(
                                     Text(
                                         text = "#",
                                         fontSize = 12.sp,
+                                        lineHeight = 16.sp,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = if (idx < 3) MaterialTheme.colorScheme.primary else semantic.textMuted
                                     )
                                     Text(
                                         text = keyword,
                                         fontSize = 13.sp,
+                                        lineHeight = 18.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -576,38 +618,72 @@ fun AdvancedSearchScreen(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        FilterChip(
-                            selected = searchState.includeClosed,
-                            onClick = { viewModel.toggleIncludeClosed() },
-                            label = {
-                                Text(
-                                    text = "종료딜(과거 역대가) 포함",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .semantics {
-                                    role = Role.Tab
-                                    selected = searchState.includeClosed
-                                }
-                        )
-                        Text(
-                            text = if (searchState.includeClosed) "종료된 딜도 함께 검색 중" else "진행 중인 딜만 검색",
-                            fontSize = 11.5.sp,
-                            color = semantic.textMuted
-                        )
+                    if (isLargeFontScale) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            FilterChip(
+                                selected = searchState.includeClosed,
+                                onClick = { viewModel.toggleIncludeClosed() },
+                                label = {
+                                    Text(
+                                        text = "종료딜(과거 역대가) 포함",
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = Role.Tab
+                                        selected = searchState.includeClosed
+                                    }
+                            )
+                            Text(
+                                text = if (searchState.includeClosed) "종료된 딜도 함께 검색 중" else "진행 중인 딜만 검색",
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = semantic.textMuted
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            FilterChip(
+                                selected = searchState.includeClosed,
+                                onClick = { viewModel.toggleIncludeClosed() },
+                                label = {
+                                    Text(
+                                        text = "종료딜(과거 역대가) 포함",
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = Role.Tab
+                                        selected = searchState.includeClosed
+                                    }
+                            )
+                            Text(
+                                text = if (searchState.includeClosed) "종료된 딜도 함께 검색 중" else "진행 중인 딜만 검색",
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = semantic.textMuted
+                            )
+                        }
                     }
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         listOf(
                             "latest" to "최신순",
@@ -622,6 +698,7 @@ fun AdvancedSearchScreen(
                                     Text(
                                         text = sortLabel,
                                         fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
                                 },
@@ -660,8 +737,9 @@ fun AdvancedSearchScreen(
                             Text(
                                 text = "검색 결과를 불러오지 못했어요.\n잠시 후 다시 시도해 주세요.",
                                 color = MaterialTheme.colorScheme.onSurface,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    fontWeight = FontWeight.SemiBold
+                                ),
                                 textAlign = TextAlign.Center
                             )
                             Button(
@@ -753,6 +831,7 @@ fun AdvancedSearchScreen(
                                             text = "추가 검색 결과를 불러오지 못했어요.",
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             fontSize = 13.sp,
+                                            lineHeight = 18.sp,
                                             fontWeight = FontWeight.Medium
                                         )
                                         OutlinedButton(
@@ -798,6 +877,7 @@ private fun PopularRankingRowItem(
             Text(
                 text = "${item.rank}",
                 fontSize = 13.5.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = if (isTop3) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.width(22.dp)
@@ -805,6 +885,7 @@ private fun PopularRankingRowItem(
             Text(
                 text = item.keyword,
                 fontSize = 13.5.sp,
+                lineHeight = 18.sp,
                 fontWeight = if (isTop3) FontWeight.Bold else FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
@@ -823,7 +904,8 @@ private fun PopularRankingRowItem(
                 ) {
                     Text(
                         text = "HOT",
-                        fontSize = 9.5.sp,
+                        fontSize = 11.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.ExtraBold,
                         color = semantic.priceAccent,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
@@ -833,7 +915,8 @@ private fun PopularRankingRowItem(
             "UP" -> {
                 Text(
                     text = "▲",
-                    fontSize = 9.5.sp,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.Bold,
                     color = semantic.priceAccent
                 )
@@ -841,7 +924,8 @@ private fun PopularRankingRowItem(
             "NEW" -> {
                 Text(
                     text = "NEW",
-                    fontSize = 9.5.sp,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -850,6 +934,7 @@ private fun PopularRankingRowItem(
                 Text(
                     text = "-",
                     fontSize = 11.sp,
+                    lineHeight = 14.sp,
                     fontWeight = FontWeight.Medium,
                     color = semantic.textMuted
                 )

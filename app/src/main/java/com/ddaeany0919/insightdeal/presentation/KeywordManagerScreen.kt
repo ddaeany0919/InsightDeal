@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.ddaeany0919.insightdeal.presentation.components.DndTimePickerDialog
 import com.ddaeany0919.insightdeal.presentation.theme.LocalInsightDealColors
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,6 +80,7 @@ fun KeywordManagerScreen(
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
     val coroutineScope = rememberCoroutineScope()
 
     // ViewModel StateFlow 구독
@@ -217,10 +220,10 @@ fun KeywordManagerScreen(
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = "특가 타이밍을 가장 먼저 알려드릴게요",
-                        fontWeight = FontWeight.Black,
-                        fontSize = 18.sp,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 24.sp
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Black
+                        ),
+                        textAlign = TextAlign.Center
                     )
                 }
             },
@@ -262,6 +265,7 @@ fun KeywordManagerScreen(
                             Text(
                                 text = benefit,
                                 fontSize = 13.sp,
+                                lineHeight = 18.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium
                             )
@@ -285,7 +289,7 @@ fun KeywordManagerScreen(
         )
     }
 
-    // Material 3 TimePickerDialog 구현
+    // 공용 Compose Material 3 DndTimePickerDialog (24시간제 · Locale.ROOT · 에메랄드 테마 · 200% fontScale 대응)
     if (showTimePickerDialog) {
         val initialTimeStr = when {
             timePickerTarget == "global_start" -> dndStartTime
@@ -300,86 +304,54 @@ fun KeywordManagerScreen(
             }
             else -> "22:00"
         }
-        val parts = initialTimeStr.split(":")
-        val initialHour = parts.getOrNull(0)?.toIntOrNull() ?: 22
-        val initialMinute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+        val pickerTitle = when {
+            timePickerTarget == "global_start" -> "방해금지 시작 시간"
+            timePickerTarget == "global_end" -> "방해금지 종료 시간"
+            timePickerTarget.startsWith("day_start_") -> {
+                val dayKey = timePickerTarget.removePrefix("day_start_")
+                val dayName = getDayNameKor(dayKey)
+                "${dayName}요일 방해금지 시작 시간"
+            }
+            timePickerTarget.startsWith("day_end_") -> {
+                val dayKey = timePickerTarget.removePrefix("day_end_")
+                val dayName = getDayNameKor(dayKey)
+                "${dayName}요일 방해금지 종료 시간"
+            }
+            else -> "시간 설정"
+        }
+        val isEndTarget = timePickerTarget == "global_end" || timePickerTarget.startsWith("day_end_")
 
-        val timePickerState = rememberTimePickerState(
-            initialHour = initialHour,
-            initialMinute = initialMinute,
-            is24Hour = false
-        )
-
-        AlertDialog(
-            onDismissRequest = { showTimePickerDialog = false },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val formattedTime = String.format("%02d:%02d", timePickerState.hour, timePickerState.minute)
-                        when {
-                            timePickerTarget == "global_start" -> {
-                                viewModel.updateDndSettings(enabled = dndEnabled, startTime = formattedTime, endTime = dndEndTime)
-                            }
-                            timePickerTarget == "global_end" -> {
-                                viewModel.updateDndSettings(enabled = dndEnabled, startTime = dndStartTime, endTime = formattedTime)
-                            }
-                            timePickerTarget.startsWith("day_start_") -> {
-                                val dayKey = timePickerTarget.removePrefix("day_start_")
-                                val currentSetting = getDaySetting(weekDndSettings, dayKey)
-                                val updatedSetting = currentSetting.copy(start = formattedTime)
-                                val newWeekSettings = updateWeekDndSetting(weekDndSettings, dayKey, updatedSetting)
-                                viewModel.updateWeekDndSettings(newWeekSettings)
-                            }
-                            timePickerTarget.startsWith("day_end_") -> {
-                                val dayKey = timePickerTarget.removePrefix("day_end_")
-                                val currentSetting = getDaySetting(weekDndSettings, dayKey)
-                                val updatedSetting = currentSetting.copy(end = formattedTime)
-                                val newWeekSettings = updateWeekDndSetting(weekDndSettings, dayKey, updatedSetting)
-                                viewModel.updateWeekDndSettings(newWeekSettings)
-                            }
-                        }
-                        showTimePickerDialog = false
-                    },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text("설정 완료")
+        DndTimePickerDialog(
+            title = pickerTitle,
+            initialTime = initialTimeStr,
+            defaultHour = if (isEndTarget) 8 else 22,
+            defaultMinute = 0,
+            onDismiss = { showTimePickerDialog = false },
+            onConfirm = { formattedTime ->
+                when {
+                    timePickerTarget == "global_start" -> {
+                        viewModel.updateDndSettings(enabled = dndEnabled, startTime = formattedTime, endTime = dndEndTime)
+                    }
+                    timePickerTarget == "global_end" -> {
+                        viewModel.updateDndSettings(enabled = dndEnabled, startTime = dndStartTime, endTime = formattedTime)
+                    }
+                    timePickerTarget.startsWith("day_start_") -> {
+                        val dayKey = timePickerTarget.removePrefix("day_start_")
+                        val currentSetting = getDaySetting(weekDndSettings, dayKey)
+                        val updatedSetting = currentSetting.copy(start = formattedTime)
+                        val newWeekSettings = updateWeekDndSetting(weekDndSettings, dayKey, updatedSetting)
+                        viewModel.updateWeekDndSettings(newWeekSettings)
+                    }
+                    timePickerTarget.startsWith("day_end_") -> {
+                        val dayKey = timePickerTarget.removePrefix("day_end_")
+                        val currentSetting = getDaySetting(weekDndSettings, dayKey)
+                        val updatedSetting = currentSetting.copy(end = formattedTime)
+                        val newWeekSettings = updateWeekDndSetting(weekDndSettings, dayKey, updatedSetting)
+                        viewModel.updateWeekDndSettings(newWeekSettings)
+                    }
                 }
-            },
-            dismissButton = {
-                TextButton(onClick = { showTimePickerDialog = false }) {
-                    Text("취소")
-                }
-            },
-            title = {
-                Text(
-                    text = when {
-                        timePickerTarget == "global_start" -> "방해금지 시작 시간"
-                        timePickerTarget == "global_end" -> "방해금지 종료 시간"
-                        timePickerTarget.startsWith("day_start_") -> {
-                            val dayKey = timePickerTarget.removePrefix("day_start_")
-                            val dayName = getDayNameKor(dayKey)
-                            ("${dayName}요일 방해금지 시작 시간")
-                        }
-                        timePickerTarget.startsWith("day_end_") -> {
-                            val dayKey = timePickerTarget.removePrefix("day_end_")
-                            val dayName = getDayNameKor(dayKey)
-                            ("${dayName}요일 방해금지 종료 시간")
-                        }
-                        else -> "시간 설정"
-                    },
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp
-                )
-            },
-            text = {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TimePicker(state = timePickerState)
-                }
-            },
-            shape = RoundedCornerShape(24.dp)
+                showTimePickerDialog = false
+            }
         )
     }
 
@@ -388,7 +360,14 @@ fun KeywordManagerScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("키워드 및 알림 설정", fontWeight = FontWeight.Bold, fontSize = 20.sp) },
+                title = {
+                    Text(
+                        text = "키워드 및 알림 설정",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold
+                        )
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "뒤로가기")
@@ -436,45 +415,92 @@ fun KeywordManagerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = "야간 알림 차단 (방해금지 시간)",
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 16.sp,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier
-                                                .weight(1f, fill = false)
-                                                .semantics { heading() }
-                                        )
-                                        if (dndEnabled) {
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Surface(
-                                                shape = RoundedCornerShape(30.dp),
-                                                color = LocalInsightDealColors.current.successContainer,
-                                                border = BorderStroke(1.dp, LocalInsightDealColors.current.success.copy(alpha = 0.3f))
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                                    verticalAlignment = Alignment.CenterVertically
+                                    if (isLargeFontScale) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "야간 알림 차단 (방해금지 시간)",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.semantics { heading() }
+                                            )
+                                            if (dndEnabled) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(30.dp),
+                                                    color = LocalInsightDealColors.current.successContainer,
+                                                    border = BorderStroke(1.dp, LocalInsightDealColors.current.success.copy(alpha = 0.3f))
                                                 ) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(6.dp)
-                                                            .clip(CircleShape)
-                                                            .background(LocalInsightDealColors.current.success)
-                                                    )
-                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                    Text(
-                                                        text = "동기화 완료",
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = LocalInsightDealColors.current.onSuccessContainer,
-                                                        maxLines = 2,
-                                                        softWrap = true
-                                                    )
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .clip(CircleShape)
+                                                                .background(LocalInsightDealColors.current.success)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "동기화 완료",
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 15.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = LocalInsightDealColors.current.onSuccessContainer,
+                                                            maxLines = 2,
+                                                            softWrap = true
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                text = "야간 알림 차단 (방해금지 시간)",
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .semantics { heading() }
+                                            )
+                                            if (dndEnabled) {
+                                                Spacer(modifier = Modifier.width(6.dp))
+                                                Surface(
+                                                    shape = RoundedCornerShape(30.dp),
+                                                    color = LocalInsightDealColors.current.successContainer,
+                                                    border = BorderStroke(1.dp, LocalInsightDealColors.current.success.copy(alpha = 0.3f))
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .clip(CircleShape)
+                                                                .background(LocalInsightDealColors.current.success)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text(
+                                                            text = "동기화 완료",
+                                                            fontSize = 11.sp,
+                                                            lineHeight = 15.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = LocalInsightDealColors.current.onSuccessContainer,
+                                                            maxLines = 2,
+                                                            softWrap = true
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -482,7 +508,7 @@ fun KeywordManagerScreen(
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = "설정한 시간에는 즉시 알림을 멈추고, 해제 시각(${dndEndTime})에 놓친 핫딜을 1건으로 요약해 보내드려요 (알림함에서도 확인 가능)",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = LocalInsightDealColors.current.textMuted
                                     )
                                 }
@@ -511,44 +537,90 @@ fun KeywordManagerScreen(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                                     )
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceEvenly
-                                    ) {
-                                        // 시작 시간 조절 캡슐 버튼
-                                        TimeCapsule(
-                                            label = "시작 시간",
-                                            time = dndStartTime,
-                                            onClick = {
-                                                timePickerTarget = "global_start"
-                                                showTimePickerDialog = true
+                                    if (isLargeFontScale) {
+                                        Column(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                TimeCapsule(
+                                                    label = "시작 시간",
+                                                    time = dndStartTime,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        timePickerTarget = "global_start"
+                                                        showTimePickerDialog = true
+                                                    }
+                                                )
+                                                Text(
+                                                    text = "부터",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
-                                        )
-
-                                        Text(
-                                            text = "부터",
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-
-                                        // 종료 시간 조절 캡슐 버튼
-                                        TimeCapsule(
-                                            label = "종료 시간",
-                                            time = dndEndTime,
-                                            onClick = {
-                                                timePickerTarget = "global_end"
-                                                showTimePickerDialog = true
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                TimeCapsule(
+                                                    label = "종료 시간",
+                                                    time = dndEndTime,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
+                                                        timePickerTarget = "global_end"
+                                                        showTimePickerDialog = true
+                                                    }
+                                                )
+                                                Text(
+                                                    text = "까지",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
                                             }
-                                        )
+                                        }
+                                    } else {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceEvenly
+                                        ) {
+                                            // 시작 시간 조절 캡슐 버튼
+                                            TimeCapsule(
+                                                label = "시작 시간",
+                                                time = dndStartTime,
+                                                onClick = {
+                                                    timePickerTarget = "global_start"
+                                                    showTimePickerDialog = true
+                                                }
+                                            )
 
-                                        Text(
-                                            text = "까지",
-                                            fontWeight = FontWeight.Medium,
-                                            fontSize = 14.sp,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                            Text(
+                                                text = "부터",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+
+                                            // 종료 시간 조절 캡슐 버튼
+                                            TimeCapsule(
+                                                label = "종료 시간",
+                                                time = dndEndTime,
+                                                onClick = {
+                                                    timePickerTarget = "global_end"
+                                                    showTimePickerDialog = true
+                                                }
+                                            )
+
+                                            Text(
+                                                text = "까지",
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -579,54 +651,64 @@ fun KeywordManagerScreen(
                             ) {
                                 Text(
                                     text = "요일별 개별 시간 설정",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { heading() }
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "특정 요일만 알림을 차단하거나, 요일마다 다르게 시간을 지정하세요.",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
 
                                 Spacer(modifier = Modifier.height(12.dp))
-                                Row(
+                                val templates = listOf(
+                                    "weekdays" to "평일만",
+                                    "weekends" to "주말만",
+                                    "everyday" to "매일",
+                                    "clear" to "해제"
+                                )
+                                val templateRows = if (isLargeFontScale) templates.chunked(2) else listOf(templates)
+                                Column(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    val templates = listOf(
-                                        "weekdays" to "평일만",
-                                        "weekends" to "주말만",
-                                        "everyday" to "매일",
-                                        "clear" to "해제"
-                                    )
-                                    templates.forEach { (type, label) ->
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 48.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.06f))
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                                                    shape = RoundedCornerShape(12.dp)
-                                                )
-                                                .bounceClick {
-                                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                    viewModel.applyDndTemplate(type)
-                                                }
-                                                .padding(vertical = 8.dp),
-                                            contentAlignment = Alignment.Center
+                                    templateRows.forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Text(
-                                                text = label,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.primary
-                                            )
+                                            rowItems.forEach { (type, label) ->
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 48.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.06f))
+                                                        .border(
+                                                            width = 1.dp,
+                                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
+                                                            shape = RoundedCornerShape(12.dp)
+                                                        )
+                                                        .bounceClick {
+                                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                            viewModel.applyDndTemplate(type)
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontWeight = FontWeight.Bold
+                                                        ),
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -756,42 +838,88 @@ fun KeywordManagerScreen(
                                 ) {
                                     Column {
                                         Spacer(modifier = Modifier.height(16.dp))
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceEvenly
-                                        ) {
-                                            TimeCapsule(
-                                                label = "시작 시간",
-                                                time = selectedDaySetting.start,
-                                                onClick = {
-                                                    timePickerTarget = "day_start_$selectedDayKey"
-                                                    showTimePickerDialog = true
+                                        if (isLargeFontScale) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    TimeCapsule(
+                                                        label = "시작 시간",
+                                                        time = selectedDaySetting.start,
+                                                        modifier = Modifier.weight(1f),
+                                                        onClick = {
+                                                            timePickerTarget = "day_start_$selectedDayKey"
+                                                            showTimePickerDialog = true
+                                                        }
+                                                    )
+                                                    Text(
+                                                        text = "부터",
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
                                                 }
-                                            )
-
-                                            Text(
-                                                text = "부터",
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 14.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-
-                                            TimeCapsule(
-                                                label = "종료 시간",
-                                                time = selectedDaySetting.end,
-                                                onClick = {
-                                                    timePickerTarget = "day_end_$selectedDayKey"
-                                                    showTimePickerDialog = true
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    TimeCapsule(
+                                                        label = "종료 시간",
+                                                        time = selectedDaySetting.end,
+                                                        modifier = Modifier.weight(1f),
+                                                        onClick = {
+                                                            timePickerTarget = "day_end_$selectedDayKey"
+                                                            showTimePickerDialog = true
+                                                        }
+                                                    )
+                                                    Text(
+                                                        text = "까지",
+                                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
                                                 }
-                                            )
+                                            }
+                                        } else {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.SpaceEvenly
+                                            ) {
+                                                TimeCapsule(
+                                                    label = "시작 시간",
+                                                    time = selectedDaySetting.start,
+                                                    onClick = {
+                                                        timePickerTarget = "day_start_$selectedDayKey"
+                                                        showTimePickerDialog = true
+                                                    }
+                                                )
 
-                                            Text(
-                                                text = "까지",
-                                                fontWeight = FontWeight.Medium,
-                                                fontSize = 14.sp,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
+                                                Text(
+                                                    text = "부터",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+
+                                                TimeCapsule(
+                                                    label = "종료 시간",
+                                                    time = selectedDaySetting.end,
+                                                    onClick = {
+                                                        timePickerTarget = "day_end_$selectedDayKey"
+                                                        showTimePickerDialog = true
+                                                    }
+                                                )
+
+                                                Text(
+                                                    text = "까지",
+                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -820,15 +948,16 @@ fun KeywordManagerScreen(
                             Column {
                                 Text(
                                     text = "푸시 알림 수신 테스트",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 16.sp,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.semantics { heading() }
                                 )
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "현재 기기로 테스트 알림을 발송해 수신 상태를 바로 확인해 보세요.",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -874,8 +1003,9 @@ fun KeywordManagerScreen(
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Text(
                             text = "알림 키워드 등록",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
                             modifier = Modifier
                                 .padding(bottom = 8.dp)
                                 .semantics { heading() }
@@ -946,6 +1076,7 @@ fun KeywordManagerScreen(
                                 Text(
                                     text = "+ 제외단어 (-단어)",
                                     fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -965,6 +1096,7 @@ fun KeywordManagerScreen(
                                 Text(
                                     text = "+ 최소금액 (>=가격)",
                                     fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -984,6 +1116,7 @@ fun KeywordManagerScreen(
                                 Text(
                                     text = "+ 상한금액 (:가격)",
                                     fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1022,6 +1155,7 @@ fun KeywordManagerScreen(
                                 Text(
                                     text = "🔥 인기만 (+인기)",
                                     fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = if (hasHotTokenInInput) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -1064,8 +1198,9 @@ fun KeywordManagerScreen(
                             ) {
                                 Text(
                                     text = "#$keyword",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold
+                                    ),
                                     color = MaterialTheme.colorScheme.primary
                                 )
                             }
@@ -1075,22 +1210,43 @@ fun KeywordManagerScreen(
 
                 // 등록된 키워드 제목
                 item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "등록된 알림 키워드 (${keywords.size}개)",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = "칩을 누르면 알림 ON/OFF 전환",
-                            fontSize = 11.5.sp,
-                            color = LocalInsightDealColors.current.textMuted
-                        )
+                    if (isLargeFontScale) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "등록된 알림 키워드 (${keywords.size}개)",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = "칩을 누르면 알림 ON/OFF 전환",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalInsightDealColors.current.textMuted
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "등록된 알림 키워드 (${keywords.size}개)",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Text(
+                                text = "칩을 누르면 알림 ON/OFF 전환",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = LocalInsightDealColors.current.textMuted
+                            )
+                        }
                     }
                 }
 
@@ -1149,7 +1305,8 @@ fun KeywordManagerScreen(
                                             Text(
                                                 text = formattedChipLabel,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp
+                                                fontSize = 13.sp,
+                                                lineHeight = 18.sp
                                             )
                                         },
                                         trailingIcon = {
@@ -1202,11 +1359,13 @@ fun KeywordManagerScreen(
 fun TimeCapsule(
     label: String,
     time: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
+        modifier = modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f))
             .bounceClick { onClick() }
@@ -1214,15 +1373,17 @@ fun TimeCapsule(
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
             color = MaterialTheme.colorScheme.primary,
             fontWeight = FontWeight.Bold
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = time,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.ExtraBold,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.ExtraBold
+            ),
             color = MaterialTheme.colorScheme.onSurface
         )
     }
@@ -1239,7 +1400,10 @@ fun KeywordItem(keyword: String, onDelete: () -> Unit, isEnabled: Boolean) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Icon(
                 Icons.Default.Notifications,
                 contentDescription = null,
@@ -1250,6 +1414,7 @@ fun KeywordItem(keyword: String, onDelete: () -> Unit, isEnabled: Boolean) {
             Text(
                 text = keyword,
                 fontSize = 15.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )

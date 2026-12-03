@@ -110,9 +110,10 @@ fun CategoryScreen(navController: NavController? = null) {
                 title = {
                     Text(
                         text = "카테고리",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 19.sp,
-                        letterSpacing = (-0.4).sp
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.4).sp
+                        )
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -223,6 +224,7 @@ private fun CategoryCard(
             Text(
                 text = spec.displayTitle,
                 fontSize = 13.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.3).sp,
                 color = MaterialTheme.colorScheme.onSurface,

@@ -4,6 +4,7 @@ import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -70,7 +71,13 @@ fun PriceGraphScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("가격 변동 그래프", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        "가격 변동 그래프",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     A11yIconButton(onClick = onBackClick, contentDescription = "뒤로가기") {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
@@ -159,6 +166,9 @@ fun PriceGraphScreen(
                                 if (raw.length >= 10) raw.substring(5, 10).replace("-", ".") else raw
                             }
                         }
+                        val chartSources = remember(filteredHistory) {
+                            filteredHistory.map { it.siteName.takeIf { s -> s.isNotBlank() } }
+                        }
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -177,7 +187,8 @@ fun PriceGraphScreen(
                                     prices = chartPrices,
                                     dates = chartDates,
                                     modifier = Modifier.fillMaxSize(),
-                                    currency = "KRW"
+                                    currency = "KRW",
+                                    sources = chartSources
                                 )
                             }
                         }
@@ -343,18 +354,23 @@ private fun PeriodSelector(
     selectedPeriod: String,
     onPeriodSelected: (String) -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
+    LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        periods.forEach { period ->
+        items(periods, key = { it }) { period ->
             FilterChip(
                 selected = period == selectedPeriod,
                 onClick = { onPeriodSelected(period) },
-                label = { Text(period) },
-                modifier = Modifier.weight(1f)
+                label = {
+                    Text(
+                        text = period,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
             )
         }
     }

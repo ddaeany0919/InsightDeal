@@ -23,8 +23,20 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
-import java.text.NumberFormat
 import java.util.Calendar
+
+internal fun formatNotificationPrice(
+    price: Long,
+    currency: String? = null,
+    titleHint: String? = null
+): String {
+    val effectiveCurrency = currency?.trim()?.takeIf { it.isNotEmpty() } ?: "KRW"
+    return com.ddaeany0919.insightdeal.presentation.formatPrice(
+        price = price,
+        currency = effectiveCurrency,
+        titleHint = titleHint
+    )
+}
 
 class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
 
@@ -182,7 +194,13 @@ class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
     private fun handleNewHotdealNotification(data: Map<String, String>) {
         val title = data["title"] ?: "새로운 핫딜"
         val siteName = data["site_name"] ?: "뽐뿌"
-        val price = data["price"]?.let { formatPrice(it.toIntOrNull() ?: 0) } ?: ""
+        val currency = data["currency"]
+        val rawPrice = data["price"]?.toLongOrNull()
+        val price = when {
+            rawPrice != null && rawPrice > 0L -> formatNotificationPrice(rawPrice, currency, title)
+            rawPrice == 0L -> formatNotificationPrice(0L, currency, title).takeIf { it == "무료" }.orEmpty()
+            else -> ""
+        }
         val discountRate = data["discount_rate"] ?: ""
 
         val body = buildString {
@@ -203,15 +221,16 @@ class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
 
     private fun handlePriceDropNotification(data: Map<String, String>) {
         val productName = data["product_name"] ?: "관심 상품"
-        val oldPrice = data["old_price"]?.toIntOrNull() ?: 0
-        val newPrice = data["new_price"]?.toIntOrNull() ?: 0
-        val dropPercent = if (oldPrice > 0) {
-            ((oldPrice - newPrice) * 100 / oldPrice)
+        val currency = data["currency"]
+        val oldPrice = data["old_price"]?.toLongOrNull() ?: 0L
+        val newPrice = data["new_price"]?.toLongOrNull() ?: 0L
+        val dropPercent = if (oldPrice > 0L) {
+            ((oldPrice - newPrice) * 100L / oldPrice).toInt()
         } else 0
 
         val title = "가격 하락 알림"
         val body = "$productName\n" +
-            "${formatPrice(oldPrice)} → ${formatPrice(newPrice)}\n" +
+            "${formatNotificationPrice(oldPrice, currency, productName)} → ${formatNotificationPrice(newPrice, currency, productName)}\n" +
             "${dropPercent}% 할인! 지금이 구매 기회입니다!"
 
         showSmartNotification(
@@ -225,13 +244,14 @@ class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
 
     private fun handleTargetAchievedNotification(data: Map<String, String>) {
         val productName = data["product_name"] ?: "관심 상품"
-        val targetPrice = data["target_price"]?.toIntOrNull() ?: 0
-        val currentPrice = data["current_price"]?.toIntOrNull() ?: 0
+        val currency = data["currency"]
+        val targetPrice = data["target_price"]?.toLongOrNull() ?: 0L
+        val currentPrice = data["current_price"]?.toLongOrNull() ?: 0L
 
         val title = "설정한 목표가에 도달했어요"
         val body = "$productName\n" +
-            "목표: ${formatPrice(targetPrice)}\n" +
-            "현재: ${formatPrice(currentPrice)}\n" +
+            "목표: ${formatNotificationPrice(targetPrice, currency, productName)}\n" +
+            "현재: ${formatNotificationPrice(currentPrice, currency, productName)}\n" +
             "지금 바로 구매하세요!"
 
         showSmartNotification(
@@ -246,12 +266,13 @@ class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
 
     private fun handleLowestPriceNotification(data: Map<String, String>) {
         val productName = data["product_name"] ?: "관심 상품"
-        val currentPrice = data["current_price"]?.toIntOrNull() ?: 0
+        val currency = data["currency"]
+        val currentPrice = data["current_price"]?.toLongOrNull() ?: 0L
         val period = data["period"] ?: "30일"
 
         val title = "역대 최저가 달성"
         val body = "$productName\n" +
-            "현재가격: ${formatPrice(currentPrice)}\n" +
+            "현재가격: ${formatNotificationPrice(currentPrice, currency, productName)}\n" +
             "최근 $period 중 최저가입니다.\n" +
             "특가 정보를 확인해 보세요."
 
@@ -510,10 +531,6 @@ class InsightDealFirebaseMessagingService : FirebaseMessagingService() {
 
             Log.d(TAG, "📱 알림 채널 생성 완료 ($defaultChannelId, $CHANNEL_ID, $SILENT_CHANNEL_ID)")
         }
-    }
-
-    private fun formatPrice(price: Int): String {
-        return "${NumberFormat.getInstance().format(price)}원"
     }
 
     private fun saveTokenToPrefs(token: String) {

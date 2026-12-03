@@ -19,8 +19,21 @@ import java.time.ZoneOffset
 import java.util.Calendar
 import java.util.Locale
 
-private val EXPLICIT_CURRENCIES = setOf("KRW", "USD", "EUR", "CNY", "JPY")
-private val CENT_SCALED_CURRENCIES = setOf("USD", "EUR", "CNY")
+private val EXPLICIT_CURRENCIES = setOf("KRW", "USD", "EUR", "GBP", "CNY", "JPY")
+private val CENT_SCALED_CURRENCIES = setOf("USD", "EUR", "GBP", "CNY")
+
+private val HIDDEN_SHIPPING_FEE_VALUES = setOf(
+    "정보 없음",
+    "정보없음",
+    "확인 필요",
+    "확인필요",
+    "미확인",
+    "알 수 없음",
+    "알수없음",
+    "null",
+    "undefined",
+    "-"
+)
 
 private val SHIPPING_FREE_NOISE_REGEX = Regex(
     "(무료\\s*배송|배송비\\s*무료|배송\\s*무료|무배|와우\\s*무료|스클\\s*무료)"
@@ -81,7 +94,7 @@ fun decodeHtmlEntities(raw: String?): String {
 }
 
 /**
- * 통화가 센트/전(*100) 스케일(USD, EUR, CNY)인지 여부
+ * 통화가 센트/펜스/전(*100) 스케일(USD, EUR, GBP, CNY)인지 여부
  */
 fun isCentScaledCurrency(currency: String?): Boolean {
     val norm = currency?.trim()?.uppercase(Locale.US).orEmpty()
@@ -89,9 +102,25 @@ fun isCentScaledCurrency(currency: String?): Boolean {
 }
 
 /**
+ * 배송비 노출 문자열 정제 헬퍼
+ * - HTML 엔티티 디코딩 및 공백 정리 후 플레이스홀더("정보 없음", "확인 필요" 등)이면 null을 반환합니다.
+ */
+fun formatDisplayShippingFee(raw: String?): String? {
+    if (raw.isNullOrBlank()) return null
+    val cleaned = decodeHtmlEntities(raw).replace(Regex("\\s+"), " ").trim()
+    if (cleaned.isEmpty()) return null
+    val lower = cleaned.lowercase(Locale.US)
+    val compactLower = lower.replace(" ", "")
+    if (lower in HIDDEN_SHIPPING_FEE_VALUES || compactLower in HIDDEN_SHIPPING_FEE_VALUES) {
+        return null
+    }
+    return cleaned
+}
+
+/**
  * 가격 포매터
- * - 서버 통화(KRW, USD, EUR, CNY, JPY)가 명시된 경우 절대 titleHint로 통화를 덮어쓰지 않습니다.
- * - USD/EUR/CNY는 모든 양수 값을 /100.0 단위로 포맷합니다 (99 USD -> "$0.99", 2100 USD -> "$21").
+ * - 서버 통화(KRW, USD, EUR, GBP, CNY, JPY)가 명시된 경우 절대 titleHint로 통화를 덮어쓰지 않습니다.
+ * - USD/EUR/GBP/CNY는 모든 양수 값을 /100.0 단위로 포맷합니다 (99 USD -> "$0.99", 2100 USD -> "$21", 3550 GBP -> "£35.50").
  * - JPY는 나누지 않고 "¥%,d"로 포맷합니다.
  * - price <= 0 또는 null일 때 무료 배포 키워드는 "무료", 그 외에는 "가격 확인"을 반환합니다.
  */
@@ -104,6 +133,7 @@ fun formatPrice(price: Long?, currency: String? = "KRW", titleHint: String? = nu
             rawCurr.isNotEmpty() -> rawCurr
             decodedHint != null && (decodedHint.contains("$") || decodedHint.contains("달러")) && !decodedHint.contains("원") -> "USD"
             decodedHint != null && (decodedHint.contains("€") || decodedHint.contains("유로")) && !decodedHint.contains("원") -> "EUR"
+            decodedHint != null && (decodedHint.contains("£") || decodedHint.contains("파운드")) && !decodedHint.contains("원") -> "GBP"
             decodedHint != null && (decodedHint.contains("¥") || decodedHint.contains("엔")) && !decodedHint.contains("원") -> "JPY"
             else -> "KRW"
         }
@@ -111,6 +141,7 @@ fun formatPrice(price: Long?, currency: String? = "KRW", titleHint: String? = nu
         return when (effectiveCurrency) {
             "USD" -> formatSubunitPrice("$", price)
             "EUR" -> formatSubunitPrice("€", price)
+            "GBP" -> formatSubunitPrice("£", price)
             "CNY" -> formatSubunitPrice("¥", price)
             "JPY" -> String.format(Locale.US, "¥%,d", price)
             else -> String.format(Locale.US, "%,d원", price)

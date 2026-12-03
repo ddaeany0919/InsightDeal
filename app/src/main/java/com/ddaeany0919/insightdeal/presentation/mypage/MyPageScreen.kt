@@ -7,8 +7,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.outlined.*
@@ -22,6 +24,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -44,6 +47,7 @@ import com.ddaeany0919.insightdeal.presentation.A11yIconButton
 import com.ddaeany0919.insightdeal.presentation.KeywordManagerViewModel
 import com.ddaeany0919.insightdeal.presentation.community.CommunityBoardUiState
 import com.ddaeany0919.insightdeal.presentation.community.CommunityBoardViewModel
+import com.ddaeany0919.insightdeal.presentation.formatDisplayShippingFee
 import com.ddaeany0919.insightdeal.presentation.formatPrice
 import com.ddaeany0919.insightdeal.presentation.home.BrandPlaceholder
 import com.ddaeany0919.insightdeal.presentation.home.KeywordSettingsBottomSheet
@@ -78,6 +82,7 @@ fun MyPageScreen(
 ) {
     val context = LocalContext.current
     val semantic = LocalInsightDealColors.current
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
     val deviceUuid = remember {
         runCatching { LocalDataProvider.getDeviceUuid() }.getOrDefault("")
     }
@@ -158,9 +163,10 @@ fun MyPageScreen(
                 title = {
                     Text(
                         text = "내 정보",
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp,
-                        letterSpacing = (-0.5).sp
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.5).sp
+                        )
                     )
                 },
                 actions = {
@@ -230,40 +236,74 @@ fun MyPageScreen(
                             }
                             Spacer(modifier = Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = "기기 기반 이용 중",
-                                        fontSize = 17.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        letterSpacing = (-0.3).sp,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = MaterialTheme.colorScheme.surfaceVariant
+                                if (isLargeFontScale) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = "기기 기반 이용 중",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 17.sp,
+                                                lineHeight = 23.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = (-0.3).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
+                                            Text(
+                                                text = "기기 저장",
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
                                         Text(
-                                            text = "기기 저장",
-                                            fontSize = 10.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            text = "기기 기반 이용 중",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontSize = 17.sp,
+                                                lineHeight = 23.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = (-0.3).sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.weight(1f, fill = false)
                                         )
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = MaterialTheme.colorScheme.surfaceVariant
+                                        ) {
+                                            Text(
+                                                text = "기기 저장",
+                                                fontSize = 11.sp,
+                                                lineHeight = 15.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Text(
                                     text = "이 기기에 알림 설정과 관심 목록이 안전하게 저장됩니다.",
-                                    fontSize = 12.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    lineHeight = 16.sp,
-                                    letterSpacing = (-0.1).sp
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        letterSpacing = (-0.1).sp
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -272,41 +312,66 @@ fun MyPageScreen(
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                         Spacer(modifier = Modifier.height(14.dp))
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            SummaryStatItem(
-                                modifier = Modifier.weight(1f),
-                                label = "알림 키워드",
-                                value = "${activeKeywordCount}개",
-                                onClick = { navController?.navigate("keyword_alarm") }
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(28.dp)
-                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            )
-                            SummaryStatItem(
-                                modifier = Modifier.weight(1f),
-                                label = "최근 본 딜",
-                                value = "${recentDeals.size}건",
-                                onClick = onNavigateToRecentDeals
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(28.dp)
-                                    .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
-                            )
-                            SummaryStatItem(
-                                modifier = Modifier.weight(1f),
-                                label = "작성 글·댓글",
-                                value = "${myPostsCount + myCommentsCount}건",
-                                onClick = onNavigateToMyPosts
-                            )
+                        if (isLargeFontScale) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                SummaryStatRowItem(
+                                    label = "알림 키워드",
+                                    value = "${activeKeywordCount}개",
+                                    onClick = { navController?.navigate("keyword_alarm") }
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                SummaryStatRowItem(
+                                    label = "최근 본 딜",
+                                    value = "${recentDeals.size}건",
+                                    onClick = onNavigateToRecentDeals
+                                )
+                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                                SummaryStatRowItem(
+                                    label = "작성 글·댓글",
+                                    value = "${myPostsCount + myCommentsCount}건",
+                                    onClick = onNavigateToMyPosts
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                SummaryStatItem(
+                                    modifier = Modifier.weight(1f),
+                                    label = "알림 키워드",
+                                    value = "${activeKeywordCount}개",
+                                    onClick = { navController?.navigate("keyword_alarm") }
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                )
+                                SummaryStatItem(
+                                    modifier = Modifier.weight(1f),
+                                    label = "최근 본 딜",
+                                    value = "${recentDeals.size}건",
+                                    onClick = onNavigateToRecentDeals
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(28.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+                                )
+                                SummaryStatItem(
+                                    modifier = Modifier.weight(1f),
+                                    label = "작성 글·댓글",
+                                    value = "${myPostsCount + myCommentsCount}건",
+                                    onClick = onNavigateToMyPosts
+                                )
+                            }
                         }
                     }
                 }
@@ -328,10 +393,12 @@ fun MyPageScreen(
                     ) {
                         Text(
                             text = "최근 본 핫딜",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.3).sp
+                            ),
                             color = MaterialTheme.colorScheme.onBackground,
-                            letterSpacing = (-0.3).sp
+                            modifier = Modifier.semantics { heading() }
                         )
                         if (recentDeals.isNotEmpty()) {
                             Box(
@@ -345,6 +412,7 @@ fun MyPageScreen(
                                 Text(
                                     text = "전체보기",
                                     fontSize = 13.sp,
+                                    lineHeight = 18.sp,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.SemiBold
                                 )
@@ -374,6 +442,7 @@ fun MyPageScreen(
                                 Text(
                                     text = "최근 확인한 핫딜이 없습니다.",
                                     fontSize = 13.sp,
+                                    lineHeight = 18.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -398,7 +467,7 @@ fun MyPageScreen(
                                 var activeRecentUrl by remember(proxiedUrl) { mutableStateOf(proxiedUrl) }
                                 Card(
                                     modifier = Modifier
-                                        .width(136.dp)
+                                        .width(if (isLargeFontScale) 168.dp else 136.dp)
                                         .clickable { navController?.navigate("deal_detail/${deal.id}") },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -438,17 +507,22 @@ fun MyPageScreen(
                                         Spacer(modifier = Modifier.height(8.dp))
                                         Text(
                                             text = deal.title.replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]+\\s*"), ""),
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.SemiBold,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.SemiBold,
+                                                letterSpacing = (-0.2).sp
+                                            ),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            letterSpacing = (-0.2).sp
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Spacer(modifier = Modifier.height(2.dp))
                                         Text(
                                             text = formatPrice(deal.price, deal.currency, deal.title),
-                                            style = PriceTextStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.ExtraBold),
+                                            style = PriceTextStyle.copy(
+                                                fontSize = 12.sp,
+                                                lineHeight = 16.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
                                             color = semantic.priceAccent
                                         )
                                     }
@@ -469,11 +543,14 @@ fun MyPageScreen(
                     ) {
                         Text(
                             text = "주목할 만한 인기 핫딜",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.3).sp
+                            ),
                             color = MaterialTheme.colorScheme.onBackground,
-                            letterSpacing = (-0.3).sp,
-                            modifier = Modifier.padding(horizontal = 2.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 2.dp)
+                                .semantics { heading() }
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -539,28 +616,35 @@ fun MyPageScreen(
                                                     Text(
                                                         text = deal.siteName.substringBefore(",").trim(),
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        fontSize = 10.sp,
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 15.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
                                                     )
                                                 }
-                                                val rawShip = deal.shippingFee?.trim().orEmpty()
+                                                val cleanedShip = formatDisplayShippingFee(deal.shippingFee)
                                                 val shipLabel = when {
-                                                    rawShip.isEmpty() || rawShip == "정보 없음" || rawShip == "배송비 확인 필요" -> "배송비: 확인 필요"
-                                                    rawShip in listOf("0", "0원", "무배", "무료", "무료배송") -> "배송비: 무료"
-                                                    rawShip.startsWith("배송비") -> rawShip
-                                                    else -> "배송비: ${rawShip.replace("무료배송", "무료")}"
+                                                    cleanedShip == null || cleanedShip == "배송비 확인 필요" || cleanedShip == "배송비확인필요" -> null
+                                                    cleanedShip in listOf("0", "0원", "무배", "무료", "무료배송") -> "배송비: 무료"
+                                                    cleanedShip.startsWith("배송비") -> cleanedShip
+                                                    else -> "배송비: ${cleanedShip.replace("무료배송", "무료")}"
                                                 }
-                                                Text(
-                                                    text = shipLabel,
-                                                    fontSize = 11.sp,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
+                                                if (shipLabel != null) {
+                                                    Text(
+                                                        text = shipLabel,
+                                                        fontSize = 11.sp,
+                                                        lineHeight = 15.sp,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                             Spacer(modifier = Modifier.height(4.dp))
                                             Text(
                                                 text = deal.title.replace(Regex("^[\\uD83C-\\uDBFF\\uDC00-\\uDFFF\\u2600-\\u27BF\\uFE0F]+\\s*"), ""),
                                                 fontSize = 13.sp,
+                                                lineHeight = 18.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 2,
@@ -570,7 +654,11 @@ fun MyPageScreen(
                                             Spacer(modifier = Modifier.height(2.dp))
                                             Text(
                                                 text = formatPrice(deal.price, deal.currency, deal.title),
-                                                style = PriceTextStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.ExtraBold),
+                                                style = PriceTextStyle.copy(
+                                                    fontSize = 13.sp,
+                                                    lineHeight = 18.sp,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
                                                 color = semantic.priceAccent
                                             )
                                         }
@@ -597,10 +685,11 @@ fun MyPageScreen(
                 ) {
                     Text(
                         text = "활동 및 관리",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.3).sp
+                        ),
                         color = MaterialTheme.colorScheme.onBackground,
-                        letterSpacing = (-0.3).sp,
                         modifier = Modifier
                             .padding(horizontal = 2.dp, vertical = 6.dp)
                             .semantics { heading() }
@@ -684,7 +773,8 @@ fun MyPageScreen(
                 val isCommunityPost = listOf(
                     "ppomppu.co.kr", "fmkorea.com", "quasarzone.com",
                     "ruliweb.com", "clien.net", "bbasak.com",
-                    "dealbada.com", "eomisae.co.kr", "coolenjoy.net"
+                    "dealbada.com", "eomisae.co.kr", "coolenjoy.net",
+                    "arca.live"
                 ).any { lowerUrl.contains(it) }
                 if (isCommunityPost && navController != null) {
                     val encodedUrl = URLEncoder.encode(url, "UTF-8")
@@ -737,14 +827,16 @@ fun DeviceSyncBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = "다른 기기와 동기화",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.ExtraBold,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    fontWeight = FontWeight.ExtraBold
+                ),
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.semantics { heading() }
             )
@@ -773,11 +865,17 @@ fun DeviceSyncBottomSheet(
                                 selected = isSelected
                             }
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
                             Text(
                                 text = label,
                                 fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
                                 fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
                                 color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -802,6 +900,7 @@ fun DeviceSyncBottomSheet(
                             Text(
                                 text = "발급 버튼을 누르면 10분간 유효한 6자리 일회성 코드가 생성됩니다.",
                                 fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
                                 color = semantic.textMuted,
                                 textAlign = TextAlign.Center
                             )
@@ -812,6 +911,7 @@ fun DeviceSyncBottomSheet(
                                 text = issuedCode.chunked(3).joinToString(" "),
                                 style = PriceTextStyle.copy(
                                     fontSize = 30.sp,
+                                    lineHeight = 36.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 3.sp
                                 ),
@@ -824,6 +924,7 @@ fun DeviceSyncBottomSheet(
                                     "코드가 만료되었어요. 새로 발급해 주세요."
                                 },
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (uiState.remainingSec > 0) semantic.success else semantic.danger
                             )
@@ -845,6 +946,7 @@ fun DeviceSyncBottomSheet(
                             Text(
                                 text = uiState.issueError,
                                 fontSize = 12.sp,
+                                lineHeight = 16.sp,
                                 color = semantic.danger,
                                 textAlign = TextAlign.Center
                             )
@@ -902,6 +1004,7 @@ fun DeviceSyncBottomSheet(
                             Text(
                                 text = uiState.claimError,
                                 fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
                                 color = semantic.onDangerContainer,
                                 modifier = Modifier.padding(12.dp)
                             )
@@ -917,6 +1020,7 @@ fun DeviceSyncBottomSheet(
                             Text(
                                 text = uiState.claimSuccessMessage,
                                 fontSize = 12.5.sp,
+                                lineHeight = 18.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = semantic.onSuccessContainer,
                                 modifier = Modifier.padding(12.dp)
@@ -967,15 +1071,52 @@ private fun SummaryStatItem(
         Text(
             text = value,
             fontSize = 15.sp,
+            lineHeight = 20.sp,
             fontWeight = FontWeight.ExtraBold,
             color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
             text = label,
-            fontSize = 11.sp,
+            fontSize = 11.5.sp,
+            lineHeight = 15.sp,
             fontWeight = FontWeight.Medium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun SummaryStatRowItem(
+    label: String,
+    value: String,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.Medium
+            ),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleSmall.copy(
+                fontWeight = FontWeight.ExtraBold
+            ),
+            color = MaterialTheme.colorScheme.onSurface
         )
     }
 }
@@ -989,9 +1130,11 @@ fun MyPageMenuItem(
     textColor: Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit
 ) {
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 48.dp)
             .clickable(onClick = onClick)
             .padding(vertical = 14.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1003,22 +1146,48 @@ fun MyPageMenuItem(
             tint = iconColor
         )
         Spacer(modifier = Modifier.width(12.dp))
-        Text(
-            text = title,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = textColor,
-            modifier = Modifier.weight(1f),
-            letterSpacing = (-0.2).sp
-        )
-        if (value != null) {
-            Text(
-                text = value,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        if (isLargeFontScale && value != null) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = (-0.2).sp
+                    ),
+                    color = textColor
+                )
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontWeight = FontWeight.Medium
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             Spacer(modifier = Modifier.width(6.dp))
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = (-0.2).sp
+                ),
+                color = textColor,
+                modifier = Modifier.weight(1f)
+            )
+            if (value != null) {
+                Text(
+                    text = value,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
         }
         Icon(
             imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,

@@ -120,6 +120,22 @@ fun PinLockDialog(
     val mainColor = MaterialTheme.colorScheme.error
     val gradientColors = listOf(Color(0xFFC92A37), Color(0xFFB84500))
 
+    // 저장된 PIN이 비어 있는 상태에서 검증 모드로 진입하면 영구 잠금을 막기 위해 안전 해제
+    LaunchedEffect(isSetupMode, correctPin) {
+        if (!isSetupMode && correctPin.isBlank()) {
+            prefs?.edit()
+                ?.putBoolean("app_lock_enabled", false)
+                ?.putInt("app_lock_fail_count", 0)
+                ?.apply()
+            Toast.makeText(
+                context,
+                "저장된 PIN 정보가 없어 잠금을 안전 해제했어요.",
+                Toast.LENGTH_SHORT
+            ).show()
+            onSuccess("")
+        }
+    }
+
     // 실시간 차단 카운트다운 타이머 연동
     LaunchedEffect(blockedUntil) {
         while (true) {
@@ -313,7 +329,20 @@ fun PinLockDialog(
                                                             }
                                                         }
                                                     } else {
-                                                        if (pinInput == correctPin) {
+                                                        if (correctPin.isBlank()) {
+                                                            pinInput = ""
+                                                            prefs?.edit()
+                                                                ?.putBoolean("app_lock_enabled", false)
+                                                                ?.putInt("app_lock_fail_count", 0)
+                                                                ?.apply()
+                                                            errorCount = 0
+                                                            Toast.makeText(
+                                                                context,
+                                                                "저장된 PIN 정보가 없어 잠금을 안전 해제했어요.",
+                                                                Toast.LENGTH_SHORT
+                                                            ).show()
+                                                            onSuccess("")
+                                                        } else if (pinInput == correctPin) {
                                                             prefs?.edit()?.putInt("app_lock_fail_count", 0)?.apply()
                                                             errorCount = 0
                                                             onSuccess(pinInput)

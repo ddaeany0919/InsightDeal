@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.ddaeany0919.insightdeal.network.ApiProduct
 import com.ddaeany0919.insightdeal.network.ApiService
 import com.ddaeany0919.insightdeal.network.NetworkModule
+import com.ddaeany0919.insightdeal.presentation.formatHistoryPointSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -53,84 +54,129 @@ class PriceChartViewModel(
             _errorMessage.value = null
 
             try {
-                // 1. 실제 가격 이력 API 호출 (/api/product/{productId}/history)
-                val historyResult = withContext(ioDispatcher) {
-                    runCatching { apiService.getProductPriceHistory(productId) }
+                // 1. 실존 백엔드 커뮤니티 딜 이력 API 우선 호출 (/api/community/deals/{dealId}/history)
+                val communityHistoryResp = withContext(ioDispatcher) {
+                    runCatching { apiService.getDealPriceHistory(dealId = productId, period = "3m") }
                 }
+                val communityPoints = communityHistoryResp.getOrNull()
+                    ?.takeIf { it.isSuccessful }
+                    ?.body()
+                    .orEmpty()
+                    .filter { it.price > 0 }
 
-                val parsedHistory = historyResult.getOrNull()?.let { response ->
-                    if (response.isSuccessful) {
-                        val rawPoints = response.body()
-                            .orEmpty()
-                            .filter { it.price > 0 }
-                            .sortedBy { it.tracked_at }
+                val parsedHistory = if (communityPoints.isNotEmpty()) {
+                    communityPoints.mapIndexed { index, point ->
+                        val prevPrice = communityPoints.getOrNull(index - 1)?.price
+                        val change = if (prevPrice != null && prevPrice > 0) point.price - prevPrice else 0
+                        PriceHistoryData(
+                            price = point.price,
+                            date = point.date,
+                            siteName = formatHistoryPointSource(point.siteName, point.shopName, point.platform).orEmpty(),
+                            priceChange = change
+                        )
+                    }
+                } else {
+                    // 레거시 엔드포인트/단위 테스트 스텁 폴백 (/api/product/{productId}/history)
+                    val historyResult = withContext(ioDispatcher) {
+                        runCatching { apiService.getProductPriceHistory(productId) }
+                    }
+                    historyResult.getOrNull()?.let { response ->
+                        if (response.isSuccessful) {
+                            val rawPoints = response.body()
+                                .orEmpty()
+                                .filter { it.price > 0 }
+                                .sortedBy { it.tracked_at }
 
-                        rawPoints.mapIndexed { index, point ->
-                            val prevPrice = rawPoints.getOrNull(index - 1)?.price
-                            val change = if (prevPrice != null && prevPrice > 0) point.price - prevPrice else 0
-                            PriceHistoryData(
-                                price = point.price,
-                                date = point.tracked_at,
-                                siteName = "",
-                                priceChange = change
-                            )
+                            rawPoints.mapIndexed { index, point ->
+                                val prevPrice = rawPoints.getOrNull(index - 1)?.price
+                                val change = if (prevPrice != null && prevPrice > 0) point.price - prevPrice else 0
+                                PriceHistoryData(
+                                    price = point.price,
+                                    date = point.tracked_at,
+                                    siteName = "",
+                                    priceChange = change
+                                )
+                            }
+                        } else {
+                            if (response.code() >= 500) {
+                                _errorMessage.value = "가격 이력을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+                            }
+                            emptyList()
                         }
-                    } else {
-                        if (response.code() >= 500) {
-                            _errorMessage.value = "가격 이력을 불러오지 못했어요. 잠시 후 다시 시도해 주세요."
+                    } ?: run {
+                        val err = historyResult.exceptionOrNull()
+                        if (err is CancellationException) throw err
+                        if (err is HttpException) {
+                            _errorMessage.value = "네트워크 오류: ${err.code()}"
+                        } else {
+                            _errorMessage.value = "데이터 로드 중 오류 발생: ${err?.message ?: "알 수 없는 오류"}"
                         }
                         emptyList()
                     }
-                } ?: run {
-                    val err = historyResult.exceptionOrNull()
-                    if (err is CancellationException) throw err
-                    if (err is HttpException) {
-                        _errorMessage.value = "네트워크 오류: ${err.code()}"
-                    } else {
-                        _errorMessage.value = "데이터 로드 중 오류 발생: ${err?.message ?: "알 수 없는 오류"}"
-                    }
-                    emptyList()
                 }
 
                 // 이력 먼저 확정 (calculatePriceChange가 빈 이력을 읽던 순서 버그 해결)
                 _priceHistory.value = parsedHistory
 
-                // 2. 상품 정보 API 시도 (없으면 실이력 기반 요약 또는 null 유지)
-                val productResp = withContext(ioDispatcher) {
-                    runCatching { apiService.getProduct(productId) }.getOrNull()
+                // 2. 커뮤니티 딜 상세 API 우선 조회 후 레거시 /products 폴백
+                val dealResp = withContext(ioDispatcher) {
+                    runCatching { apiService.getEnhancedDealInfo(dealId = productId) }.getOrNull()
                 }
-                val apiProduct = productResp?.takeIf { it.isSuccessful }?.body()
-                if (apiProduct != null) {
+                val enhancedDeal = dealResp?.takeIf { it.isSuccessful }?.body()
+                if (enhancedDeal != null) {
+                    val current = enhancedDeal.price.toInt().takeIf { it > 0 }
+                        ?: parsedHistory.lastOrNull()?.price
+                        ?: 0
                     _product.value = ProductData(
-                        id = apiProduct.id,
-                        title = apiProduct.title,
-                        brand = apiProduct.brand ?: "",
-                        imageUrl = apiProduct.image_url ?: "",
-                        currentPrice = apiProduct.current_price ?: parsedHistory.lastOrNull()?.price ?: 0,
-                        originalPrice = apiProduct.original_price ?: 0,
-                        lowestPrice = apiProduct.lowest_price ?: parsedHistory.minOfOrNull { it.price } ?: apiProduct.current_price ?: 0,
-                        highestPrice = apiProduct.highest_price ?: parsedHistory.maxOfOrNull { it.price } ?: apiProduct.current_price ?: 0,
-                        targetPrice = apiProduct.target_price ?: 0,
-                        priceChangePercent = calculatePriceChange(apiProduct.current_price ?: parsedHistory.lastOrNull()?.price ?: 0, parsedHistory),
-                        discountRate = calculateDiscountRate(apiProduct)
-                    )
-                } else if (parsedHistory.isNotEmpty()) {
-                    val current = parsedHistory.last().price
-                    _product.value = ProductData(
-                        id = productId,
-                        title = "상품 #$productId",
-                        brand = "",
-                        imageUrl = "",
+                        id = enhancedDeal.id,
+                        title = enhancedDeal.title,
+                        brand = enhancedDeal.shopName ?: enhancedDeal.siteName,
+                        imageUrl = enhancedDeal.imageUrl ?: "",
                         currentPrice = current,
-                        originalPrice = 0,
-                        lowestPrice = parsedHistory.minOf { it.price },
-                        highestPrice = parsedHistory.maxOf { it.price },
+                        originalPrice = enhancedDeal.originalPrice?.toInt() ?: 0,
+                        lowestPrice = parsedHistory.minOfOrNull { it.price } ?: current,
+                        highestPrice = parsedHistory.maxOfOrNull { it.price } ?: current,
                         targetPrice = 0,
                         priceChangePercent = calculatePriceChange(current, parsedHistory),
-                        discountRate = 0
+                        discountRate = enhancedDeal.discountRate ?: 0
                     )
                 } else {
-                    _product.value = null
+                    val productResp = withContext(ioDispatcher) {
+                        runCatching { apiService.getProduct(productId) }.getOrNull()
+                    }
+                    val apiProduct = productResp?.takeIf { it.isSuccessful }?.body()
+                    if (apiProduct != null) {
+                        _product.value = ProductData(
+                            id = apiProduct.id,
+                            title = apiProduct.title,
+                            brand = apiProduct.brand ?: "",
+                            imageUrl = apiProduct.image_url ?: "",
+                            currentPrice = apiProduct.current_price ?: parsedHistory.lastOrNull()?.price ?: 0,
+                            originalPrice = apiProduct.original_price ?: 0,
+                            lowestPrice = apiProduct.lowest_price ?: parsedHistory.minOfOrNull { it.price } ?: apiProduct.current_price ?: 0,
+                            highestPrice = apiProduct.highest_price ?: parsedHistory.maxOfOrNull { it.price } ?: apiProduct.current_price ?: 0,
+                            targetPrice = apiProduct.target_price ?: 0,
+                            priceChangePercent = calculatePriceChange(apiProduct.current_price ?: parsedHistory.lastOrNull()?.price ?: 0, parsedHistory),
+                            discountRate = calculateDiscountRate(apiProduct)
+                        )
+                    } else if (parsedHistory.isNotEmpty()) {
+                        val current = parsedHistory.last().price
+                        _product.value = ProductData(
+                            id = productId,
+                            title = "상품 #$productId",
+                            brand = "",
+                            imageUrl = "",
+                            currentPrice = current,
+                            originalPrice = 0,
+                            lowestPrice = parsedHistory.minOf { it.price },
+                            highestPrice = parsedHistory.maxOf { it.price },
+                            targetPrice = 0,
+                            priceChangePercent = calculatePriceChange(current, parsedHistory),
+                            discountRate = 0
+                        )
+                    } else {
+                        _product.value = null
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -205,13 +251,13 @@ class PriceChartViewModel(
                 savings = product.targetPrice - product.currentPrice
             )
 
-            product.lowestPrice > 0 && product.currentPrice == product.lowestPrice -> BuyingAdvice(
+            product.highestPrice > product.lowestPrice && product.lowestPrice > 0 && product.currentPrice == product.lowestPrice -> BuyingAdvice(
                 timing = "지금 구매",
                 reason = "역대 최저가입니다! 높은 확률로 다시 오르지 않을 가격입니다.",
                 savings = (product.highestPrice - product.currentPrice).coerceAtLeast(0)
             )
 
-            product.lowestPrice > 0 && product.currentPrice <= (product.lowestPrice * 1.05).toInt() -> BuyingAdvice(
+            product.highestPrice > product.lowestPrice && product.lowestPrice > 0 && product.currentPrice <= (product.lowestPrice * 1.05).toInt() -> BuyingAdvice(
                 timing = "지금 구매",
                 reason = "최저가에 근접한 좋은 가격입니다.",
                 savings = ((product.lowestPrice * 1.05).toInt() - product.currentPrice).coerceAtLeast(0)

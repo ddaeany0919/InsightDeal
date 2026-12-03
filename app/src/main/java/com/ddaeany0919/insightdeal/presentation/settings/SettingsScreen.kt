@@ -45,6 +45,7 @@ import coil.imageLoader
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
+import com.ddaeany0919.insightdeal.BuildConfig
 import com.ddaeany0919.insightdeal.core.security.EncryptedPrefsManager
 import com.ddaeany0919.insightdeal.data.LocalDataProvider
 import com.ddaeany0919.insightdeal.models.CategoryCatalog
@@ -107,7 +108,13 @@ fun SettingsScreen(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text("설정", fontWeight = FontWeight.Bold, fontSize = 19.sp, letterSpacing = (-0.4).sp) },
+                title = {
+                    Text(
+                        text = "설정",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     A11yIconButton(onClick = onBackClick, contentDescription = "뒤로가기") {
                         Icon(
@@ -188,12 +195,13 @@ fun SettingsScreen(
                                 Text(
                                     text = "테스트 알림 보내기",
                                     fontSize = 15.sp,
+                                    lineHeight = 21.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
                                     text = if (testPushState.isSending) "테스트 알림을 발송하고 있어요..." else "현재 기기 푸시 수신 확인",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -207,6 +215,7 @@ fun SettingsScreen(
                                 Text(
                                     text = "발송",
                                     fontSize = 13.5.sp,
+                                    lineHeight = 18.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
@@ -293,12 +302,13 @@ fun SettingsScreen(
                                     Text(
                                         text = "앱 잠금 및 생체 인증",
                                         fontSize = 15.sp,
+                                        lineHeight = 21.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Text(
                                         text = if (isPinLockedEnabled || isBiometricEnabled) "사용 중" else "사용 안 함",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -452,18 +462,22 @@ fun SettingsScreen(
                                         }
                                         if (isChecked) {
                                             val biometricManager = androidx.biometric.BiometricManager.from(ctx)
-                                            val authenticators = androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG or
-                                                                 androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
+                                            val authenticators = androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 
                                             if (biometricManager.canAuthenticate(authenticators) != androidx.biometric.BiometricManager.BIOMETRIC_SUCCESS) {
                                                 isBiometricEnabled = false
                                                 prefs.edit().putBoolean("biometric_lock_enabled", false).apply()
                                                 android.widget.Toast.makeText(ctx, "기기에 등록된 생체 인증 정보가 없어요.", android.widget.Toast.LENGTH_LONG).show()
-                                            } else {
+                                                return@SettingsSwitchRow
+                                            }
+
+                                            fun enableBiometricWithBackupPin(backupPin: String) {
                                                 val activity = ctx as? androidx.fragment.app.FragmentActivity
                                                 if (activity != null) {
                                                     val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
-                                                    val biometricPrompt = androidx.biometric.BiometricPrompt(activity, executor,
+                                                    val biometricPrompt = androidx.biometric.BiometricPrompt(
+                                                        activity,
+                                                        executor,
                                                         object : androidx.biometric.BiometricPrompt.AuthenticationCallback() {
                                                             override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
                                                                 super.onAuthenticationError(errorCode, errString)
@@ -472,6 +486,7 @@ fun SettingsScreen(
                                                             override fun onAuthenticationSucceeded(result: androidx.biometric.BiometricPrompt.AuthenticationResult) {
                                                                 super.onAuthenticationSucceeded(result)
                                                                 prefs.edit()
+                                                                    .putString("app_lock_pin", backupPin)
                                                                     .putBoolean("biometric_lock_enabled", true)
                                                                     .putBoolean("app_lock_enabled", false)
                                                                     .apply()
@@ -482,17 +497,20 @@ fun SettingsScreen(
                                                             override fun onAuthenticationFailed() {
                                                                 super.onAuthenticationFailed()
                                                             }
-                                                        })
+                                                        }
+                                                    )
 
                                                     val promptInfo = androidx.biometric.BiometricPrompt.PromptInfo.Builder()
                                                         .setTitle("생체 인식 보안 활성화")
                                                         .setSubtitle("지문 센서에 손가락을 대주세요.")
                                                         .setNegativeButtonText("취소")
+                                                        .setAllowedAuthenticators(authenticators)
                                                         .build()
 
                                                     biometricPrompt.authenticate(promptInfo)
                                                 } else {
                                                     prefs.edit()
+                                                        .putString("app_lock_pin", backupPin)
                                                         .putBoolean("biometric_lock_enabled", true)
                                                         .putBoolean("app_lock_enabled", false)
                                                         .apply()
@@ -500,6 +518,25 @@ fun SettingsScreen(
                                                     isPinLockedEnabled = false
                                                     android.widget.Toast.makeText(ctx, "생체 지문 잠금이 활성화되었습니다.", android.widget.Toast.LENGTH_SHORT).show()
                                                 }
+                                            }
+
+                                            // PIN 미설정 상태에서 생체 잠금 단독 활성화 시 영구 잠금 방지를 위해 비상 PIN 선행 설정 강제
+                                            val existingPin = prefs.getString("app_lock_pin", "")?.trim().orEmpty()
+                                            if (existingPin.length != 4) {
+                                                android.widget.Toast.makeText(
+                                                    ctx,
+                                                    "생체 인증 실패 시 사용할 4자리 비상 PIN을 먼저 설정해 주세요.",
+                                                    android.widget.Toast.LENGTH_LONG
+                                                ).show()
+                                                pinDialogSetupMode = true
+                                                pinCorrectPin = ""
+                                                pinSuccessCallback = { newPin ->
+                                                    prefs.edit().putString("app_lock_pin", newPin).apply()
+                                                    enableBiometricWithBackupPin(newPin)
+                                                }
+                                                showPinDialog = true
+                                            } else {
+                                                enableBiometricWithBackupPin(existingPin)
                                             }
                                         } else {
                                             prefs.edit().putBoolean("biometric_lock_enabled", false).apply()
@@ -542,6 +579,7 @@ fun SettingsScreen(
                             Text(
                                 text = "표시할 커뮤니티 출처 선택",
                                 fontSize = 15.sp,
+                                lineHeight = 21.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f)
@@ -611,7 +649,7 @@ fun SettingsScreen(
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = platform,
-                                            fontSize = 14.sp,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Medium,
                                             color = MaterialTheme.colorScheme.onSurface,
                                             modifier = Modifier.weight(1f)
@@ -659,7 +697,7 @@ fun SettingsScreen(
                             icon = Icons.Outlined.Info,
                             iconTint = Color(0xFF4E5968),
                             title = "버전 정보",
-                            value = "1.0.0",
+                            value = BuildConfig.VERSION_NAME,
                             showChevron = false
                         )
 
@@ -676,7 +714,7 @@ fun SettingsScreen(
                             onClick = {
                                 val intent = android.content.Intent(android.content.Intent.ACTION_SENDTO, android.net.Uri.parse("mailto:support@insightdeal.com"))
                                 intent.putExtra(android.content.Intent.EXTRA_SUBJECT, "[얼만데] 소중한 의견 남기기")
-                                intent.putExtra(android.content.Intent.EXTRA_TEXT, "앱 이용에 관한 소중한 의견이나 버그 제보를 작성해 주세요.\n\n기기 ID: ${deviceUuid.ifBlank { "unknown" }}\n앱 버전: 1.0.0\n의견 내용:")
+                                intent.putExtra(android.content.Intent.EXTRA_TEXT, "앱 이용에 관한 소중한 의견이나 버그 제보를 작성해 주세요.\n\n기기 ID: ${deviceUuid.ifBlank { "unknown" }}\n앱 버전: ${BuildConfig.VERSION_NAME}\n의견 내용:")
                                 try {
                                     ctx.startActivity(intent)
                                 } catch (e: Exception) {
@@ -709,7 +747,12 @@ fun SettingsScreen(
                                 onDismissRequest = { showPolicyDialog = false },
                                 title = {
                                     Column(modifier = Modifier.fillMaxWidth()) {
-                                        Text("약관 및 정책", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        Text(
+                                            text = "약관 및 정책",
+                                            style = MaterialTheme.typography.titleLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
                                         Spacer(modifier = Modifier.height(14.dp))
 
                                         Row(
@@ -731,14 +774,16 @@ fun SettingsScreen(
                                                             RoundedCornerShape(8.dp)
                                                         )
                                                         .clickable { selectedPolicyTab = index }
-                                                        .padding(vertical = 8.dp),
+                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
                                                         text = tabTitle,
+                                                        style = MaterialTheme.typography.labelMedium,
                                                         color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
                                                         fontWeight = FontWeight.Bold,
-                                                        fontSize = 11.sp
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
@@ -821,7 +866,7 @@ fun SettingsScreen(
             Text(
                 "얼만데 © 2026",
                 modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
@@ -870,6 +915,7 @@ fun SettingsSectionTitle(title: String) {
     Text(
         text = title,
         fontSize = 13.sp,
+        lineHeight = 18.sp,
         fontWeight = FontWeight.Bold,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(bottom = 8.dp, start = 4.dp, top = 4.dp)
@@ -899,6 +945,7 @@ fun SettingsSwitchRow(
             Text(
                 text = title,
                 fontSize = 15.sp,
+                lineHeight = 21.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
@@ -906,9 +953,8 @@ fun SettingsSwitchRow(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 16.sp
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -951,6 +997,7 @@ fun SettingsNavigationRow(
                 Text(
                     text = title,
                     fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -958,6 +1005,7 @@ fun SettingsNavigationRow(
                 Text(
                     text = value!!,
                     fontSize = 12.5.sp,
+                    lineHeight = 17.sp,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
@@ -971,6 +1019,7 @@ fun SettingsNavigationRow(
             Text(
                 text = title,
                 fontSize = 15.sp,
+                lineHeight = 21.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f)
@@ -980,6 +1029,7 @@ fun SettingsNavigationRow(
                 Text(
                     text = value,
                     fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1034,6 +1084,7 @@ fun ExpandableThemeSetting(
                     Text(
                         text = "테마 설정",
                         fontSize = 15.sp,
+                        lineHeight = 21.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
@@ -1041,6 +1092,7 @@ fun ExpandableThemeSetting(
                     Text(
                         text = modeLabel,
                         fontSize = 12.5.sp,
+                        lineHeight = 17.sp,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -1051,6 +1103,7 @@ fun ExpandableThemeSetting(
                 Text(
                     text = "테마 설정",
                     fontSize = 15.sp,
+                    lineHeight = 21.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -1058,6 +1111,7 @@ fun ExpandableThemeSetting(
                 Text(
                     text = modeLabel,
                     fontSize = 13.5.sp,
+                    lineHeight = 18.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1116,7 +1170,7 @@ private fun ThemeOptionRow(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = label,
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (current == value) FontWeight.Bold else FontWeight.Medium,
             color = if (current == value) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
         )

@@ -17,7 +17,7 @@
     <string name="default_notification_channel_name">얼만데 알림</string>
     
     <!-- 검색 관련 -->
-    <string name="search_hint">핫딜 검색 (갤럭시, 아이폰, 노트북...)"</string>
+    <string name="search_hint">핫딜 검색 (갤럭시, 아이폰, 노트북...)</string>
     <string name="search_no_results">검색 결과가 없습니다</string>
     
     <!-- 일반 텍스트 -->

@@ -211,7 +211,10 @@ data class DealItem(
     val similarDeals: List<DealItem>? = emptyList(),
 
     @SerializedName(value = "app_comment_count", alternate = ["appCommentCount"])
-    val appCommentCount: Int = 0
+    val appCommentCount: Int = 0,
+
+    @SerializedName(value = "initial_history_period", alternate = ["initialHistoryPeriod"])
+    val initialHistoryPeriod: String? = null
 ) {
     /**
      * 할인된 가격 계산
@@ -339,7 +342,8 @@ data class DealItem(
         reportCount = count,
         initialHistory = initialHistory,
         similarDeals = similarDeals ?: emptyList(),
-        appCommentCount = appCommentCount
+        appCommentCount = appCommentCount,
+        initialHistoryPeriod = initialHistoryPeriod
     )
 }
 

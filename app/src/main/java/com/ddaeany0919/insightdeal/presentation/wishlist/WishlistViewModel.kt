@@ -28,11 +28,11 @@ sealed class WishlistUiState {
 
 class WishlistViewModel(
     private val wishlistRepository: WishlistRepository,
-    private val userIdProvider: () -> String
+    private val userIdProvider: () -> String,
+    private val priceHistoryRepository: com.ddaeany0919.insightdeal.data.PriceHistoryRepository =
+        com.ddaeany0919.insightdeal.data.PriceHistoryRepository()
 ) : ViewModel() {
 
-    private val priceHistoryRepository = com.ddaeany0919.insightdeal.data.PriceHistoryRepository()
-    
     private val _itemPriceHistories = MutableStateFlow<Map<Int, com.ddaeany0919.insightdeal.data.PriceHistory>>(emptyMap())
     val itemPriceHistories: StateFlow<Map<Int, com.ddaeany0919.insightdeal.data.PriceHistory>> = _itemPriceHistories
 
@@ -219,10 +219,13 @@ class WishlistViewModel(
             try {
                 if (_itemPriceHistories.value.containsKey(item.id)) return@launch
 
-                val history = priceHistoryRepository.getPriceHistory(item.keyword, item.id, 30)
-                if (history != null) {
-                    _itemPriceHistories.value = _itemPriceHistories.value + (item.id to history)
-                }
+                val explicitDealId = com.ddaeany0919.insightdeal.data.PriceHistoryRepository.extractDealIdFromUrl(item.productUrl)
+                val history = priceHistoryRepository.getPriceHistoryForKeyword(
+                    keyword = item.keyword,
+                    explicitDealId = explicitDealId,
+                    periodDays = 30
+                )
+                _itemPriceHistories.value = _itemPriceHistories.value + (item.id to history)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
