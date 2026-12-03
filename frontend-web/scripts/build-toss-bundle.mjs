@@ -59,9 +59,11 @@ try {
 if (fs.existsSync(outDir)) {
   for (const entry of fs.readdirSync(outDir)) {
     if (
+      entry === "sw.js" ||
       entry === "pwa-sw.js" ||
-      /^workbox-.*\.js$/.test(entry) ||
-      /^swe-worker-.*\.js$/.test(entry)
+      entry === "pwa-sw.js.map" ||
+      /^workbox-.*\.js(\.map)?$/.test(entry) ||
+      /^swe-worker-.*\.js(\.map)?$/.test(entry)
     ) {
       fs.rmSync(path.join(outDir, entry), { force: true });
       console.log(`🧹 [번들 정화] 웹 PWA 잔재 제거: out/${entry}`);

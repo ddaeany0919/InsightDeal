@@ -834,4 +834,479 @@ export function resetTossPushHelpersForTest(): void {
   cachedAnonKey = null;
   anonKeyPromise = null;
   anonSyncPromise = null;
+  tossLoginPromise = null;
+}
+
+const TOSS_SESSION_TOKEN_KEY = "insightdeal_toss_session_token";
+let tossLoginPromise: Promise<TossAppLoginResult> | null = null;
+
+export interface TossPaybackSummary {
+  pending_count?: number;
+  paid_total_krw?: number;
+  [key: string]: unknown;
+}
+
+export interface TossAuthLoginResponse {
+  authenticated: boolean;
+  user_key_masked?: string | null;
+  session_token?: string | null;
+  keyword_mission_claimed?: boolean;
+  payback_summary?: TossPaybackSummary | null;
+  detail?: string;
+  message?: string;
+}
+
+export interface TossAppLoginResult {
+  ok: boolean;
+  authenticated: boolean;
+  sessionToken: string | null;
+  userKeyMasked?: string | null;
+  keywordMissionClaimed?: boolean;
+  paybackSummary?: TossPaybackSummary | null;
+  reason?: "unsupported" | "cancelled" | "error";
+  message?: string;
+}
+
+export interface TossPaybackClaimItem {
+  id: number | string;
+  claim_type: string;
+  amount_krw: number;
+  status: string;
+  order_amount_krw?: number | null;
+  created_at?: string | null;
+  paid_at?: string | null;
+}
+
+export interface TossMeResponse {
+  authenticated: boolean;
+  keyword_mission_claimed: boolean;
+  keyword_mission_reward_krw: number;
+  payback_min_order_krw: number;
+  payback_reward_krw: number;
+  pending_count: number;
+  paid_total_krw: number;
+  claims: TossPaybackClaimItem[];
+}
+
+export interface TossKeywordMissionResponse {
+  ok: boolean;
+  keyword: string;
+  rewarded: boolean;
+  reward_status: string;
+  amount_krw: number;
+  message?: string;
+  detail?: string;
+}
+
+export interface TossPaybackLinkResponse {
+  ok: boolean;
+  tracking_url: string;
+  partner_ref_id?: string | null;
+  min_order_krw: number;
+  reward_krw: number;
+  message?: string;
+  detail?: string;
+}
+
+export interface TossPaybackDealItem {
+  id: number;
+  title: string;
+  price?: string | number | null;
+  currency?: string | null;
+  shop_name?: string | null;
+  image_url?: string | null;
+  ecommerce_url?: string | null;
+  ecommerce_link?: string | null;
+  post_url?: string | null;
+  post_link?: string | null;
+  shipping_fee?: string | null;
+  category?: string | null;
+  min_order_krw?: number;
+  reward_krw?: number;
+  [key: string]: unknown;
+}
+
+export interface TossPaybackDealsResponse {
+  deals: TossPaybackDealItem[];
+  min_order_krw: number;
+  reward_krw: number;
+}
+
+/**
+ * 저장된 토스 미니앱 세션 토큰(`X-Toss-Session`)을 조회합니다.
+ */
+export function getStoredTossSessionToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const fromLocal = (localStorage.getItem(TOSS_SESSION_TOKEN_KEY) || "").trim();
+    if (fromLocal) return fromLocal;
+  } catch {}
+  try {
+    const fromSession = (sessionStorage.getItem(TOSS_SESSION_TOKEN_KEY) || "").trim();
+    if (fromSession) return fromSession;
+  } catch {}
+  return null;
+}
+
+function setStoredTossSessionToken(token: string): void {
+  const clean = token.trim();
+  if (!clean || typeof window === "undefined") return;
+  try {
+    localStorage.setItem(TOSS_SESSION_TOKEN_KEY, clean);
+  } catch {}
+  try {
+    sessionStorage.setItem(TOSS_SESSION_TOKEN_KEY, clean);
+  } catch {}
+}
+
+/**
+ * 저장된 토스 미니앱 세션 토큰을 제거합니다.
+ */
+export function clearTossSessionToken(): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem(TOSS_SESSION_TOKEN_KEY);
+  } catch {}
+  try {
+    sessionStorage.removeItem(TOSS_SESSION_TOKEN_KEY);
+  } catch {}
+}
+
+/**
+ * 토스쇼핑 공식 링크(`https://toss.shopping/...` 또는 `https://service.toss.im/shopping-discovery/...`)인지 검증합니다.
+ */
+export function isValidTossShoppingUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (host === "toss.shopping" || host === "www.toss.shopping") {
+      return true;
+    }
+    if (
+      host === "service.toss.im" &&
+      (parsed.pathname === "/shopping-discovery" ||
+        parsed.pathname.startsWith("/shopping-discovery/"))
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function loadTossLoginSdk(): Promise<TossSdkModule | null> {
+  if (typeof window === "undefined" || !isTossMiniAppEnv()) return null;
+  const loaded = await loadTossSdk();
+  if (loaded) return loaded;
+  if (!sdkPromise) {
+    sdkPromise = import("@apps-in-toss/web-framework").catch(() => {
+      sdkPromise = null;
+      return null;
+    });
+  }
+  return sdkPromise;
+}
+
+/**
+ * 사용자 명시적 액션 시에만 토스 로그인(`appLogin` / `TossAuth.login`)을 호출해
+ * `authorizationCode`를 백엔드 `/api/toss/auth/login`으로 교환하고 세션을 저장합니다.
+ * 토스 미니앱 환경이 아니거나 SDK 로그인 함수가 없으면 예외 없이 실패 결과를 반환합니다.
+ */
+export async function requestTossAppLogin(): Promise<TossAppLoginResult> {
+  if (typeof window === "undefined" || !isTossMiniAppEnv()) {
+    return {
+      ok: false,
+      authenticated: false,
+      sessionToken: null,
+      reason: "unsupported",
+      message: "토스 미니앱 환경에서만 토스 로그인을 이용할 수 있어요.",
+    };
+  }
+
+  if (tossLoginPromise) return tossLoginPromise;
+
+  tossLoginPromise = (async (): Promise<TossAppLoginResult> => {
+    try {
+      const sdk = await loadTossLoginSdk();
+      const loginFn =
+        typeof sdk?.appLogin === "function"
+          ? sdk.appLogin
+          : typeof sdk?.TossAuth?.login === "function"
+            ? sdk.TossAuth.login
+            : null;
+
+      if (!loginFn) {
+        return {
+          ok: false,
+          authenticated: false,
+          sessionToken: null,
+          reason: "unsupported",
+          message: "현재 앱 버전에서는 토스 로그인을 지원하지 않아요.",
+        };
+      }
+
+      let authResponse: { authorizationCode?: string; referrer?: string } | null = null;
+      try {
+        authResponse = await loginFn();
+      } catch (err) {
+        const isCancelled =
+          err instanceof Error &&
+          /abort|cancel|dismiss/i.test(`${err.name} ${err.message}`);
+        return {
+          ok: false,
+          authenticated: false,
+          sessionToken: null,
+          reason: isCancelled ? "cancelled" : "error",
+          message: isCancelled
+            ? "토스 로그인이 취소되었어요."
+            : "토스 로그인 인증에 실패했어요. 잠시 후 다시 시도해 주세요.",
+        };
+      }
+
+      const authorizationCode = String(authResponse?.authorizationCode || "").trim();
+      const referrer = String(authResponse?.referrer || "DEFAULT").trim() || "DEFAULT";
+      if (!authorizationCode) {
+        return {
+          ok: false,
+          authenticated: false,
+          sessionToken: null,
+          reason: "error",
+          message: "토스 로그인 인증 코드를 받지 못했어요.",
+        };
+      }
+
+      const { apiUrl, getOrCreateWebDeviceUuid } = await import("./utils");
+      const res = await fetch(apiUrl("/api/toss/auth/login"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          authorization_code: authorizationCode,
+          referrer,
+          device_uuid: getOrCreateWebDeviceUuid(),
+        }),
+      });
+
+      let data: TossAuthLoginResponse | null = null;
+      try {
+        data = (await res.json()) as TossAuthLoginResponse;
+      } catch {
+        data = null;
+      }
+
+      if (!res.ok || !data?.authenticated || !data?.session_token) {
+        return {
+          ok: false,
+          authenticated: false,
+          sessionToken: null,
+          reason: "error",
+          message:
+            data?.detail ||
+            data?.message ||
+            "토스 로그인 세션 확인에 실패했어요. 잠시 후 다시 시도해 주세요.",
+        };
+      }
+
+      setStoredTossSessionToken(data.session_token);
+      return {
+        ok: true,
+        authenticated: true,
+        sessionToken: data.session_token,
+        userKeyMasked: data.user_key_masked ?? null,
+        keywordMissionClaimed: Boolean(data.keyword_mission_claimed),
+        paybackSummary: data.payback_summary ?? null,
+      };
+    } catch {
+      return {
+        ok: false,
+        authenticated: false,
+        sessionToken: null,
+        reason: "error",
+        message: "토스 로그인 처리 중 오류가 발생했어요.",
+      };
+    } finally {
+      tossLoginPromise = null;
+    }
+  })();
+
+  return tossLoginPromise;
+}
+
+/**
+ * 토스 로그인 세션 기준 리워드·페이백 요약 및 적립 내역을 조회합니다.
+ */
+export async function fetchTossMe(
+  sessionToken?: string | null
+): Promise<TossMeResponse | null> {
+  if (typeof window === "undefined" || !isTossMiniAppEnv()) return null;
+  const token = (sessionToken ?? getStoredTossSessionToken() ?? "").trim();
+  if (!token) return null;
+
+  try {
+    const { apiUrl } = await import("./utils");
+    const res = await fetch(apiUrl("/api/toss/me"), {
+      method: "GET",
+      headers: { "X-Toss-Session": token },
+    });
+    if (res.status === 401) {
+      clearTossSessionToken();
+      return null;
+    }
+    if (!res.ok) return null;
+    return (await res.json()) as TossMeResponse;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 토스 미니앱 전용 첫 키워드 알림 등록(15원 리워드) API를 호출합니다.
+ */
+export async function claimTossKeywordMission(
+  keyword: string,
+  sessionToken?: string | null
+): Promise<TossKeywordMissionResponse | null> {
+  const cleanKeyword = keyword.trim();
+  if (!cleanKeyword || typeof window === "undefined" || !isTossMiniAppEnv()) {
+    return null;
+  }
+  const token = (sessionToken ?? getStoredTossSessionToken() ?? "").trim();
+  if (!token) return null;
+
+  try {
+    const { apiUrl, getOrCreateWebDeviceUuid } = await import("./utils");
+    const res = await fetch(apiUrl("/api/toss/missions/keyword-alert"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Toss-Session": token,
+      },
+      body: JSON.stringify({
+        keyword: cleanKeyword,
+        device_uuid: getOrCreateWebDeviceUuid(),
+      }),
+    });
+
+    if (res.status === 401) {
+      clearTossSessionToken();
+      return null;
+    }
+
+    let data: TossKeywordMissionResponse | null = null;
+    try {
+      data = (await res.json()) as TossKeywordMissionResponse;
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        keyword: cleanKeyword,
+        rewarded: false,
+        reward_status: "failed",
+        amount_krw: 0,
+        message:
+          data?.detail ||
+          data?.message ||
+          "키워드 알림 등록에 실패했어요. 잠시 후 다시 시도해 주세요.",
+      };
+    }
+
+    return (
+      data ?? {
+        ok: true,
+        keyword: cleanKeyword,
+        rewarded: false,
+        reward_status: "pending",
+        amount_krw: 15,
+      }
+    );
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 토스쇼핑 URL에 대한 300원 페이백 추적 링크를 생성합니다.
+ */
+export async function createTossPaybackLink(
+  url: string,
+  dealId?: number | null,
+  sessionToken?: string | null
+): Promise<TossPaybackLinkResponse | null> {
+  const cleanUrl = url.trim();
+  if (!cleanUrl || typeof window === "undefined" || !isTossMiniAppEnv()) {
+    return null;
+  }
+  const token = (sessionToken ?? getStoredTossSessionToken() ?? "").trim();
+  if (!token) return null;
+
+  try {
+    const { apiUrl } = await import("./utils");
+    const res = await fetch(apiUrl("/api/toss/payback/link"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Toss-Session": token,
+      },
+      body: JSON.stringify({
+        url: cleanUrl,
+        deal_id: dealId ?? null,
+      }),
+    });
+
+    if (res.status === 401) {
+      clearTossSessionToken();
+      return null;
+    }
+
+    let data: TossPaybackLinkResponse | null = null;
+    try {
+      data = (await res.json()) as TossPaybackLinkResponse;
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok) {
+      return {
+        ok: false,
+        tracking_url: "",
+        min_order_krw: 10000,
+        reward_krw: 300,
+        message:
+          data?.detail ||
+          data?.message ||
+          "적립 링크를 생성하지 못했어요. 링크 주소를 다시 확인해 주세요.",
+      };
+    }
+
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 토스쇼핑 300원 페이백 대상 핫딜 목록을 조회합니다.
+ */
+export async function fetchTossPaybackDeals(
+  limit = 20
+): Promise<TossPaybackDealsResponse | null> {
+  if (typeof window === "undefined" || !isTossMiniAppEnv()) return null;
+  try {
+    const { apiUrl } = await import("./utils");
+    const safeLimit = Math.min(50, Math.max(1, Math.floor(limit)));
+    const res = await fetch(
+      apiUrl(`/api/toss/payback/deals?limit=${encodeURIComponent(String(safeLimit))}`),
+      { method: "GET" }
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as TossPaybackDealsResponse;
+  } catch {
+    return null;
+  }
 }
