@@ -653,7 +653,7 @@ async def scrape_and_push_once():
                         logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 20~30분 분산) - 이번 사이클 건너뜀")
                         return
                     next_delay = schedule_next_fmkorea_poll()
-                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 목록 전용)")
+                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 신규 최대 5건 상세)")
                     if not os.environ.get("PYTEST_CURRENT_TEST"):
                         jitter_sec = random.uniform(5.0, 45.0)
                         logger.info(f"⏳ [{display_name}] 요청 시각 분산 지터 {jitter_sec:.1f}초 대기 후 목록 조회")
@@ -1141,8 +1141,8 @@ async def scrape_and_push_once():
                                 need_detail = True
 
                             if name == "fmkorea" or "fmkorea.com" in item_url:
-                                # 에펨코리아는 목록(1페이지) 전용 수집으로 상세 요청 0회 고정
-                                need_detail = False
+                                # 클라우드(해외 IP)에서는 상세 0회, KR 워커에서는 직링크 미확보 신규 글만 소량(상한 5건) 상세 조회
+                                need_detail = (not IS_CLOUD_ENV) and (not is_bridge_item) and (not has_direct_ecom)
 
                             if need_detail:
                                 items_needing_detail.append(item)
@@ -1156,7 +1156,11 @@ async def scrape_and_push_once():
                                 if ("ppomppu.co.kr" in (it.get("url") or "") and not it.get("image_url"))
                                 else 1
                             )
-                            target_details = [] if name == "fmkorea" else (items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail)
+                            target_details = (
+                                ([] if IS_CLOUD_ENV else items_needing_detail[:5])
+                                if name == "fmkorea"
+                                else (items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail)
+                            )
                             detail_sem = asyncio.Semaphore(1 if name == "fmkorea" else (3 if IS_CLOUD_ENV else 5))
                             fm_rate_limited = False
 
@@ -1167,6 +1171,8 @@ async def scrape_and_push_once():
                                 async with detail_sem:
                                     if fm_rate_limited and name == "fmkorea":
                                         return it
+                                    if name == "fmkorea" and not os.environ.get("PYTEST_CURRENT_TEST"):
+                                        await asyncio.sleep(random.uniform(6.0, 12.0))
                                     try:
                                         det = await sc.get_detail(it["url"], it.get("title", ""))
                                         if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):

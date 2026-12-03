@@ -2668,9 +2668,11 @@ class AggregatorService:
                     
                  new_ecom_cand = (scraped_data.get("ecommerce_link") or "").strip()
                  if new_ecom_cand and not any(cd in new_ecom_cand.lower() for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live")):
+                     from backend.core.url_utils import is_search_or_community_url
                      old_ecom_curr = (existing_deal.ecommerce_link or "").strip().lower()
                      is_old_invalid_or_search = (
                          not old_ecom_curr
+                         or is_search_or_community_url(existing_deal.ecommerce_link or "")
                          or any(cd in old_ecom_curr for cd in ("ppomppu.co.kr", "fmkorea.com", "fmkorea.org", "quasarzone.com", "ruliweb.com", "clien.net", "bbasak.com", "dealbada.com", "eomisae.co.kr", "coolenjoy.net", "arca.live"))
                          or any(sk in old_ecom_curr for sk in ("search?keyword=", "search/all?query=", "total-search?kwd=", "np/search?q=", "wholesale-"))
                      )

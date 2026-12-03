@@ -13,7 +13,6 @@ import {
   formatRelativeTimeKo,
   getOptionSources,
   getProxyImageUrl,
-  isLowresFmkoreaThumbUrl,
   prefetchDealDetail,
   resolveDealShopName,
   resolveOutboundUrl,
@@ -285,13 +284,7 @@ export default function DealCard({
             }
           }}
         >
-          <div
-            className={`deal-image-wrapper ${
-              !imgFailed && isLowresFmkoreaThumbUrl(deal.image_url || "")
-                ? "is-lowres-inset"
-                : ""
-            }`}
-          >
+          <div className="deal-image-wrapper">
             {!imgFailed && deal.image_url ? (
               <>
                 {!imgLoaded && (
@@ -306,11 +299,7 @@ export default function DealCard({
                   ref={imgRef}
                   src={getProxyImageUrl(deal.image_url, { width: 400 })}
                   alt={displayTitle}
-                  className={`deal-image ${imgLoaded ? "is-loaded" : ""} ${
-                    isLowresFmkoreaThumbUrl(deal.image_url || "")
-                      ? "is-lowres-inset"
-                      : ""
-                  }`}
+                  className={`deal-image ${imgLoaded ? "is-loaded" : ""}`}
                   loading={priority ? "eager" : "lazy"}
                   fetchPriority={priority ? "high" : undefined}
                   decoding="async"

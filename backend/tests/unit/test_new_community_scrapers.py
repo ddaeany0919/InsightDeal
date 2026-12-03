@@ -630,6 +630,64 @@ async def test_fmkorea_parse_list_preserves_70x50_inset_thumb_and_cloud_skips_fm
 
     src = inspect.getsource(scheduler_cloud_feeder.scrape_and_push_once)
     assert 'if IS_CLOUD_ENV:' in src and 'KR 워커 전담' in src
+    assert 'items_needing_detail[:5]' in src
+    assert 'asyncio.Semaphore(1 if name == "fmkorea"' in src
+    assert 'record_fmkorea_430_cooldown(3600)' in src
+
+
+@pytest.mark.asyncio
+async def test_aggregator_upgrades_newtip_lotteon_search_fallback_to_direct_url():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from backend.database.models import Base, Community, Deal
+    from backend.services.aggregator_service import AggregatorService
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False})
+    Base.metadata.create_all(bind=engine)
+    SessionCls = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    db = SessionCls()
+    try:
+        db.add(Community(id=6, name="fmkorea", display_name="펨코", base_url="https://www.fmkorea.com"))
+        db.flush()
+        wrapped_search = (
+            "https://newtip.net/click.php?m=lotteon&a=A100709825&l=9999&l_cd1=3&l_cd2=0"
+            "&tu=https%3A%2F%2Fwww.lotteon.com%2Fsearch%2Fsearch%2Fsearch.ecn%3Frender%3Dsearch%26platform%3Dpc%26q%3Dcheese"
+        )
+        db.add(
+            Deal(
+                id=31413,
+                source_community_id=6,
+                title="필라델피아 치즈케익 28oz 플레인",
+                price="23900",
+                currency="KRW",
+                post_link="https://www.fmkorea.com/10621843454",
+                ecommerce_link=wrapped_search,
+                image_url="https://image.fmkorea.com/filesn/cache/thumb/20261203/10621843454_70x50.crop.webp",
+                is_closed=False,
+            )
+        )
+        db.commit()
+
+        agg = AggregatorService(db)
+        updated = await agg.process_scraped_deal(
+            6,
+            {
+                "title": "필라델피아 치즈케익 28oz 플레인",
+                "url": "https://www.fmkorea.com/10621843454",
+                "price": 23900,
+                "currency": "KRW",
+                "ecommerce_link": "https://www.lotteon.com/p/product/LO2049790089",
+                "image_url": "https://image.fmkorea.com/files/attach/new5/20261203/hd.jpg.webp",
+                "content_html": "<p>치즈케익 직링크 본문</p>",
+                "is_closed": False,
+            },
+        )
+        assert updated is not None
+        assert "LO2049790089" in (updated.ecommerce_link or "")
+        assert "search.ecn" not in (updated.ecommerce_link or "")
+        assert updated.image_url == "https://image.fmkorea.com/files/attach/new5/20261203/hd.jpg.webp"
+    finally:
+        db.close()
 
 
 @pytest.mark.asyncio

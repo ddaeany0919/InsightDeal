@@ -182,12 +182,14 @@ async def _upgrade_missing_images_kr_ip(max_deals: int = 12) -> int:
             if not post_url or not title:
                 continue
 
+            from backend.core.url_utils import is_search_or_community_url
+
             new_img = None
             recovered_ecom = ecom_url
             recovered_body = ""
 
-            # 에펨코리아는 목록 전용 수집 원칙을 유지하기 위해 상세 페이지 OG 보강 요청을 생략
-            if ecom_url:
+            # 실제 쇼핑몰 직링크(검색 폴백·커뮤니티 내부 링크 제외)가 확보된 딜은 펨코 포함 쇼핑몰 og:image로 고화질 보강 허용 (커뮤니티 서버 추가 호출 0회)
+            if ecom_url and not is_search_or_community_url(ecom_url):
                 try:
                     new_img = await scraper.fetch_og_image(ecom_url)
                 except Exception:

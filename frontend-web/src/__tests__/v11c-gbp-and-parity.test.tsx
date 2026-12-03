@@ -67,7 +67,7 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
     expect(dialog).not.toHaveTextContent(/안드로이드 앱/);
   });
 
-  it("펨코 _70x50.crop.webp 썸네일은 원본 URL을 통과시키되 DealCard에 무확대 인셋(.is-lowres-inset) 클래스를 적용한다", () => {
+  it("펨코 _70x50.crop.webp 썸네일은 원본 URL을 통과시키고 DealCard에서 축소 인셋 없이 풀블리드(.deal-image)로 렌더링한다", () => {
     const lowres =
       "https://image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=202612";
     const hd =
@@ -94,7 +94,7 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
       honeyScore: 12,
     };
 
-    const { container, rerender } = render(
+    const { container } = render(
       <DealCard
         deal={baseDeal}
         appliedSearch=""
@@ -108,24 +108,10 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
         onShowToast={vi.fn()}
       />
     );
-    expect(container.querySelector(".deal-image-wrapper.is-lowres-inset")).not.toBeNull();
-    expect(container.querySelector("img.deal-image.is-lowres-inset")).not.toBeNull();
-
-    rerender(
-      <DealCard
-        deal={{ ...baseDeal, id: 31338, image_url: hd }}
-        appliedSearch=""
-        isMounted={true}
-        currentTime={Date.now()}
-        isWishlisted={false}
-        isAlertSet={false}
-        onSelectDeal={vi.fn()}
-        onToggleAlert={vi.fn()}
-        onToggleWishlist={vi.fn()}
-        onShowToast={vi.fn()}
-      />
-    );
     expect(container.querySelector(".deal-image-wrapper.is-lowres-inset")).toBeNull();
     expect(container.querySelector("img.deal-image.is-lowres-inset")).toBeNull();
+    const imgEl = container.querySelector("img.deal-image");
+    expect(imgEl).not.toBeNull();
+    expect(imgEl).toHaveAttribute("src", lowres);
   });
 });

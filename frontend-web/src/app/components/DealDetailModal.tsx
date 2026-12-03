@@ -36,7 +36,6 @@ import type {
 import {
   formatPrice,
   getProxyImageUrl,
-  isLowresFmkoreaThumbUrl,
   tryApplyFallbackProxyImage,
   apiUrl,
   resolveOutboundUrl,
@@ -1654,10 +1653,7 @@ export default function DealDetailModal({
                       minHeight: "44px",
                       padding: 0,
                       position: "relative",
-                      display: isLowresFmkoreaThumbUrl(activeImageUrl) ? "flex" : "block",
-                      alignItems: isLowresFmkoreaThumbUrl(activeImageUrl) ? "center" : undefined,
-                      justifyContent: isLowresFmkoreaThumbUrl(activeImageUrl) ? "center" : undefined,
-                      background: isLowresFmkoreaThumbUrl(activeImageUrl) ? "var(--thumb-frame-bg)" : undefined,
+                      display: "block",
                       overflow: "hidden",
                       cursor: "zoom-in",
                     }}
@@ -1682,18 +1678,12 @@ export default function DealDetailModal({
                       }}
                       src={getProxyImageUrl(activeImageUrl, { width: 400 })}
                       alt={activeOptionTitle || deal.title}
-                      className={
-                        isLowresFmkoreaThumbUrl(activeImageUrl) ? "is-lowres-inset" : undefined
-                      }
                       style={{
                         position: "relative",
                         zIndex: 0,
-                        width: isLowresFmkoreaThumbUrl(activeImageUrl) ? "auto" : "100%",
-                        height: isLowresFmkoreaThumbUrl(activeImageUrl) ? "auto" : "100%",
-                        maxWidth: isLowresFmkoreaThumbUrl(activeImageUrl) ? "70px" : undefined,
-                        maxHeight: isLowresFmkoreaThumbUrl(activeImageUrl) ? "50px" : undefined,
-                        objectFit: isLowresFmkoreaThumbUrl(activeImageUrl) ? "contain" : "cover",
-                        borderRadius: isLowresFmkoreaThumbUrl(activeImageUrl) ? "6px" : undefined,
+                        width: "100%",
+                        height: "100%",
+                        objectFit: "cover",
                         filter: isClosedState ? "grayscale(0.85)" : undefined,
                         opacity: isClosedState ? 0.72 : 1,
                       }}
