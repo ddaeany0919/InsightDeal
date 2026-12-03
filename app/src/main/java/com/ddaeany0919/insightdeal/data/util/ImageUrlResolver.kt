@@ -64,6 +64,25 @@ object ImageUrlResolver {
         return DIRECT_HTTPS_DOMAINS.any { lower.contains(it) }
     }
 
+    private val FMKOREA_LOWRES_THUMB_TOKENS = listOf(
+        "filesn/cache/thumb",
+        "_70x50",
+        "crop.webp",
+        "_120x90",
+        "_150x150"
+    )
+
+    /**
+     * 펨코 목록 전용 초저화질(70x50 등) 크롭 썸네일 여부 판별 (프록시 래핑 URL 포함).
+     * 확대 시 모자이크처럼 뭉개지므로 null을 반환해 깔끔한 쇼핑몰 브랜드 플레이스홀더로 대체한다.
+     */
+    fun isLowResFmkoreaThumbnail(url: String): Boolean {
+        val decoded = runCatching { URLDecoder.decode(url, "UTF-8") }.getOrDefault(url)
+        val lower = decoded.lowercase()
+        if (!lower.contains("fmkorea.")) return false
+        return FMKOREA_LOWRES_THUMB_TOKENS.any { lower.contains(it) }
+    }
+
     /**
      * 기본 1차 이미지 URL 해석기
      */
@@ -88,6 +107,11 @@ object ImageUrlResolver {
         // data: URI 등 특수 스킴은 그대로 반환
         if (trimmed.startsWith("data:", ignoreCase = true)) {
             return trimmed
+        }
+
+        // 펨코 초저화질(70x50 등) 목록 썸네일은 모자이크 뭉개짐 방지를 위해 브랜드 플레이스홀더로 폴백
+        if (isLowResFmkoreaThumbnail(trimmed)) {
+            return null
         }
 
         // 1. 프로토콜 생략 URL (//cdn.example.com/...) -> https:// 결합 + 저해상도 kakaocdn 업그레이드
@@ -178,6 +202,10 @@ object ImageUrlResolver {
 
         if (trimmed.startsWith("data:", ignoreCase = true)) {
             return trimmed
+        }
+
+        if (isLowResFmkoreaThumbnail(trimmed)) {
+            return null
         }
 
         val normalizedInput = upgradeLowresImageUrl(

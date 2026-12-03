@@ -125,6 +125,18 @@ class InsightDealCoreAuditFixesUnitTest {
             "https://insightdeal.site/api/proxy-image?url=${URLEncoder.encode(quasarHttps, "UTF-8")}&v=5",
             quasarFallback
         )
+
+        // 펨코 70x50 초저화질 썸네일은 브랜드 플레이스홀더 유도를 위해 null 반환 (고화질 본문 이미지는 유지)
+        val fmkoreaLowRes = "https://image.fmkorea.com/filesn/cache/thumb/20261203/10621452216_70x50.crop.webp?c=20261203185718"
+        val fmkoreaLowResProxied = "https://insightdeal.site/api/proxy-image?url=${URLEncoder.encode(fmkoreaLowRes, "UTF-8")}"
+        val fmkoreaFullRes = "https://image.fmkorea.com/files/attach/new4/20261203/sample_product.jpg"
+        assertTrue(ImageUrlResolver.isLowResFmkoreaThumbnail(fmkoreaLowRes))
+        assertTrue(ImageUrlResolver.isLowResFmkoreaThumbnail(fmkoreaLowResProxied))
+        assertFalse(ImageUrlResolver.isLowResFmkoreaThumbnail(fmkoreaFullRes))
+        assertNull(ImageUrlResolver.resolve(fmkoreaLowRes, 600, releaseBase, isDebug = false))
+        assertNull(ImageUrlResolver.resolve(fmkoreaLowResProxied, 600, releaseBase, isDebug = false))
+        assertNull(ImageUrlResolver.getFallbackBackendProxyUrl(fmkoreaLowRes, releaseBase, isDebug = false))
+        assertNotNull(ImageUrlResolver.resolve(fmkoreaFullRes, 600, releaseBase, isDebug = false))
     }
 
     // -----------------------------------------------------------------------
