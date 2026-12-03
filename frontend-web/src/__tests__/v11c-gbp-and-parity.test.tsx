@@ -89,10 +89,10 @@ describe("v1.1c GBP 파운드, 법적 모달 2026-12-03 동기화 및 토스 문
       community_name: "펨코",
       post_link: "https://www.fmkorea.com/10621452216",
       image_url: lowres,
-      indexed_at: new Date().toISOString(),
+      scraped_at: new Date().toISOString(),
       isClosed: false,
       honeyScore: 12,
-    } as Deal;
+    };
 
     const { container, rerender } = render(
       <DealCard
