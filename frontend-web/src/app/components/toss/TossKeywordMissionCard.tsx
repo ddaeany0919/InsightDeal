@@ -108,7 +108,7 @@ export default function TossKeywordMissionCard({
 
       const pushAgreement = await requestTossPushAgreement();
       if (pushAgreement === "agreed") {
-        void syncTossAnonymousKeyToBackend();
+        await syncTossAnonymousKeyToBackend();
       }
 
       let res = await claimTossKeywordMission(cleanKeyword, token);
@@ -116,13 +116,19 @@ export default function TossKeywordMissionCard({
         // 기존 세션 토큰이 만료(401)된 경우 1회 재로그인 후 재시도
         hadStoredToken = false;
         const reloginRes = await requestTossAppLogin();
-        if (reloginRes.ok && reloginRes.sessionToken) {
-          onLoginSuccess?.(reloginRes);
-          res = await claimTossKeywordMission(
-            cleanKeyword,
-            reloginRes.sessionToken
-          );
+        if (!reloginRes.ok || !reloginRes.sessionToken) {
+          const reloginErr =
+            reloginRes.message ||
+            "토스 로그인 세션이 만료되어 다시 연결이 필요해요.";
+          setInlineError(reloginErr);
+          onShowToast?.(reloginErr);
+          return;
         }
+        onLoginSuccess?.(reloginRes);
+        res = await claimTossKeywordMission(
+          cleanKeyword,
+          reloginRes.sessionToken
+        );
       }
 
       if (!res || !res.ok) {
@@ -178,7 +184,7 @@ export default function TossKeywordMissionCard({
             🔔 관심 상품 1개 고르면 5원 바로 받기
           </h2>
           <p className="toss-mission-card__sub">
-            원하는 상품을 고르면 최저가 핫딜이 뜰 때 토스 알림으로 바로 알려드려요.
+            상품을 고르면 최저가 핫딜을 토스 알림으로 바로 보내드려요.
           </p>
         </div>
       </div>

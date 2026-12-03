@@ -187,12 +187,17 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     promo_calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
+        assert "userkey" not in request.headers
         promo_calls.append((
-            str(request.url),
-            request.headers.get("userkey"),
+            request.url.path,
+            request.headers.get("x-toss-user-key"),
             json.loads(request.content.decode("utf-8")),
         ))
-        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "promo-tx-1"}})
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "promo-tx-1"}})
+        if request.url.path.endswith("/execute-promotion"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "promo-tx-1"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
 
     _install_mock_toss_http(monkeypatch, handler)
 
@@ -212,7 +217,7 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert bp["amount_krw"] == 5
     assert len(promo_calls) == 0
 
-    # 2) 프로모션 코드 설정 유저: execute-promotion 5원 지급 + user_key당 1회 중복 차단
+    # 2) 프로모션 코드 설정 유저: 2단계 get-key -> execute-promotion 5원 지급 + user_key당 1회 중복 차단
     monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_5")
     tok_paid_user = trs.create_toss_session_token("user-paid-1")
 
@@ -228,10 +233,13 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert b1["rewarded"] is True
     assert b1["reward_status"] == "paid"
     assert b1["amount_krw"] == 5
-    assert len(promo_calls) == 1
-    assert promo_calls[0][0].endswith("/api-partner/v1/apps-in-toss/promotion/execute-promotion")
+    assert len(promo_calls) == 2
+    assert promo_calls[0][0].endswith("/api-partner/v1/apps-in-toss/promotion/execute-promotion/get-key")
     assert promo_calls[0][1] == "user-paid-1"
     assert promo_calls[0][2] == {"promotionCode": "PROMO_KW_5", "amount": 5}
+    assert promo_calls[1][0].endswith("/api-partner/v1/apps-in-toss/promotion/execute-promotion")
+    assert promo_calls[1][1] == "user-paid-1"
+    assert promo_calls[1][2] == {"promotionCode": "PROMO_KW_5", "key": "promo-tx-1", "amount": 5}
 
     # 다른 키워드로 2번째 요청해도 키워드 알림은 등록되나 리워드는 1회 제한
     res2 = client.post(
@@ -246,7 +254,7 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert b2["rewarded"] is False
     assert b2["reward_status"] == "already_claimed"
     assert b2["amount_krw"] == 0
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
 
     # 잘못된 키워드(빈 값, 제어문자, 101자) 거부
     assert client.post(
@@ -379,8 +387,17 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
     promo_calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        promo_calls.append((request.headers.get("userkey"), json.loads(request.content.decode("utf-8"))))
-        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "pb-tx"}})
+        assert "userkey" not in request.headers
+        promo_calls.append((
+            request.url.path,
+            request.headers.get("x-toss-user-key"),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "pb-tx"}})
+        if request.url.path.endswith("/execute-promotion"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "pb-tx"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
 
     _install_mock_toss_http(monkeypatch, handler)
 
@@ -405,7 +422,7 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
 
     wh_headers = {"Authorization": "Bearer wh-secret-999"}
 
-    # 1) 10,000원 이상 구매확정 -> 300원 지급
+    # 1) 10,000원 이상 구매확정 -> 2단계 get-key + execute-promotion 300원 지급
     r_paid = client.post(
         "/api/toss/sharelink/order-event",
         json={"partner_ref_id": ref_id, "order_id": "ord-10000", "order_status": "구매확정", "order_amount_krw": 10000},
@@ -414,9 +431,13 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
     assert r_paid.status_code == 200
     assert r_paid.json()["status"] == "paid"
     assert r_paid.json()["amount_krw"] == 300
-    assert len(promo_calls) == 1
-    assert promo_calls[0][0] == "user-pb-1"
-    assert promo_calls[0][1] == {"promotionCode": "PROMO_PAYBACK_300", "amount": 300}
+    assert len(promo_calls) == 2
+    assert promo_calls[0][0].endswith("/execute-promotion/get-key")
+    assert promo_calls[0][1] == "user-pb-1"
+    assert promo_calls[0][2] == {"promotionCode": "PROMO_PAYBACK_300", "amount": 300}
+    assert promo_calls[1][0].endswith("/execute-promotion")
+    assert promo_calls[1][1] == "user-pb-1"
+    assert promo_calls[1][2] == {"promotionCode": "PROMO_PAYBACK_300", "key": "pb-tx", "amount": 300}
 
     # 동일 order_id 재전송 -> 멱등 처리 (중복 지급 0회)
     r_dup = client.post(
@@ -427,7 +448,7 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
     assert r_dup.status_code == 200
     assert r_dup.json()["idempotent"] is True
     assert r_dup.json()["status"] == "paid"
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
 
     # 2) 10,000원 미만(9,999원) 구매확정 -> rejected 0원
     r_low = client.post(
@@ -438,7 +459,7 @@ def test_order_event_payout_threshold_cancel_idempotency_and_webhook_auth(isolat
     assert r_low.status_code == 200
     assert r_low.json()["status"] == "rejected"
     assert r_low.json()["amount_krw"] == 0
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
 
     # 3) 취소/환불 -> canceled 0원
     r_cancel = client.post(
@@ -480,8 +501,17 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     promo_calls = []
 
     def handler(request: httpx.Request) -> httpx.Response:
-        promo_calls.append(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        assert "userkey" not in request.headers
+        promo_calls.append((
+            request.url.path,
+            request.headers.get("x-toss-user-key"),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        if request.url.path.endswith("/execute-promotion"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
 
     _install_mock_toss_http(monkeypatch, handler)
 
@@ -541,7 +571,7 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     assert r_pb.json()["amount_krw"] == 0
     assert len(promo_calls) == 0
 
-    # 4800 + 5 = 4805 <= 5000 -> 5원 키워드 미션은 통과!
+    # 4800 + 5 = 4805 <= 5000 -> 5원 키워드 미션은 통과 (2단계 호출)!
     r_kw = client.post(
         "/api/toss/missions/keyword-alert",
         json={"keyword": "커피"},
@@ -550,7 +580,12 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     assert r_kw.status_code == 200
     assert r_kw.json()["reward_status"] == "paid"
     assert r_kw.json()["amount_krw"] == 5
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
+    assert promo_calls[0][0].endswith("/execute-promotion/get-key")
+    assert promo_calls[0][1] == user_key
+    assert promo_calls[1][0].endswith("/execute-promotion")
+    assert promo_calls[1][1] == user_key
+    assert promo_calls[1][2] == {"promotionCode": "PROMO_KW_5", "key": "ok", "amount": 5}
 
     # 일일 총합 4996원으로 올린 뒤 새 유저의 5원 요청도 5001 > 5000이면 차단 확인
     db = SessionCls()
@@ -579,7 +614,7 @@ def test_daily_5000_krw_cap_enforced(isolated_toss_rewards_env, monkeypatch):
     assert r_kw2.json()["rewarded"] is False
     assert r_kw2.json()["reward_status"] == "rejected"
     assert r_kw2.json()["amount_krw"] == 0
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
 
 
 def test_unlink_callback_payback_deals_status_and_additive_migration(isolated_toss_rewards_env, tmp_path, monkeypatch):
@@ -774,8 +809,17 @@ def test_sharelink_official_hmac_webhook_multi_item_upgrade_and_reconcile(isolat
                     },
                 },
             )
-        promo_calls.append(json.loads(request.content.decode("utf-8")))
-        return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        assert "userkey" not in request.headers
+        promo_calls.append((
+            request.url.path,
+            request.headers.get("x-toss-user-key"),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        if request.url.path.endswith("/execute-promotion"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "ok"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
 
     _install_mock_toss_http(monkeypatch, handler)
     monkeypatch.setattr(trs, "_get_toss_sharelink_access_token", lambda *a, **k: "sl-access-token")
@@ -853,7 +897,11 @@ def test_sharelink_official_hmac_webhook_multi_item_upgrade_and_reconcile(isolat
     assert ok_res.status_code == 200
     assert ok_res.json()["status"] == "paid"
     assert ok_res.json()["amount_krw"] == 300
-    assert len(promo_calls) == 1
+    assert len(promo_calls) == 2
+    assert promo_calls[0][0].endswith("/execute-promotion/get-key")
+    assert promo_calls[1][0].endswith("/execute-promotion")
+    assert promo_calls[1][1] == "user-hmac-1"
+    assert promo_calls[1][2] == {"promotionCode": "PROMO_PB_300", "key": "ok", "amount": 300}
 
     # 3) 다품목 동일 주문 업그레이드 (5,000원 rejected -> 후속 15,000원 CONFIRM 시 paid 전환)
     small_payload = json.dumps(
@@ -893,7 +941,7 @@ def test_sharelink_official_hmac_webhook_multi_item_upgrade_and_reconcile(isolat
     assert r_big.status_code == 200
     assert r_big.json()["status"] == "paid"
     assert r_big.json()["amount_krw"] == 300
-    assert len(promo_calls) == 2
+    assert len(promo_calls) == 4
 
     # 4) Pull 대사 엔드포인트 권한 검증 및 실행
     assert client.post("/api/toss/sharelink/reconcile").status_code == 401
@@ -909,8 +957,181 @@ def test_sharelink_official_hmac_webhook_multi_item_upgrade_and_reconcile(isolat
     assert rec_data["processed"] == 1
     assert rec_data["skipped"] == 1
     assert rec_data["errors"] == 0
-    assert len(promo_calls) == 3
+    assert len(promo_calls) == 6
 
     me = client.get("/api/toss/me", headers={"X-Toss-Session": tok}).json()
     assert me["paid_total_krw"] == 900
     assert me["payback_summary"]["paid_count"] == 3
+
+
+def test_toss_promotion_test_call_endpoint(isolated_toss_rewards_env, monkeypatch):
+    client, _ = isolated_toss_rewards_env
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert "userkey" not in request.headers
+        promo_calls.append((
+            request.url.path,
+            request.headers.get("x-toss-user-key"),
+            json.loads(request.content.decode("utf-8")),
+        ))
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "test-key-777"}})
+        if request.url.path.endswith("/execute-promotion"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "test-key-777"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    # ADMIN_API_KEY 미설정 시 503
+    monkeypatch.delenv("ADMIN_API_KEY", raising=False)
+    assert (
+        client.post(
+            "/api/toss/promotions/test-call",
+            json={"promotion_code": "TEST_PROMO_01"},
+            headers={"X-Admin-Key": "any"},
+        ).status_code
+        == 503
+    )
+
+    monkeypatch.setenv("ADMIN_API_KEY", "admin-test-call-secret")
+
+    # 401 without valid X-Admin-Key
+    assert client.post("/api/toss/promotions/test-call", json={"promotion_code": "TEST_PROMO_01"}).status_code == 401
+    assert (
+        client.post(
+            "/api/toss/promotions/test-call",
+            json={"promotion_code": "TEST_PROMO_01"},
+            headers={"X-Admin-Key": "wrong-key"},
+        ).status_code
+        == 401
+    )
+
+    # 400 if promotion_code or test_user_key lacks TEST_ prefix (or non-positive amount)
+    admin_hdr = {"X-Admin-Key": "admin-test-call-secret"}
+    assert (
+        client.post(
+            "/api/toss/promotions/test-call",
+            json={"promotion_code": "REAL_PROMO_01", "test_user_key": "TEST_USER_01"},
+            headers=admin_hdr,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/toss/promotions/test-call",
+            json={"promotion_code": "TEST_PROMO_01", "test_user_key": "4455667788"},
+            headers=admin_hdr,
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/toss/promotions/test-call",
+            json={"promotion_code": "TEST_PROMO_01", "test_user_key": "TEST_USER_01", "amount_krw": 0},
+            headers=admin_hdr,
+        ).status_code
+        == 400
+    )
+    assert len(promo_calls) == 0
+
+    # 200 {ok: True} when valid mock 2-step API succeeds
+    res_ok = client.post(
+        "/api/toss/promotions/test-call",
+        json={"promotion_code": "TEST_PROMO_01", "amount_krw": 5, "test_user_key": "TEST_USER_01"},
+        headers=admin_hdr,
+    )
+    assert res_ok.status_code == 200
+    data = res_ok.json()
+    assert data["ok"] is True
+    assert data["step"] == "execute-promotion"
+    assert data["key_issued"] is True
+    assert data["result_type"] == "SUCCESS"
+    assert len(promo_calls) == 2
+    assert promo_calls[0] == (
+        "/api-partner/v1/apps-in-toss/promotion/execute-promotion/get-key",
+        "TEST_USER_01",
+        {"promotionCode": "TEST_PROMO_01", "amount": 5},
+    )
+    assert promo_calls[1] == (
+        "/api-partner/v1/apps-in-toss/promotion/execute-promotion",
+        "TEST_USER_01",
+        {"promotionCode": "TEST_PROMO_01", "key": "test-key-777", "amount": 5},
+    )
+
+
+def test_oauth2_and_unlink_spec_edge_cases(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+
+    # 1) integer userKey=0 coercion + non-dict error / FAIL unwrapping in exchange_toss_login_code
+    def oauth_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/user/oauth2/generate-token"):
+            body = json.loads(request.content.decode("utf-8"))
+            if body["authorizationCode"] == "fail-code":
+                return httpx.Response(200, json={"resultType": "FAIL", "error": {"errorCode": "INVALID_GRANT"}})
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"accessToken": "tok-zero"}})
+        if request.url.path.endswith("/user/oauth2/login-me"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"userKey": 0}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
+
+    _install_mock_toss_http(monkeypatch, oauth_handler)
+
+    fail_res = client.post("/api/toss/auth/login", json={"authorizationCode": "fail-code", "referrer": "SANDBOX"})
+    assert fail_res.status_code == 502
+
+    zero_res = client.post("/api/toss/auth/login", json={"authorizationCode": "ok-zero", "referrer": "SANDBOX"})
+    assert zero_res.status_code == 200
+    assert trs.verify_toss_session_token(zero_res.json()["session_token"]) == "0"
+
+    # 2) GET /api/toss/unlink with plain-text Basic Auth secret (without ':') + integer/query userKey & referrer
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("TOSS_UNLINK_BASIC_AUTH", "plain-unlink-secret")
+    tok_get = trs.create_toss_session_token("443731103")
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok_get}).status_code == 200
+
+    plain_b64 = base64.b64encode(b"plain-unlink-secret").decode("ascii")
+    get_unlink = client.get(
+        "/api/toss/unlink?userKey=443731103&referrer=WITHDRAWAL_TOSS",
+        headers={"Authorization": f"Basic {plain_b64}"},
+    )
+    assert get_unlink.status_code == 200
+    assert get_unlink.json()["unlinked"] is True
+    assert get_unlink.json()["referrer"] == "WITHDRAWAL_TOSS"
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok_get}).status_code == 401
+
+    # 3) POST /api/toss/unlink with integer userKey in JSON body
+    tok_int = trs.create_toss_session_token("99887766")
+    post_int_unlink = client.post(
+        "/api/toss/unlink",
+        json={"userKey": 99887766, "referrer": "UNLINK"},
+        headers={"Authorization": f"Basic {plain_b64}"},
+    )
+    assert post_int_unlink.status_code == 200
+    assert post_int_unlink.json()["unlinked"] is True
+    assert post_int_unlink.json()["referrer"] == "UNLINK"
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok_int}).status_code == 401
+
+    # 4) Production self-unlink via X-Toss-Session even when TOSS_UNLINK_BASIC_AUTH is configured (with IDOR guard)
+    tok_self_prod = trs.create_toss_session_token("user-prod-self-1")
+    assert (
+        client.post(
+            "/api/toss/unlink",
+            json={"userKey": "other-user"},
+            headers={"X-Toss-Session": tok_self_prod},
+        ).status_code
+        == 403
+    )
+    self_prod = client.post(
+        "/api/toss/unlink",
+        headers={"X-Toss-Session": tok_self_prod},
+    )
+    assert self_prod.status_code == 200
+    assert self_prod.json()["unlinked"] is True
+    assert client.get("/api/toss/me", headers={"X-Toss-Session": tok_self_prod}).status_code == 401
+
+    db = SessionCls()
+    try:
+        row = db.query(TossUserSession).filter(TossUserSession.user_key == "user-prod-self-1").first()
+        assert row is not None and row.unlinked_at is not None
+    finally:
+        db.close()

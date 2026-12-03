@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -149,7 +151,7 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
 
     await waitFor(() => {
       expect(
-        screen.getByRole("heading", { name: "알림 및 키워드 설정" })
+        screen.getByRole("heading", { level: 1, name: "알림 · 키워드" })
       ).toBeInTheDocument();
     });
     expect(
@@ -186,6 +188,19 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
     const navLogo = container.querySelector("header.navbar .nav-logo");
     expect(navLogo).not.toBeNull();
     expect(navLogo).toHaveTextContent("얼만데");
+
+    const searchInput = screen.getByRole("combobox", {
+      name: "핫딜 검색어 입력",
+    });
+    expect(searchInput).toHaveAttribute(
+      "placeholder",
+      "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "더보기 메뉴" }));
+    expect(
+      screen.queryByRole("button", { name: /토스 로그인/ })
+    ).not.toBeInTheDocument();
   });
 
   it("토스 미니앱 환경(__appsInTossConstants 주입)에서는 Home의 header.navbar에 .navbar--toss가 적용되고 .nav-logo는 미노출되며 검색·찜·알림·더보기(앱 설치 제외)가 유지된다", async () => {
@@ -203,10 +218,13 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
 
     expect(container.querySelector("header.navbar .nav-logo")).toBeNull();
 
-    // 핵심 상단 컨트롤 유지 확인
-    expect(
-      screen.getByRole("combobox", { name: "핫딜 검색어 입력" })
-    ).toBeInTheDocument();
+    // 핵심 상단 컨트롤 및 통일된 간결 검색 플레이스홀더 확인
+    const searchInput = screen.getByRole("combobox", { name: "핫딜 검색어 입력" });
+    expect(searchInput).toBeInTheDocument();
+    expect(searchInput).toHaveAttribute(
+      "placeholder",
+      "핫딜 검색 (예: 생수, 콜라)"
+    );
     expect(
       screen.getByRole("button", { name: "내 찜 목록 열기" })
     ).toBeInTheDocument();
@@ -228,7 +246,30 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
       screen.getByRole("button", { name: "기기 동기화 및 계정 연결" })
     ).toBeInTheDocument();
     expect(
+      screen.getByRole("button", { name: "토스 로그인 연결" })
+    ).toBeInTheDocument();
+    expect(
       screen.queryByRole("button", { name: "앱 설치" })
     ).not.toBeInTheDocument();
+  });
+
+  it("globals.css의 .navbar.navbar--toss는 모바일(<=768px, <=480px)에서 1줄(single-row) 검색 바 및 뷰포트 이탈 방지 팝오버 규칙을 유지한다", () => {
+    const cssPath = path.resolve(process.cwd(), "src/app/globals.css");
+    const css = fs.readFileSync(cssPath, "utf8");
+
+    const max480Start = css.indexOf("@media (max-width: 480px)");
+    const max420Start = css.indexOf("@media (max-width: 420px)");
+    expect(max480Start).toBeGreaterThan(-1);
+    expect(max420Start).toBeGreaterThan(max480Start);
+
+    const max480Block = css.slice(max480Start, max420Start);
+    expect(max480Block).toContain(".navbar.navbar--toss");
+    expect(max480Block).toContain("flex-wrap: nowrap");
+    expect(max480Block).toContain("order: 0");
+    expect(max480Block).toContain("max-width: calc(100vw - 20px)");
+    expect(max480Block).not.toContain("flex-wrap: wrap");
+    expect(max480Block).not.toContain("order: 3");
+
+    expect(css).toContain(".navbar.navbar--toss .counter-label");
   });
 });

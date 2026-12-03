@@ -130,12 +130,14 @@ export default function TossShoppingPaybackTab({
       return null;
     }
     onLoginSuccess?.(loginRes);
-    void onRefreshMe(loginRes.sessionToken);
+    if (!onLoginSuccess) {
+      void onRefreshMe(loginRes.sessionToken);
+    }
     return loginRes.sessionToken;
   };
 
   const handleManualLogin = async () => {
-    if (isLoggingIn) return;
+    if (isLoggingIn || isCreatingLink || pendingDealId !== null) return;
     setIsLoggingIn(true);
     try {
       const loginRes = await requestTossAppLogin();
@@ -157,28 +159,40 @@ export default function TossShoppingPaybackTab({
     targetUrl: string,
     dealId?: number | null
   ): Promise<boolean> => {
+    const hadStoredToken = Boolean(getStoredTossSessionToken());
     let token = await ensureAuthenticatedSession();
     if (!token) return false;
 
     let res = await createTossPaybackLink(targetUrl, dealId ?? null, token);
-    if (!res && !getStoredTossSessionToken()) {
+    if (!res && hadStoredToken && !getStoredTossSessionToken()) {
       const relogin = await requestTossAppLogin();
-      if (relogin.ok && relogin.sessionToken) {
-        token = relogin.sessionToken;
-        onLoginSuccess?.(relogin);
-        res = await createTossPaybackLink(targetUrl, dealId ?? null, token);
+      if (!relogin.ok || !relogin.sessionToken) {
+        const reloginErr =
+          relogin.message ||
+          "토스 로그인 세션이 만료되어 다시 연결이 필요해요.";
+        onShowToast?.(reloginErr);
+        if (!dealId) setLinkError(reloginErr);
+        return false;
       }
+      token = relogin.sessionToken;
+      onLoginSuccess?.(relogin);
+      res = await createTossPaybackLink(targetUrl, dealId ?? null, token);
     }
 
     if (!res || !res.ok || !res.tracking_url) {
       const errMsg =
         res?.message ||
-        "적립 링크를 생성하지 못했어요. 토스쇼핑 상품 링크인지 확인해 주세요.";
+        (!res
+          ? "네트워크 오류로 적립 링크를 생성하지 못했어요. 잠시 후 다시 시도해 주세요."
+          : "적립 링크를 생성하지 못했어요. 토스쇼핑 상품 링크인지 확인해 주세요.");
       onShowToast?.(errMsg);
-      setLinkError(errMsg);
+      if (!dealId) {
+        setLinkError(errMsg);
+      }
       return false;
     }
 
+    setLinkError(null);
     logTossClick("toss_shopping_payback_outbound", {
       deal_id: dealId ?? 0,
       partner_ref_id: res.partner_ref_id || "",
@@ -205,7 +219,7 @@ export default function TossShoppingPaybackTab({
       );
       return;
     }
-    if (isCreatingLink) return;
+    if (isCreatingLink || isLoggingIn || pendingDealId !== null) return;
     setLinkError(null);
     setIsCreatingLink(true);
     try {
@@ -230,7 +244,7 @@ export default function TossShoppingPaybackTab({
       onShowToast?.("구매 링크가 없는 상품이에요.");
       return;
     }
-    if (pendingDealId !== null) return;
+    if (pendingDealId !== null || isLoggingIn || isCreatingLink) return;
     setPendingDealId(deal.id);
     try {
       await openPaybackTrackingUrl(targetUrl, deal.id);
@@ -241,9 +255,13 @@ export default function TossShoppingPaybackTab({
 
   const handleRefreshStatus = async () => {
     if (isRefreshingMe) return;
+    const hadToken = Boolean(getStoredTossSessionToken());
     setIsRefreshingMe(true);
     try {
-      await onRefreshMe();
+      const me = await onRefreshMe();
+      if (hadToken && !me && !getStoredTossSessionToken()) {
+        onShowToast?.("토스 로그인 세션이 만료되어 다시 연결이 필요해요.");
+      }
     } finally {
       setIsRefreshingMe(false);
     }
@@ -302,7 +320,7 @@ export default function TossShoppingPaybackTab({
           />
           <button
             type="submit"
-            disabled={isCreatingLink || !linkInput.trim()}
+            disabled={isCreatingLink || isLoggingIn || pendingDealId !== null || !linkInput.trim()}
             className="btn-primary bounce-click toss-payback-link-submit"
           >
             <ExternalLink size={15} aria-hidden="true" />
@@ -361,7 +379,7 @@ export default function TossShoppingPaybackTab({
             <button
               type="button"
               onClick={() => void handleManualLogin()}
-              disabled={isLoggingIn}
+              disabled={isLoggingIn || isCreatingLink || pendingDealId !== null}
               className="btn-primary bounce-click toss-payback-login-btn"
             >
               {isLoggingIn ? "연결 중..." : "토스 로그인 연결하기"}
@@ -496,7 +514,7 @@ export default function TossShoppingPaybackTab({
                       </strong>
                       <button
                         type="button"
-                        disabled={pendingDealId !== null}
+                        disabled={pendingDealId !== null || isLoggingIn || isCreatingLink}
                         onClick={() => void handleDealBuyClick(deal)}
                         className="btn-primary bounce-click toss-payback-deal-buy"
                       >

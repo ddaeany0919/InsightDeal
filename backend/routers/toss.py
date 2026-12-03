@@ -34,9 +34,16 @@ from backend.services.toss_rewards_service import (
     mark_toss_user_unlinked,
     mask_user_key,
     reconcile_toss_sharelink_order_events,
+    run_toss_promotion_test_call,
     upsert_toss_user_session,
     verify_toss_session_token,
 )
+
+
+class TossPromotionTestCallReq(BaseModel):
+    promotion_code: str
+    amount_krw: int = 5
+    test_user_key: str = "TEST_INSIGHTDEAL_USER_01"
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -81,13 +88,17 @@ def _verify_basic_auth_header(auth_header: Optional[str], expected_raw: str) -> 
         return False
     provided_b64 = raw[6:].strip()
     expected = expected_raw.strip()
+    if not expected:
+        return False
     if expected.lower().startswith("basic "):
         expected_b64 = expected[6:].strip()
-    elif ":" in expected:
-        expected_b64 = base64.b64encode(expected.encode("utf-8")).decode("ascii")
-    else:
-        expected_b64 = expected
-    return hmac.compare_digest(provided_b64, expected_b64)
+        return hmac.compare_digest(provided_b64, expected_b64)
+    encoded_expected = base64.b64encode(expected.encode("utf-8")).decode("ascii")
+    if ":" in expected:
+        return hmac.compare_digest(provided_b64, encoded_expected)
+    match_raw = hmac.compare_digest(provided_b64, expected)
+    match_encoded = hmac.compare_digest(provided_b64, encoded_expected)
+    return bool(match_raw or match_encoded)
 
 
 def _verify_sharelink_webhook(request: Request, raw_body: bytes) -> None:
@@ -215,30 +226,34 @@ def toss_get_me(
     return get_user_rewards_summary(db, user_key)
 
 
-@router.post("/unlink")
-def toss_unlink_callback(
+def _coerce_user_key(raw_value: Any) -> str:
+    if raw_value is None or isinstance(raw_value, bool):
+        return ""
+    return str(raw_value).strip()
+
+
+def _handle_toss_unlink(
     request: Request,
-    payload: Optional[dict[str, Any]] = Body(default=None),
-    userKey: Optional[str] = Query(default=None),
-    user_key_query: Optional[str] = Query(default=None, alias="user_key"),
-    x_toss_session: Optional[str] = Header(default=None, alias="X-Toss-Session"),
-    db: Session = Depends(get_db_session),
-):
+    db: Session,
+    payload: Optional[dict[str, Any]] = None,
+    user_key_camel: Optional[str] = None,
+    user_key_snake: Optional[str] = None,
+    referrer_query: Optional[str] = None,
+    x_toss_session: Optional[str] = None,
+) -> dict[str, Any]:
     expected_basic = os.getenv("TOSS_UNLINK_BASIC_AUTH", "").strip()
+    auth_header = (request.headers.get("authorization") or "").strip()
+    has_session_header = bool(x_toss_session and x_toss_session.strip())
     session_user_key: Optional[str] = None
-    if expected_basic:
-        if not _verify_basic_auth_header(request.headers.get("authorization"), expected_basic):
-            raise HTTPException(
-                status_code=401,
-                detail="Invalid Basic Auth credentials",
-                headers={"WWW-Authenticate": "Basic"},
-            )
-    else:
-        if x_toss_session and x_toss_session.strip():
-            try:
-                session_user_key = verify_toss_session_token(x_toss_session)
-            except TossAuthError as exc:
-                raise HTTPException(status_code=401, detail=str(exc))
+
+    if auth_header:
+        if expected_basic:
+            if not _verify_basic_auth_header(auth_header, expected_basic):
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid Basic Auth credentials",
+                    headers={"WWW-Authenticate": "Basic"},
+                )
         else:
             env = os.getenv("ENV", "development").strip().lower()
             if env in ("production", "prod") or env.startswith("prod"):
@@ -246,18 +261,43 @@ def toss_unlink_callback(
                     status_code=503,
                     detail="TOSS_UNLINK_BASIC_AUTH is not configured",
                 )
+            if has_session_header:
+                try:
+                    session_user_key = verify_toss_session_token(x_toss_session)
+                except TossAuthError as exc:
+                    raise HTTPException(status_code=401, detail=str(exc))
+    elif has_session_header:
+        try:
+            session_user_key = verify_toss_session_token(x_toss_session)
+        except TossAuthError as exc:
+            raise HTTPException(status_code=401, detail=str(exc))
+    elif expected_basic:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid Basic Auth credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    else:
+        env = os.getenv("ENV", "development").strip().lower()
+        if env in ("production", "prod") or env.startswith("prod"):
+            raise HTTPException(
+                status_code=503,
+                detail="TOSS_UNLINK_BASIC_AUTH is not configured",
+            )
 
     body = payload if isinstance(payload, dict) else {}
-    raw_user_key = (
-        body.get("userKey")
-        if body.get("userKey") is not None
-        else (
-            body.get("user_key")
-            if body.get("user_key") is not None
-            else (userKey or user_key_query)
-        )
-    )
-    target_user_key = str(raw_user_key or "").strip()
+    target_user_key = ""
+    for candidate in (
+        body.get("userKey"),
+        body.get("user_key"),
+        user_key_camel,
+        user_key_snake,
+    ):
+        coerced = _coerce_user_key(candidate)
+        if coerced:
+            target_user_key = coerced
+            break
+
     if session_user_key is not None:
         if target_user_key and target_user_key != session_user_key:
             raise HTTPException(
@@ -269,12 +309,64 @@ def toss_unlink_callback(
     if not target_user_key:
         raise HTTPException(status_code=400, detail="userKey is required")
 
+    raw_referrer = body.get("referrer") if body.get("referrer") is not None else referrer_query
+    clean_referrer = str(raw_referrer).strip() if raw_referrer is not None else ""
+    if clean_referrer:
+        logger.info(
+            "[TossUnlink] user_key=%s referrer=%s",
+            mask_user_key(target_user_key),
+            clean_referrer[:64],
+        )
+
     mark_toss_user_unlinked(db, target_user_key)
-    return {
+    res_payload: dict[str, Any] = {
         "ok": True,
         "unlinked": True,
         "user_key_masked": mask_user_key(target_user_key),
     }
+    if clean_referrer:
+        res_payload["referrer"] = clean_referrer
+    return res_payload
+
+
+@router.get("/unlink")
+def toss_unlink_callback_get(
+    request: Request,
+    userKey: Optional[str] = Query(default=None),
+    user_key_query: Optional[str] = Query(default=None, alias="user_key"),
+    referrer: Optional[str] = Query(default=None),
+    x_toss_session: Optional[str] = Header(default=None, alias="X-Toss-Session"),
+    db: Session = Depends(get_db_session),
+):
+    return _handle_toss_unlink(
+        request=request,
+        db=db,
+        user_key_camel=userKey,
+        user_key_snake=user_key_query,
+        referrer_query=referrer,
+        x_toss_session=x_toss_session,
+    )
+
+
+@router.post("/unlink")
+def toss_unlink_callback(
+    request: Request,
+    payload: Optional[dict[str, Any]] = Body(default=None),
+    userKey: Optional[str] = Query(default=None),
+    user_key_query: Optional[str] = Query(default=None, alias="user_key"),
+    referrer: Optional[str] = Query(default=None),
+    x_toss_session: Optional[str] = Header(default=None, alias="X-Toss-Session"),
+    db: Session = Depends(get_db_session),
+):
+    return _handle_toss_unlink(
+        request=request,
+        db=db,
+        payload=payload,
+        user_key_camel=userKey,
+        user_key_snake=user_key_query,
+        referrer_query=referrer,
+        x_toss_session=x_toss_session,
+    )
 
 
 @router.post("/missions/keyword-alert")
@@ -400,6 +492,29 @@ def toss_sharelink_reconcile(
     if not provided or not hmac.compare_digest(provided, expected_admin):
         raise HTTPException(status_code=401, detail="Invalid admin key")
     return reconcile_toss_sharelink_order_events(db, size=size)
+
+
+@router.post("/promotions/test-call")
+def toss_promotion_test_call(
+    req: TossPromotionTestCallReq,
+    x_admin_key: Optional[str] = Header(default=None, alias="X-Admin-Key"),
+):
+    expected_admin = os.getenv("ADMIN_API_KEY", "").strip()
+    if not expected_admin:
+        raise HTTPException(status_code=503, detail="ADMIN_API_KEY is not configured")
+    provided = (x_admin_key or "").strip()
+    if not provided or not hmac.compare_digest(provided, expected_admin):
+        raise HTTPException(status_code=401, detail="Invalid admin key")
+    try:
+        return run_toss_promotion_test_call(
+            promotion_code=req.promotion_code,
+            amount_krw=req.amount_krw,
+            test_user_key=req.test_user_key,
+        )
+    except TossValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except TossConfigError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
 
 
 @router.get("/status")

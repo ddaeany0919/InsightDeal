@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Download, MoreHorizontal, Settings, Smartphone } from "lucide-react";
+import { Download, LogIn, LogOut, MoreHorizontal, Settings, Smartphone } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 import { appendTossDebugQuery } from "../lib/tossBridge";
 
@@ -10,12 +10,20 @@ const subscribeNoop = () => () => {};
 
 export interface HeaderMoreMenuProps {
   isTossMiniApp: boolean;
+  isTossLoggedIn?: boolean;
+  isTossLoginBusy?: boolean;
+  onTossLogin?: () => void;
+  onTossLogout?: () => void;
   onOpenSyncModal: () => void;
   onInstallApp: () => void;
 }
 
 export default function HeaderMoreMenu({
   isTossMiniApp,
+  isTossLoggedIn = false,
+  isTossLoginBusy = false,
+  onTossLogin,
+  onTossLogout,
   onOpenSyncModal,
   onInstallApp,
 }: HeaderMoreMenuProps) {
@@ -107,6 +115,35 @@ export default function HeaderMoreMenu({
             <span className="header-more-theme-label">화면 테마</span>
             <ThemeToggle />
           </div>
+
+          {isTossMiniApp && (
+            <>
+              <div className="header-more-divider" aria-hidden="true" />
+              <button
+                type="button"
+                className="header-more-item"
+                disabled={isTossLoginBusy}
+                aria-label={isTossLoggedIn ? "토스 로그인 연결됨 · 해제" : "토스 로그인 연결"}
+                onClick={() => {
+                  setIsOpen(false);
+                  if (isTossLoggedIn) {
+                    onTossLogout?.();
+                  } else {
+                    onTossLogin?.();
+                  }
+                }}
+              >
+                {isTossLoggedIn ? (
+                  <LogOut size={16} color="var(--accent)" aria-hidden="true" />
+                ) : (
+                  <LogIn size={16} color="var(--secondary-blue)" aria-hidden="true" />
+                )}
+                <span>
+                  {isTossLoggedIn ? "토스 로그인 연결됨 · 해제" : "토스 로그인 연결"}
+                </span>
+              </button>
+            </>
+          )}
 
           {!isTossMiniApp && (
             <>

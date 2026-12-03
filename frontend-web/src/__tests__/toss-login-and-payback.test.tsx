@@ -10,8 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import TermsPage from "@/app/terms/page";
 import PrivacyPage from "@/app/privacy/page";
+import HeaderMoreMenu from "@/app/components/HeaderMoreMenu";
 import {
+  checkTossLoginIntegrated,
   clearTossSessionToken,
+  disconnectTossLogin,
+  fetchTossMe,
   getStoredTossSessionToken,
   isValidTossShoppingUrl,
   requestTossAppLogin,
@@ -21,8 +25,11 @@ import {
 } from "@/app/lib/tossBridge";
 
 const sdkMocks = vi.hoisted(() => ({
+  includeTossAuthLogin: true,
   includeAppLogin: true,
+  tossAuthLogin: vi.fn(),
   appLogin: vi.fn(),
+  tossAuthIsIntegrated: vi.fn(),
   openURL: vi.fn(() => Promise.resolve()),
   requestAgreement: vi.fn(),
   getAnonymousKey: vi.fn(),
@@ -37,9 +44,14 @@ vi.mock("@apps-in-toss/web-framework", () => {
       return sdkMocks.includeAppLogin ? sdkMocks.appLogin : undefined;
     },
     get TossAuth() {
-      return sdkMocks.includeAppLogin
-        ? { login: sdkMocks.appLogin }
-        : {};
+      return {
+        ...(sdkMocks.includeTossAuthLogin
+          ? { login: sdkMocks.tossAuthLogin }
+          : {}),
+        isIntegrated: Object.assign(sdkMocks.tossAuthIsIntegrated, {
+          isSupported: () => true,
+        }),
+      };
     },
     Device: {
       openURL: sdkMocks.openURL,
@@ -244,6 +256,13 @@ function installHomeAndTossFetchMock(options: MockFetchOptions = {}) {
       );
     }
 
+    if (url.includes("/api/toss/unlink") && method === "POST") {
+      return new Response(
+        JSON.stringify({ ok: true, unlinked: true }),
+        { status: 200 }
+      );
+    }
+
     if (url.includes("/api/push/device")) {
       return new Response(
         JSON.stringify({
@@ -314,12 +333,20 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     resetTossAdsInitState();
     resetTossInterstitialState();
     resetTossPushHelpersForTest();
+    sdkMocks.includeTossAuthLogin = true;
     sdkMocks.includeAppLogin = true;
-    sdkMocks.appLogin.mockReset();
-    sdkMocks.appLogin.mockResolvedValue({
+    sdkMocks.tossAuthLogin.mockReset();
+    sdkMocks.tossAuthLogin.mockResolvedValue({
       authorizationCode: "auth_code_xyz",
       referrer: "DEFAULT",
     });
+    sdkMocks.appLogin.mockReset();
+    sdkMocks.appLogin.mockResolvedValue({
+      authorizationCode: "auth_code_legacy",
+      referrer: "DEFAULT",
+    });
+    sdkMocks.tossAuthIsIntegrated.mockReset();
+    sdkMocks.tossAuthIsIntegrated.mockResolvedValue(false);
     sdkMocks.openURL.mockClear();
     sdkMocks.requestAgreement.mockReset();
     sdkMocks.requestAgreement.mockImplementation(({ onEvent }) => {
@@ -365,11 +392,13 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     const loginRes = await requestTossAppLogin();
     expect(loginRes.ok).toBe(false);
     expect(loginRes.reason).toBe("unsupported");
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
     expect(sdkMocks.appLogin).not.toHaveBeenCalled();
   });
 
-  it("토스 환경이어도 SDK appLogin이 없으면 예외 없이 안전하게 실패한다", async () => {
+  it("토스 환경이어도 SDK TossAuth.login·appLogin이 모두 없으면 예외 없이 안전하게 실패한다", async () => {
     installTossHost();
+    sdkMocks.includeTossAuthLogin = false;
     sdkMocks.includeAppLogin = false;
 
     const loginRes = await requestTossAppLogin();
@@ -377,6 +406,102 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(loginRes.authenticated).toBe(false);
     expect(loginRes.reason).toBe("unsupported");
     expect(getStoredTossSessionToken()).toBeNull();
+  });
+
+  it("requestTossAppLogin은 TossAuth.login을 우선 호출하고 미지원 시 구형 appLogin으로 폴백하며, disconnectTossLogin은 /api/toss/unlink 후 토큰을 정리한다", async () => {
+    installTossHost();
+    const fetchSpy = installHomeAndTossFetchMock();
+
+    // 1. TossAuth.login 우선 호출 (appLogin 미호출)
+    const primaryRes = await requestTossAppLogin();
+    expect(primaryRes.ok).toBe(true);
+    expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.appLogin).not.toHaveBeenCalled();
+    expect(getStoredTossSessionToken()).toBe("toss_sess_token_abc");
+
+    // 2. isIntegrated 안전 조회 (자동 로그인 강제 금지)
+    sdkMocks.tossAuthIsIntegrated.mockResolvedValueOnce(true);
+    await expect(checkTossLoginIntegrated()).resolves.toBe(true);
+    expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+
+    // 3. disconnectTossLogin: POST /api/toss/unlink + X-Toss-Session 후 로컬 토큰 삭제
+    const disconnectRes = await disconnectTossLogin();
+    expect(disconnectRes.ok).toBe(true);
+    expect(disconnectRes.unlinkedOnServer).toBe(true);
+    expect(getStoredTossSessionToken()).toBeNull();
+
+    const unlinkCall = fetchSpy.mock.calls.find(([u]) =>
+      String(u).includes("/api/toss/unlink")
+    );
+    expect(unlinkCall).toBeTruthy();
+    expect(new Headers(unlinkCall?.[1]?.headers).get("X-Toss-Session")).toBe(
+      "toss_sess_token_abc"
+    );
+
+    // 4. TossAuth.login이 없는 환경에서는 appLogin으로 안전 폴백
+    sdkMocks.includeTossAuthLogin = false;
+    sdkMocks.includeAppLogin = true;
+    const fallbackRes = await requestTossAppLogin();
+    expect(fallbackRes.ok).toBe(true);
+    expect(sdkMocks.appLogin).toHaveBeenCalledTimes(1);
+    expect(getStoredTossSessionToken()).toBe("toss_sess_token_abc");
+
+    // 5. fetchTossMe 401 응답 시 저장된 만료 토큰 자동 정리
+    fetchSpy.mockImplementationOnce(
+      async () => new Response(JSON.stringify({ detail: "expired" }), { status: 401 })
+    );
+    await expect(fetchTossMe()).resolves.toBeNull();
+    expect(getStoredTossSessionToken()).toBeNull();
+  });
+
+  it("HeaderMoreMenu의 토스 로그인 연결/해제 항목은 isTossMiniApp=true에서만 노출되고 일반 웹에서는 완전히 격리된다", () => {
+    const onTossLogin = vi.fn();
+    const onTossLogout = vi.fn();
+
+    const { rerender } = render(
+      <HeaderMoreMenu
+        isTossMiniApp={false}
+        isTossLoggedIn={false}
+        onTossLogin={onTossLogin}
+        onTossLogout={onTossLogout}
+        onOpenSyncModal={vi.fn()}
+        onInstallApp={vi.fn()}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "더보기 메뉴" }));
+    expect(screen.queryByRole("button", { name: /토스 로그인/ })).toBeNull();
+
+    rerender(
+      <HeaderMoreMenu
+        isTossMiniApp={true}
+        isTossLoggedIn={false}
+        onTossLogin={onTossLogin}
+        onTossLogout={onTossLogout}
+        onOpenSyncModal={vi.fn()}
+        onInstallApp={vi.fn()}
+      />
+    );
+    const loginBtn = screen.getByRole("button", { name: "토스 로그인 연결" });
+    fireEvent.click(loginBtn);
+    expect(onTossLogin).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <HeaderMoreMenu
+        isTossMiniApp={true}
+        isTossLoggedIn={true}
+        onTossLogin={onTossLogin}
+        onTossLogout={onTossLogout}
+        onOpenSyncModal={vi.fn()}
+        onInstallApp={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: "더보기 메뉴" }));
+    const logoutBtn = screen.getByRole("button", {
+      name: "토스 로그인 연결됨 · 해제",
+    });
+    fireEvent.click(logoutBtn);
+    expect(onTossLogout).toHaveBeenCalledTimes(1);
   });
 
   it("토스 미니앱(isTossMiniApp=true)에서 1탭 칩 클릭 시 토스 로그인·푸시 동의·5원 미션 적립 후 카드를 숨긴다", async () => {
@@ -398,6 +523,7 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(screen.getByTestId("toss-mission-custom-form")).toBeInTheDocument();
 
     // 마운트 시 자동 로그인(강제 로그인) 호출 금지 검증
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
     expect(sdkMocks.appLogin).not.toHaveBeenCalled();
 
     // '생수' 칩 원탭
@@ -409,9 +535,22 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
       expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
     });
 
-    expect(sdkMocks.appLogin).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+    expect(sdkMocks.appLogin).not.toHaveBeenCalled();
     expect(sdkMocks.requestAgreement).toHaveBeenCalledTimes(1);
     expect(getStoredTossSessionToken()).toBe("toss_sess_token_abc");
+
+    const callUrls = fetchSpy.mock.calls.map(([input]) => String(input));
+    const anonSyncIdx = fetchSpy.mock.calls.findIndex(
+      ([input, init]) =>
+        String(input).includes("/api/push/device") &&
+        String(init?.body || "").includes("anon_hash_v12")
+    );
+    const missionIdx = callUrls.findIndex((u) =>
+      u.includes("/api/toss/missions/keyword-alert")
+    );
+    expect(anonSyncIdx).toBeGreaterThanOrEqual(0);
+    expect(missionIdx).toBeGreaterThan(anonSyncIdx);
 
     const missionCall = fetchSpy.mock.calls.find(([input]) =>
       String(input).includes("/api/toss/missions/keyword-alert")
@@ -557,7 +696,8 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
         expect.stringContaining("https://toss.shopping/track?ref=ref_999")
       );
     });
-    // 이미 유효한 세션이 있으므로 appLogin은 호출되지 않아야 함
+    // 이미 유효한 세션이 있으므로 로그인 SDK는 호출되지 않아야 함
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
     expect(sdkMocks.appLogin).not.toHaveBeenCalled();
   });
 

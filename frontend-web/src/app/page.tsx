@@ -42,6 +42,7 @@ import {
   normalizePriceRange,
 } from "./lib/utils";
 import {
+  disconnectTossLogin,
   fetchTossMe,
   getStoredTossSessionToken,
   hasTossBridge,
@@ -50,6 +51,7 @@ import {
   logTossClick,
   maybeRequestTossReview,
   maybeShowTossInterstitialOnDetailClose,
+  requestTossAppLogin,
   requestTossPushAgreement,
   syncTossAnonymousKeyToBackend,
   type TossAppLoginResult,
@@ -281,6 +283,8 @@ export default function Home() {
   );
   const [activeTossTab, setActiveTossTab] = useState<"feed" | "payback">("feed");
   const [tossMe, setTossMe] = useState<TossMeResponse | null>(null);
+  const [hasTossSession, setHasTossSession] = useState(false);
+  const [isTossLoginBusy, setIsTossLoginBusy] = useState(false);
   const [tossMissionClaimed, setTossMissionClaimed] = useState(false);
 
   const [hasMore, setHasMore] = useState(true);
@@ -611,11 +615,14 @@ export default function Home() {
         ""
       ).trim();
       if (!token) {
+        setHasTossSession(false);
         setTossMe(null);
         return null;
       }
+      setHasTossSession(true);
       const me = await fetchTossMe(token);
       setTossMe(me);
+      setHasTossSession(Boolean(getStoredTossSessionToken()));
       if (me?.keyword_mission_claimed) {
         setTossMissionClaimed(true);
       }
@@ -626,6 +633,9 @@ export default function Home() {
 
   const handleTossLoginSuccess = useCallback(
     (loginRes: TossAppLoginResult) => {
+      setHasTossSession(
+        Boolean(loginRes.sessionToken || getStoredTossSessionToken())
+      );
       if (loginRes.keywordMissionClaimed) {
         setTossMissionClaimed(true);
       }
@@ -635,6 +645,35 @@ export default function Home() {
     },
     [refreshTossMe]
   );
+
+  const handleTossLoginFromMenu = useCallback(async () => {
+    if (isTossLoginBusy) return;
+    setIsTossLoginBusy(true);
+    try {
+      const loginRes = await requestTossAppLogin();
+      if (!loginRes.ok || !loginRes.sessionToken) {
+        showToast(loginRes.message || "토스 로그인 연결을 완료하지 못했어요.");
+        return;
+      }
+      handleTossLoginSuccess(loginRes);
+      showToast("토스 로그인이 연결되었어요!");
+    } finally {
+      setIsTossLoginBusy(false);
+    }
+  }, [handleTossLoginSuccess, isTossLoginBusy, showToast]);
+
+  const handleTossLogoutFromMenu = useCallback(async () => {
+    if (isTossLoginBusy) return;
+    setIsTossLoginBusy(true);
+    try {
+      const res = await disconnectTossLogin();
+      setHasTossSession(false);
+      setTossMe(null);
+      showToast(res.message || "토스 로그인 연결을 해제했어요.");
+    } finally {
+      setIsTossLoginBusy(false);
+    }
+  }, [isTossLoginBusy, showToast]);
 
   const handleTossMissionClaimed = useCallback(
     (_keyword: string, _res: TossKeywordMissionResponse) => {
@@ -686,9 +725,14 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    if (!isTossMiniApp) return;
-    if (getStoredTossSessionToken()) {
-      void refreshTossMe();
+    if (!isTossMiniApp) {
+      setHasTossSession(false);
+      return;
+    }
+    const stored = getStoredTossSessionToken();
+    setHasTossSession(Boolean(stored));
+    if (stored) {
+      void refreshTossMe(stored);
     }
   }, [isTossMiniApp, refreshTossMe]);
 
@@ -3346,11 +3390,9 @@ export default function Home() {
                 aria-expanded={isSearchPopoverOpen}
                 aria-controls={searchPopoverId}
                 placeholder={
-                  isUltraCompactViewport
-                    ? "핫딜 검색 (-제외, :가격)"
-                    : isCompactViewport
-                      ? "핫딜 검색 (맥북 -파우치, :15000)"
-                      : "주요 커뮤니티 10곳 핫딜 검색 (예: 맥북 -파우치, 콜라 :15000)"
+                  isUltraCompactViewport || isCompactViewport || isTossMiniApp
+                    ? "핫딜 검색 (예: 생수, 콜라)"
+                    : "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"
                 }
                 value={searchQuery}
                 onFocus={() => setIsSearchPopoverOpen(true)}
@@ -3464,6 +3506,10 @@ export default function Home() {
             </button>
             <HeaderMoreMenu
               isTossMiniApp={isTossMiniApp}
+              isTossLoggedIn={Boolean(tossMe?.authenticated || hasTossSession)}
+              isTossLoginBusy={isTossLoginBusy}
+              onTossLogin={() => void handleTossLoginFromMenu()}
+              onTossLogout={() => void handleTossLogoutFromMenu()}
               onOpenSyncModal={() => setShowSyncModal(true)}
               onInstallApp={handleInstallApp}
             />

@@ -68,6 +68,11 @@ describe("3순위 키워드 알림 고도화 (제외어 · 최소/최대 가격 
     expect(await screen.findByText("아이폰")).toBeInTheDocument();
     expect(screen.getByText("제외: 케이스")).toBeInTheDocument();
     expect(screen.getByText("700,000원 이상")).toBeInTheDocument();
+    expect(screen.getByText("브라우저 푸시 알림")).toBeInTheDocument();
+    expect(screen.getByText("예시 키워드")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /상세 조건 \(제외어·가격·쇼핑몰\)/ })
+    ).toHaveAttribute("aria-expanded", "true");
 
     // 새 조건 입력: 콜라 + 제외어 콜라겐 + 최소 10000 + 상한 20000 + 인기 딜만 받기 ON
     fireEvent.change(screen.getByLabelText("알림 키워드 입력"), {

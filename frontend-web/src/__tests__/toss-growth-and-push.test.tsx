@@ -29,6 +29,7 @@ const sdkMocks = vi.hoisted(() => ({
   showFullScreenAd: vi.fn(),
   getAnonymousKey: vi.fn(),
   requestAgreement: vi.fn(),
+  tossAuthLogin: vi.fn(),
   analyticsClick: vi.fn(() => Promise.resolve()),
   analyticsScreen: vi.fn(() => Promise.resolve()),
   ensureWebDeviceAuth: vi.fn(
@@ -67,6 +68,9 @@ vi.mock("@apps-in-toss/web-framework", () => ({
     requestAgreement: Object.assign(sdkMocks.requestAgreement, {
       isSupported: () => sdkMocks.agreementSupported,
     }),
+  },
+  TossAuth: {
+    login: sdkMocks.tossAuthLogin,
   },
   Analytics: {
     click: sdkMocks.analyticsClick,
@@ -146,6 +150,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     sdkMocks.showFullScreenAd.mockReset();
     sdkMocks.getAnonymousKey.mockReset();
     sdkMocks.requestAgreement.mockReset();
+    sdkMocks.tossAuthLogin.mockReset();
     sdkMocks.analyticsClick.mockClear();
     sdkMocks.analyticsScreen.mockClear();
     sdkMocks.ensureWebDeviceAuth.mockClear();
@@ -167,7 +172,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
   it("콘솔 신규 광고 그룹 ID 및 푸시 템플릿 코드 상수가 정확히 매핑된다", () => {
     expect(TOSS_DETAIL_BANNER_AD_GROUP_ID).toBe("ait.v2.live.3599842d107c48bd");
     expect(TOSS_INTERSTITIAL_AD_GROUP_ID).toBe("ait.v2.live.ac45d5b23fb94fc7");
-    expect(TOSS_PUSH_TEMPLATE_CODE).toBe("insightdeal-keyword-hotdeal");
+    expect(TOSS_PUSH_TEMPLATE_CODE).toBe("insightdeal-keyword-post-v2");
   });
 
   it("소프트 전면형 광고는 일반 웹에서 동작하지 않으며, 토스에서는 3회 탐색 후·10분 쿨다운·일 2회 상한을 지킨다", async () => {
@@ -273,7 +278,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     expect(agreementOutcome).toBe("agreed");
     expect(sdkMocks.requestAgreement).toHaveBeenCalledTimes(1);
     expect(sdkMocks.requestAgreement.mock.calls[0][0].options.templateCode).toBe(
-      "insightdeal-keyword-hotdeal"
+      "insightdeal-keyword-post-v2"
     );
 
     // 캐시된 동의 결과는 재호출 시 시트를 다시 띄우지 않음
@@ -340,7 +345,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     const settingsToss = render(<NotificationSettingsPage />);
     await waitFor(() => {
       expect(screen.queryByTestId("telegram-channel-cta")).toBeNull();
-      expect(screen.getByText("토스 푸시 알림 동의하기")).toBeInTheDocument();
+      expect(screen.getByText("토스 알림 켜기")).toBeInTheDocument();
     });
     settingsToss.unmount();
   });
@@ -359,7 +364,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     });
 
     render(<NotificationSettingsPage />);
-    const btn = await screen.findByText("토스 푸시 알림 동의하기");
+    const btn = await screen.findByText("토스 알림 켜기");
     await waitFor(() => {
       expect(sdkMocks.getAnonymousKey).toHaveBeenCalledTimes(1);
     });
@@ -370,7 +375,129 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       expect(screen.getByText(/동의가 거부되었어요/)).toBeInTheDocument();
     });
     expect(sdkMocks.authFetch).not.toHaveBeenCalled();
-    expect(screen.queryByText("토스 푸시 연동됨")).toBeNull();
+    expect(screen.queryByText("알림 켜짐")).toBeNull();
+  });
+
+  it("토스 미니앱에서는 웹 푸시·예시 키워드를 숨기고 토스 앱 알림·토스 로그인·접이식 상세 조건을 제공한다", async () => {
+    installTossBridgeAndAdsHost();
+    sdkMocks.getAnonymousKey.mockResolvedValue(null);
+    sdkMocks.tossAuthLogin.mockResolvedValue({
+      authorizationCode: "auth-code-notif-1",
+      referrer: "DEFAULT",
+    });
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/toss/auth/login")) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            session_token: "toss-session-token-new",
+            user_key_masked: "u***1",
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      render(<NotificationSettingsPage />);
+
+      // 웹 푸시 UI 및 장황한 보조 문구 숨김 확인
+      expect(await screen.findByRole("heading", { name: "알림 · 키워드" })).toBeInTheDocument();
+      expect(screen.getByText("토스 앱 알림")).toBeInTheDocument();
+      expect(screen.getByText("알림 꺼짐(동의 필요)")).toBeInTheDocument();
+      expect(screen.getByText("토스 알림 켜기")).toBeInTheDocument();
+      expect(screen.queryByText("브라우저 푸시 알림")).toBeNull();
+      expect(screen.queryByText("테스트 알림 보내기")).toBeNull();
+      expect(screen.queryByText("현재 브라우저 미지원")).toBeNull();
+      expect(screen.queryByText("예시 키워드")).toBeNull();
+      expect(
+        screen.queryByText("키워드를 누르면 일시정지, 수정 버튼으로 조건을 바로 고칠 수 있어요")
+      ).toBeNull();
+      expect(
+        screen.getByText("설정한 시간에는 알림을 멈추고 해제 시 요약해 드려요")
+      ).toBeInTheDocument();
+
+      // 상세 조건(5개 필터 + 팁)은 토스 미니앱에서 기본 접힘 상태
+      const toggleBtn = screen.getByRole("button", { name: /상세 조건 \(제외어·가격·쇼핑몰\)/ });
+      expect(toggleBtn).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByLabelText("제외 키워드 입력")).toBeNull();
+      expect(screen.queryByLabelText("최소 가격 입력")).toBeNull();
+      expect(screen.queryByLabelText("상한 가격 입력")).toBeNull();
+      expect(screen.queryByLabelText("쇼핑몰 필터 입력")).toBeNull();
+      expect(screen.queryByRole("button", { name: /인기 딜만 받기/ })).toBeNull();
+      expect(screen.queryByText("조건 검색 팁:")).toBeNull();
+
+      // 토글 클릭 시 상세 조건 펼침
+      fireEvent.click(toggleBtn);
+      expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByLabelText("제외 키워드 입력")).toBeInTheDocument();
+      expect(screen.getByLabelText("최소 가격 입력")).toBeInTheDocument();
+      expect(screen.getByLabelText("상한 가격 입력")).toBeInTheDocument();
+      expect(screen.getByLabelText("쇼핑몰 필터 입력")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /인기 딜만 받기/ })).toBeInTheDocument();
+      expect(screen.getByText("조건 검색 팁:")).toBeInTheDocument();
+
+      // 토스 로그인 연결 버튼 클릭 시 requestTossAppLogin() 호출 및 연결됨 배지 전환
+      const loginBtn = screen.getByRole("button", { name: "토스 로그인 연결" });
+      fireEvent.click(loginBtn);
+
+      await waitFor(() => {
+        expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+        expect(screen.getByText("토스 로그인 연결됨")).toBeInTheDocument();
+      });
+      const statusMessages = screen.getAllByText("토스 로그인이 연결되었어요.");
+      expect(statusMessages.some((el) => !el.classList.contains("sr-only"))).toBe(true);
+      expect(screen.queryByRole("button", { name: "토스 로그인 연결" })).toBeNull();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("토스 미니앱에서 기존 세션 토큰이 있으면 마운트 시 fetchTossMe로 연결 상태를 복원한다", async () => {
+    installTossBridgeAndAdsHost();
+    localStorage.setItem("insightdeal_toss_session_token", "stored-toss-token-99");
+    sdkMocks.getAnonymousKey.mockResolvedValue(null);
+
+    const fetchMock = vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("/api/toss/me")) {
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            keyword_mission_claimed: false,
+            keyword_mission_reward_krw: 5,
+            payback_min_order_krw: 10000,
+            payback_reward_krw: 300,
+            pending_count: 0,
+            paid_total_krw: 0,
+            claims: [],
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      render(<NotificationSettingsPage />);
+      await waitFor(() => {
+        expect(screen.getByText("토스 로그인 연결됨")).toBeInTheDocument();
+      });
+      expect(screen.queryByRole("button", { name: "토스 로그인 연결" })).toBeNull();
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining("/api/toss/me"),
+        expect.objectContaining({
+          method: "GET",
+          headers: { "X-Toss-Session": "stored-toss-token-99" },
+        })
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("유료 딜의 0원 옵션은 무료로 오표시되지 않으며 빈 옵션 응답은 허위 배지를 노출하지 않는다", async () => {

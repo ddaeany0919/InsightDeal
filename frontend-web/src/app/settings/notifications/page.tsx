@@ -23,6 +23,9 @@ import {
   copyTextSafe,
   requestTossPushAgreement,
   syncTossAnonymousKeyToBackend,
+  getStoredTossSessionToken,
+  fetchTossMe,
+  requestTossAppLogin,
 } from '../../lib/tossBridge';
 import PopularKeywordPresets from '../../components/PopularKeywordPresets';
 
@@ -189,6 +192,10 @@ export default function NotificationSettingsPage() {
   const [hasTossPush, setHasTossPush] = useState(false);
   const [isRequestingTossPush, setIsRequestingTossPush] = useState(false);
   const [tossAgreementMsg, setTossAgreementMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [isTossLoggedIn, setIsTossLoggedIn] = useState(false);
+  const [isRequestingTossLogin, setIsRequestingTossLogin] = useState(false);
+  const [tossLoginMsg, setTossLoginMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [advancedFiltersOverride, setAdvancedFiltersOverride] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
@@ -198,6 +205,7 @@ export default function NotificationSettingsPage() {
   } | null>(null);
 
   const isSupported = supportStatus === 'supported';
+  const isAdvancedFiltersOpen = advancedFiltersOverride ?? !isTossMiniApp;
 
   const checkSubscription = useCallback(async () => {
     try {
@@ -300,15 +308,30 @@ export default function NotificationSettingsPage() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     // 토스 미니앱 호스트(런타임 브릿지·UA·도메인·디버그 쿼리) 여부를 클라이언트 마운트 후 안전하게 판별
     const urlParams =
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search)
         : null;
-    if (isTossMiniAppEnv() || urlParams?.get('toss') === '1') {
+    const inTossMode =
+      process.env.NEXT_PUBLIC_TOSS_MINIAPP === 'true' ||
+      isTossMiniAppEnv() ||
+      urlParams?.get('toss') === '1';
+    if (inTossMode) {
       void syncTossAnonymousKeyToBackend().then((synced) => {
-        if (synced) setHasTossPush(true);
+        if (!cancelled && synced) setHasTossPush(true);
       });
+      const storedTossToken = getStoredTossSessionToken();
+      if (storedTossToken) {
+        void fetchTossMe(storedTossToken).then((me) => {
+          if (!cancelled) {
+            setIsTossLoggedIn(Boolean(me?.authenticated));
+          }
+        });
+      } else {
+        setIsTossLoggedIn(false);
+      }
     }
     logTossScreen('keyword_settings_view');
     const status = getWebPushSupportStatus();
@@ -318,6 +341,9 @@ export default function NotificationSettingsPage() {
       void checkSubscription();
     }
     void fetchSettings();
+    return () => {
+      cancelled = true;
+    };
   }, [checkSubscription, fetchSettings]);
 
   const registerServiceWorkerAndSubscribe = async () => {
@@ -904,6 +930,70 @@ export default function NotificationSettingsPage() {
     await syncDndToBackend(nextVal, dndStart, dndEnd, prevSnapshot);
   };
 
+  const handleRequestTossPush = async () => {
+    if (isRequestingTossPush) return;
+    setIsRequestingTossPush(true);
+    setTossAgreementMsg(null);
+    try {
+      const outcome = await requestTossPushAgreement({ force: true });
+      if (outcome === 'agreed') {
+        const synced = await syncTossAnonymousKeyToBackend();
+        if (synced) {
+          setHasTossPush(true);
+          setTossAgreementMsg({
+            ok: true,
+            text: '토스 알림 동의를 완료했어요! 등록한 키워드 특가가 올라오면 바로 알려드릴게요.',
+          });
+          setLiveAnnouncement('토스 앱 알림을 켰어요.');
+        } else {
+          setTossAgreementMsg({
+            ok: false,
+            text: '알림 동의는 완료됐지만 기기 연결을 마무리하지 못했어요. 잠시 후 다시 눌러 주세요.',
+          });
+        }
+      } else if (outcome === 'rejected') {
+        setTossAgreementMsg({
+          ok: false,
+          text: '토스 알림 동의가 거부되었어요. 원하실 때 다시 눌러 동의할 수 있어요.',
+        });
+      } else {
+        setTossAgreementMsg({
+          ok: false,
+          text: '현재 토스 앱 버전에서는 알림 동의 시트를 열 수 없어요. 키워드 내역은 알림함에서 확인할 수 있어요.',
+        });
+      }
+    } finally {
+      setIsRequestingTossPush(false);
+    }
+  };
+
+  const handleTossLogin = async () => {
+    if (isRequestingTossLogin) return;
+    setIsRequestingTossLogin(true);
+    setTossLoginMsg(null);
+    try {
+      const res = await requestTossAppLogin();
+      if (res.ok && res.authenticated) {
+        setIsTossLoggedIn(true);
+        const successText = '토스 로그인이 연결되었어요.';
+        setTossLoginMsg({ ok: true, text: successText });
+        setLiveAnnouncement(successText);
+      } else {
+        setTossLoginMsg({
+          ok: false,
+          text: res.message || '토스 로그인을 연결하지 못했어요. 잠시 후 다시 시도해 주세요.',
+        });
+      }
+    } catch {
+      setTossLoginMsg({
+        ok: false,
+        text: '토스 로그인 처리 중 오류가 발생했어요.',
+      });
+    } finally {
+      setIsRequestingTossLogin(false);
+    }
+  };
+
   return (
     <div
       className="web-container"
@@ -913,7 +1003,7 @@ export default function NotificationSettingsPage() {
       }}
     >
       <div style={{ maxWidth: '760px', margin: '0 auto' }}>
-        <header style={{ marginBottom: '28px', textAlign: 'left' }}>
+        <header style={{ marginBottom: isTossMiniApp ? '20px' : '28px', textAlign: 'left' }}>
           {!isTossMiniApp && (
             <div style={{ display: 'flex', justifyContent: 'flex-start', marginBottom: '16px' }}>
               {/* 정적 export 환경에서 RSC prefetch 404 방지 */}
@@ -942,17 +1032,19 @@ export default function NotificationSettingsPage() {
           )}
           <h1
             style={{
-              fontSize: '1.85rem',
+              fontSize: isTossMiniApp ? '1.55rem' : '1.85rem',
               fontWeight: 800,
               letterSpacing: '-0.8px',
               marginBottom: '6px',
               color: 'var(--text-main)',
             }}
           >
-            알림 및 키워드 설정
+            {isTossMiniApp ? '알림 · 키워드' : '알림 및 키워드 설정'}
           </h1>
-          <p style={{ color: 'var(--text-sub)', fontSize: '0.94rem' }}>
-            찾는 상품 키워드를 등록하고 방해금지 시간을 설정할 수 있어요
+          <p style={{ color: 'var(--text-sub)', fontSize: isTossMiniApp ? '0.88rem' : '0.94rem' }}>
+            {isTossMiniApp
+              ? '키워드 특가 알림과 방해금지 시간을 관리해요'
+              : '찾는 상품 키워드를 등록하고 방해금지 시간을 설정할 수 있어요'}
           </p>
         </header>
 
@@ -1005,365 +1097,433 @@ export default function NotificationSettingsPage() {
         </div>
 
         <main style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          <section
-            className="glass-panel"
-            style={{
-              borderRadius: '18px',
-              padding: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: '16px',
-            }}
-          >
-            <div
+          {isTossMiniApp ? (
+            <section
+              className="glass-panel"
+              data-testid="toss-app-notification-card"
               style={{
+                borderRadius: '18px',
+                padding: '20px',
                 display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                flexWrap: 'wrap',
-                gap: '16px',
+                flexDirection: 'column',
+                gap: '14px',
               }}
             >
-              <div>
-                <h2
-                  style={{
-                    fontSize: '1.15rem',
-                    fontWeight: 800,
-                    marginBottom: '4px',
-                    color: 'var(--text-main)',
-                  }}
-                >
-                  브라우저 푸시 알림
-                </h2>
-                <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
-                  알림을 켜두면 화면을 닫아도 새 특가가 올라올 때 바로 알려드려요
-                </p>
-              </div>
-              {isPushEnabled ? (
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    onClick={handleSendTestPush}
-                    disabled={isLoading || isSendingTest}
-                    className="bounce-click"
-                    style={{
-                      minHeight: '44px',
-                      background: 'var(--bg-subtle, rgba(16, 185, 129, 0.12))',
-                      color: 'var(--accent-primary, #059669)',
-                      padding: '10px 16px',
-                      borderRadius: '12px',
-                      fontWeight: 700,
-                      border: '1px solid rgba(16, 185, 129, 0.35)',
-                      cursor: isSendingTest ? 'not-allowed' : 'pointer',
-                      opacity: isSendingTest ? 0.65 : 1,
-                    }}
-                  >
-                    {isSendingTest ? '전송 중...' : '테스트 알림 보내기'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={unsubscribePush}
-                    disabled={isLoading}
-                    className="bounce-click"
-                    style={{
-                      minHeight: '44px',
-                      background: 'var(--danger-bg)',
-                      color: 'var(--danger-text)',
-                      padding: '10px 20px',
-                      borderRadius: '12px',
-                      fontWeight: 700,
-                      border: '1px solid var(--danger-border)',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    알림 끄기
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    onClick={handleSendTestPush}
-                    disabled={isLoading || isSendingTest}
-                    className="bounce-click"
-                    style={{
-                      minHeight: '44px',
-                      background: 'var(--bg-subtle, rgba(16, 185, 129, 0.12))',
-                      color: 'var(--accent-primary, #059669)',
-                      padding: '10px 16px',
-                      borderRadius: '12px',
-                      fontWeight: 700,
-                      border: '1px solid rgba(16, 185, 129, 0.35)',
-                      cursor: isSendingTest ? 'not-allowed' : 'pointer',
-                      opacity: isSendingTest ? 0.65 : 1,
-                    }}
-                  >
-                    {isSendingTest ? '전송 중...' : '테스트 알림 보내기'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={requestPermission}
-                    disabled={isLoading || !isSupported || permission === 'denied'}
-                    className="btn-primary"
-                    style={
-                      !isSupported || permission === 'denied'
-                        ? { opacity: 0.55, cursor: 'not-allowed' }
-                        : undefined
-                    }
-                  >
-                    {!isSupported
-                      ? '현재 브라우저 미지원'
-                      : permission === 'denied'
-                        ? '브라우저에서 차단됨'
-                        : '알림 켜기'}
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {testPushMsg && (
               <div
-                role="status"
                 style={{
-                  background: testPushMsg.ok ? 'var(--accent-soft-bg)' : 'var(--danger-bg)',
-                  border: testPushMsg.ok
-                    ? '1px solid var(--accent-soft-border)'
-                    : '1px solid var(--danger-border)',
-                  color: testPushMsg.ok ? 'var(--accent)' : 'var(--danger-text)',
-                  padding: '10px 14px',
-                  borderRadius: '12px',
-                  fontSize: '0.86rem',
-                  fontWeight: 700,
-                }}
-              >
-                {testPushMsg.text}
-              </div>
-            )}
-
-            {supportStatus === 'in_app_webview' && (
-              <div
-                role="note"
-                style={{
-                  background: 'var(--warning-bg)',
-                  border: '1px solid var(--warning-border)',
-                  padding: '12px 14px',
-                  borderRadius: '12px',
-                  fontSize: '0.86rem',
-                  color: 'var(--warning-text)',
-                  fontWeight: 600,
-                  lineHeight: 1.5,
                   display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '12px',
                 }}
               >
-                <span>
-                  카카오톡·인스타그램·네이버 등의 인앱 브라우저에서는 웹 푸시 알림이 지원되지 않아요.
-                  Chrome 또는 Safari(홈 화면에 추가)로 열면 실시간 푸시를 받을 수 있으며, 등록한 키워드 알림 내역은 인앱 브라우저에서도 알림함에서 확인할 수 있어요.
-                </span>
-                {(() => {
-                  const intentUrl = !isIosUserAgent()
-                    ? buildExternalBrowserIntentUrl()
-                    : null;
-                  if (intentUrl) {
-                    return (
-                      <a
-                        href={intentUrl}
-                        className="btn-primary"
-                        style={{ minHeight: '44px', borderRadius: '10px', fontSize: '0.82rem' }}
-                      >
-                        외부 브라우저(Chrome)로 열기
-                      </a>
-                    );
-                  }
-                  return (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-primary"
-                        style={{ minHeight: '44px', borderRadius: '10px', fontSize: '0.82rem' }}
-                        onClick={async () => {
-                          if (typeof window === 'undefined') return;
-                          const ok = await copyTextSafe(window.location.href);
-                          const message = ok
-                            ? '현재 페이지 주소를 복사했어요. Safari 주소창에 붙여넣어 열어주세요.'
-                            : '주소를 복사하지 못했어요. 브라우저 메뉴에서 Safari로 열기를 선택해 주세요.';
-                          setLiveAnnouncement(message);
-                          setSafariCopyNotice({ ok, text: message });
-                        }}
-                      >
-                        Safari로 열기용 주소 복사
-                      </button>
-                      {safariCopyNotice && (
-                        <div
-                          role="status"
-                          style={{
-                            width: '100%',
-                            padding: '10px 12px',
-                            borderRadius: '10px',
-                            fontSize: '0.82rem',
-                            fontWeight: 700,
-                            background: safariCopyNotice.ok
-                              ? 'var(--accent-soft-bg)'
-                              : 'var(--danger-bg)',
-                            border: safariCopyNotice.ok
-                              ? '1px solid var(--accent-soft-border)'
-                              : '1px solid var(--danger-border)',
-                            color: safariCopyNotice.ok
-                              ? 'var(--accent)'
-                              : 'var(--danger-text)',
-                          }}
-                        >
-                          {safariCopyNotice.text}
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
-              </div>
-            )}
-
-            {supportStatus === 'toss_miniapp' && (
-              <div
-                role="note"
-                style={{
-                  background: 'var(--accent-soft-bg)',
-                  border: '1px solid var(--accent-soft-border)',
-                  padding: '14px',
-                  borderRadius: '12px',
-                  fontSize: '0.86rem',
-                  color: 'var(--text-main)',
-                  fontWeight: 600,
-                  lineHeight: 1.5,
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px',
-                  alignItems: 'flex-start',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                  <span style={{ color: 'var(--accent)', fontWeight: 800 }}>
-                    {hasTossPush ? '토스 푸시 연동됨' : '토스 알림 동의 필요'}
-                  </span>
-                  <span style={{ fontSize: '0.82rem', color: 'var(--text-sub)' }}>
-                    키워드를 등록하고 토스 알림에 동의하면 새 특가가 뜰 때 토스 앱 푸시와 알림함으로 바로 알려드려요.
-                  </span>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', flex: '1 1 200px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)' }}>
+                      토스 앱 알림
+                    </h2>
+                    <span
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        padding: '3px 9px',
+                        borderRadius: '99px',
+                        background: hasTossPush ? 'var(--accent-soft-bg)' : 'var(--warning-bg)',
+                        border: hasTossPush
+                          ? '1px solid var(--accent-soft-border)'
+                          : '1px solid var(--warning-border)',
+                        color: hasTossPush ? 'var(--accent)' : 'var(--warning-text)',
+                      }}
+                    >
+                      {hasTossPush ? '알림 켜짐' : '알림 꺼짐(동의 필요)'}
+                    </span>
+                  </div>
+                  <p style={{ color: 'var(--text-sub)', fontSize: '0.86rem', lineHeight: 1.45 }}>
+                    등록한 키워드 특가가 올라오면 토스 알림으로 알려드려요
+                  </p>
                 </div>
                 <button
                   type="button"
                   disabled={isRequestingTossPush}
-                  onClick={async () => {
-                    if (isRequestingTossPush) return;
-                    setIsRequestingTossPush(true);
-                    setTossAgreementMsg(null);
-                    try {
-                      const outcome = await requestTossPushAgreement({ force: true });
-                      if (outcome === 'agreed') {
-                        const synced = await syncTossAnonymousKeyToBackend();
-                        if (synced) {
-                          setHasTossPush(true);
-                          setTossAgreementMsg({
-                            ok: true,
-                            text: '토스 푸시 알림 동의를 완료했어요! 등록한 키워드의 특가가 올라오면 바로 알려드릴게요.',
-                          });
-                        } else {
-                          setTossAgreementMsg({
-                            ok: false,
-                            text: '토스 알림 동의는 완료됐지만 기기 연결을 마무리하지 못했어요. 잠시 후 다시 눌러 주세요.',
-                          });
-                        }
-                      } else if (outcome === 'rejected') {
-                        setTossAgreementMsg({
-                          ok: false,
-                          text: '토스 알림 동의가 거부되었어요. 원하실 때 다시 눌러 동의할 수 있어요.',
-                        });
-                      } else {
-                        setTossAgreementMsg({
-                          ok: false,
-                          text: '현재 토스 앱 버전에서는 푸시 동의 시트를 열 수 없어요. 키워드 내역은 알림함에 계속 기록됩니다.',
-                        });
-                      }
-                    } finally {
-                      setIsRequestingTossPush(false);
-                    }
-                  }}
+                  onClick={() => void handleRequestTossPush()}
                   className="btn-primary"
-                  style={{ minHeight: '44px', borderRadius: '10px', fontSize: '0.82rem' }}
+                  style={{ minHeight: '44px', borderRadius: '12px', fontSize: '0.86rem', flexShrink: 0 }}
                 >
                   {isRequestingTossPush
                     ? '확인 중...'
                     : hasTossPush
-                      ? '토스 푸시 알림 동의 다시 확인'
-                      : '토스 푸시 알림 동의하기'}
+                      ? '알림 동의 다시 확인'
+                      : '토스 알림 켜기'}
                 </button>
-                {tossAgreementMsg && (
-                  <div
-                    role="status"
+              </div>
+
+              {tossAgreementMsg && (
+                <div
+                  role="status"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    background: tossAgreementMsg.ok ? 'var(--accent-soft-bg)' : 'var(--danger-bg)',
+                    border: tossAgreementMsg.ok
+                      ? '1px solid var(--accent-soft-border)'
+                      : '1px solid var(--danger-border)',
+                    color: tossAgreementMsg.ok ? 'var(--accent)' : 'var(--danger-text)',
+                  }}
+                >
+                  {tossAgreementMsg.text}
+                </div>
+              )}
+
+              <div
+                data-testid="toss-login-status-row"
+                style={{
+                  borderTop: '1px solid var(--card-border)',
+                  paddingTop: '12px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                    토스 로그인
+                  </span>
+                  {isTossLoggedIn ? (
+                    <span
+                      style={{
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        padding: '3px 9px',
+                        borderRadius: '99px',
+                        background: 'var(--accent-soft-bg)',
+                        border: '1px solid var(--accent-soft-border)',
+                        color: 'var(--accent)',
+                      }}
+                    >
+                      토스 로그인 연결됨
+                    </span>
+                  ) : (
+                    <span style={{ fontSize: '0.8rem', color: 'var(--text-sub)' }}>
+                      리워드·페이백 연동용
+                    </span>
+                  )}
+                </div>
+                {!isTossLoggedIn && (
+                  <button
+                    type="button"
+                    disabled={isRequestingTossLogin}
+                    onClick={() => void handleTossLogin()}
+                    className="bounce-click"
                     style={{
-                      width: '100%',
-                      padding: '8px 12px',
+                      minHeight: '44px',
+                      padding: '8px 14px',
                       borderRadius: '10px',
+                      background: 'var(--surface-subtle)',
+                      border: '1px solid var(--card-border)',
+                      color: 'var(--text-main)',
                       fontSize: '0.82rem',
                       fontWeight: 700,
-                      background: tossAgreementMsg.ok ? 'var(--card-bg)' : 'var(--danger-bg)',
-                      border: tossAgreementMsg.ok
-                        ? '1px solid var(--accent-soft-border)'
-                        : '1px solid var(--danger-border)',
-                      color: tossAgreementMsg.ok ? 'var(--accent)' : 'var(--danger-text)',
+                      cursor: isRequestingTossLogin ? 'not-allowed' : 'pointer',
+                      opacity: isRequestingTossLogin ? 0.65 : 1,
                     }}
                   >
-                    {tossAgreementMsg.text}
+                    {isRequestingTossLogin ? '연결 중...' : '토스 로그인 연결'}
+                  </button>
+                )}
+              </div>
+
+              {tossLoginMsg && (
+                <div
+                  role="status"
+                  style={{
+                    width: '100%',
+                    padding: '9px 12px',
+                    borderRadius: '10px',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
+                    background: tossLoginMsg.ok ? 'var(--accent-soft-bg)' : 'var(--danger-bg)',
+                    border: tossLoginMsg.ok
+                      ? '1px solid var(--accent-soft-border)'
+                      : '1px solid var(--danger-border)',
+                    color: tossLoginMsg.ok ? 'var(--accent)' : 'var(--danger-text)',
+                  }}
+                >
+                  {tossLoginMsg.text}
+                </div>
+              )}
+            </section>
+          ) : (
+            <section
+              className="glass-panel"
+              style={{
+                borderRadius: '18px',
+                padding: '24px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '16px',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '16px',
+                }}
+              >
+                <div>
+                  <h2
+                    style={{
+                      fontSize: '1.15rem',
+                      fontWeight: 800,
+                      marginBottom: '4px',
+                      color: 'var(--text-main)',
+                    }}
+                  >
+                    브라우저 푸시 알림
+                  </h2>
+                  <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
+                    알림을 켜두면 화면을 닫아도 새 특가가 올라올 때 바로 알려드려요
+                  </p>
+                </div>
+                {isPushEnabled ? (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={handleSendTestPush}
+                      disabled={isLoading || isSendingTest}
+                      className="bounce-click"
+                      style={{
+                        minHeight: '44px',
+                        background: 'var(--bg-subtle, rgba(16, 185, 129, 0.12))',
+                        color: 'var(--accent-primary, #059669)',
+                        padding: '10px 16px',
+                        borderRadius: '12px',
+                        fontWeight: 700,
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        cursor: isSendingTest ? 'not-allowed' : 'pointer',
+                        opacity: isSendingTest ? 0.65 : 1,
+                      }}
+                    >
+                      {isSendingTest ? '전송 중...' : '테스트 알림 보내기'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={unsubscribePush}
+                      disabled={isLoading}
+                      className="bounce-click"
+                      style={{
+                        minHeight: '44px',
+                        background: 'var(--danger-bg)',
+                        color: 'var(--danger-text)',
+                        padding: '10px 20px',
+                        borderRadius: '12px',
+                        fontWeight: 700,
+                        border: '1px solid var(--danger-border)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      알림 끄기
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      onClick={handleSendTestPush}
+                      disabled={isLoading || isSendingTest}
+                      className="bounce-click"
+                      style={{
+                        minHeight: '44px',
+                        background: 'var(--bg-subtle, rgba(16, 185, 129, 0.12))',
+                        color: 'var(--accent-primary, #059669)',
+                        padding: '10px 16px',
+                        borderRadius: '12px',
+                        fontWeight: 700,
+                        border: '1px solid rgba(16, 185, 129, 0.35)',
+                        cursor: isSendingTest ? 'not-allowed' : 'pointer',
+                        opacity: isSendingTest ? 0.65 : 1,
+                      }}
+                    >
+                      {isSendingTest ? '전송 중...' : '테스트 알림 보내기'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={requestPermission}
+                      disabled={isLoading || !isSupported || permission === 'denied'}
+                      className="btn-primary"
+                      style={
+                        !isSupported || permission === 'denied'
+                          ? { opacity: 0.55, cursor: 'not-allowed' }
+                          : undefined
+                      }
+                    >
+                      {!isSupported
+                        ? '현재 브라우저 미지원'
+                        : permission === 'denied'
+                          ? '브라우저에서 차단됨'
+                          : '알림 켜기'}
+                    </button>
                   </div>
                 )}
               </div>
-            )}
 
-            {supportStatus === 'unsupported' && (
-              <div
-                role="note"
-                style={{
-                  background: 'var(--warning-bg)',
-                  border: '1px solid var(--warning-border)',
-                  padding: '12px 14px',
-                  borderRadius: '12px',
-                  fontSize: '0.86rem',
-                  color: 'var(--warning-text)',
-                  fontWeight: 600,
-                  lineHeight: 1.5,
-                }}
-              >
-                현재 브라우저에서는 웹 푸시 알림을 지원하지 않아요.
-                iOS Safari 사용 시 하단 공유 버튼 → &ldquo;홈 화면에 추가&rdquo; 후 실행하면 푸시 알림을 받을 수 있어요.
-              </div>
-            )}
+              {testPushMsg && (
+                <div
+                  role="status"
+                  style={{
+                    background: testPushMsg.ok ? 'var(--accent-soft-bg)' : 'var(--danger-bg)',
+                    border: testPushMsg.ok
+                      ? '1px solid var(--accent-soft-border)'
+                      : '1px solid var(--danger-border)',
+                    color: testPushMsg.ok ? 'var(--accent)' : 'var(--danger-text)',
+                    padding: '10px 14px',
+                    borderRadius: '12px',
+                    fontSize: '0.86rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {testPushMsg.text}
+                </div>
+              )}
 
-            {isSupported && permission === 'denied' && (
-              <div
-                role="note"
-                style={{
-                  background: 'var(--danger-bg)',
-                  border: '1px solid var(--danger-border)',
-                  padding: '12px 14px',
-                  borderRadius: '12px',
-                  fontSize: '0.86rem',
-                  color: 'var(--danger-text)',
-                  fontWeight: 600,
-                }}
-              >
-                브라우저 알림 권한이 꺼져 있어요. 주소창 왼쪽 아이콘에서 알림을 허용해 주세요.
-              </div>
-            )}
-          </section>
+              {supportStatus === 'in_app_webview' && (
+                <div
+                  role="note"
+                  style={{
+                    background: 'var(--warning-bg)',
+                    border: '1px solid var(--warning-border)',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    fontSize: '0.86rem',
+                    color: 'var(--warning-text)',
+                    fontWeight: 600,
+                    lineHeight: 1.5,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px',
+                    alignItems: 'flex-start',
+                  }}
+                >
+                  <span>
+                    카카오톡·인스타그램·네이버 등의 인앱 브라우저에서는 웹 푸시 알림이 지원되지 않아요.
+                    Chrome 또는 Safari(홈 화면에 추가)로 열면 실시간 푸시를 받을 수 있으며, 등록한 키워드 알림 내역은 인앱 브라우저에서도 알림함에서 확인할 수 있어요.
+                  </span>
+                  {(() => {
+                    const intentUrl = !isIosUserAgent()
+                      ? buildExternalBrowserIntentUrl()
+                      : null;
+                    if (intentUrl) {
+                      return (
+                        <a
+                          href={intentUrl}
+                          className="btn-primary"
+                          style={{ minHeight: '44px', borderRadius: '10px', fontSize: '0.82rem' }}
+                        >
+                          외부 브라우저(Chrome)로 열기
+                        </a>
+                      );
+                    }
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          className="btn-primary"
+                          style={{ minHeight: '44px', borderRadius: '10px', fontSize: '0.82rem' }}
+                          onClick={async () => {
+                            if (typeof window === 'undefined') return;
+                            const ok = await copyTextSafe(window.location.href);
+                            const message = ok
+                              ? '현재 페이지 주소를 복사했어요. Safari 주소창에 붙여넣어 열어주세요.'
+                              : '주소를 복사하지 못했어요. 브라우저 메뉴에서 Safari로 열기를 선택해 주세요.';
+                            setLiveAnnouncement(message);
+                            setSafariCopyNotice({ ok, text: message });
+                          }}
+                        >
+                          Safari로 열기용 주소 복사
+                        </button>
+                        {safariCopyNotice && (
+                          <div
+                            role="status"
+                            style={{
+                              width: '100%',
+                              padding: '10px 12px',
+                              borderRadius: '10px',
+                              fontSize: '0.82rem',
+                              fontWeight: 700,
+                              background: safariCopyNotice.ok
+                                ? 'var(--accent-soft-bg)'
+                                : 'var(--danger-bg)',
+                              border: safariCopyNotice.ok
+                                ? '1px solid var(--accent-soft-border)'
+                                : '1px solid var(--danger-border)',
+                              color: safariCopyNotice.ok
+                                ? 'var(--accent)'
+                                : 'var(--danger-text)',
+                            }}
+                          >
+                            {safariCopyNotice.text}
+                          </div>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {supportStatus === 'unsupported' && (
+                <div
+                  role="note"
+                  style={{
+                    background: 'var(--warning-bg)',
+                    border: '1px solid var(--warning-border)',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    fontSize: '0.86rem',
+                    color: 'var(--warning-text)',
+                    fontWeight: 600,
+                    lineHeight: 1.5,
+                  }}
+                >
+                  현재 브라우저에서는 웹 푸시 알림을 지원하지 않아요.
+                  iOS Safari 사용 시 하단 공유 버튼 → &ldquo;홈 화면에 추가&rdquo; 후 실행하면 푸시 알림을 받을 수 있어요.
+                </div>
+              )}
+
+              {isSupported && permission === 'denied' && (
+                <div
+                  role="note"
+                  style={{
+                    background: 'var(--danger-bg)',
+                    border: '1px solid var(--danger-border)',
+                    padding: '12px 14px',
+                    borderRadius: '12px',
+                    fontSize: '0.86rem',
+                    color: 'var(--danger-text)',
+                    fontWeight: 600,
+                  }}
+                >
+                  브라우저 알림 권한이 꺼져 있어요. 주소창 왼쪽 아이콘에서 알림을 허용해 주세요.
+                </div>
+              )}
+            </section>
+          )}
 
           <section
             className="glass-panel"
             style={{
               borderRadius: '18px',
-              padding: '24px',
+              padding: isTossMiniApp ? '20px' : '24px',
               display: 'flex',
               flexDirection: 'column',
-              gap: '18px',
+              gap: isTossMiniApp ? '14px' : '18px',
             }}
           >
             <div>
@@ -1371,20 +1531,23 @@ export default function NotificationSettingsPage() {
                 style={{
                   fontSize: '1.15rem',
                   fontWeight: 800,
-                  marginBottom: '4px',
+                  marginBottom: isTossMiniApp ? '0px' : '4px',
                   color: 'var(--text-main)',
                 }}
               >
                 알림 키워드
               </h2>
-              <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
-                등록한 단어가 포함된 새 딜이 올라오면 바로 알려드려요
-              </p>
+              {!isTossMiniApp && (
+                <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
+                  등록한 단어가 포함된 새 딜이 올라오면 바로 알려드려요
+                </p>
+              )}
             </div>
 
             <PopularKeywordPresets
               activeKeywords={keywords.map((k) => k.keyword)}
               onToggleKeyword={handleTogglePresetKeyword}
+              compact={isTossMiniApp}
               disabled={isLoading}
             />
 
@@ -1394,7 +1557,11 @@ export default function NotificationSettingsPage() {
                   type="text"
                   value={keywordInput}
                   onChange={(e) => setKeywordInput(e.target.value)}
-                  placeholder="예: 제로콜라 :15000 / 아이폰 -케이스 -필름"
+                  placeholder={
+                    isTossMiniApp
+                      ? '키워드 입력 (예: 제로콜라)'
+                      : '예: 제로콜라 :15000 / 아이폰 -케이스 -필름'
+                  }
                   aria-label="알림 키워드 입력"
                   style={{
                     flex: 1,
@@ -1418,162 +1585,198 @@ export default function NotificationSettingsPage() {
                   추가
                 </button>
               </div>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <input
-                  type="text"
-                  value={excludeInput}
-                  onChange={(e) => setExcludeInput(e.target.value)}
-                  placeholder="제외어 (예: 케이스 필름)"
-                  aria-label="제외 키워드 입력"
-                  style={{
-                    flex: '1 1 140px',
-                    minWidth: 0,
-                    minHeight: '40px',
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--card-border)',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    color: 'var(--text-main)',
-                    fontSize: '0.84rem',
-                  }}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  step={1000}
-                  value={minPriceInput}
-                  onChange={(e) => setMinPriceInput(e.target.value)}
-                  placeholder="최소 금액 (원)"
-                  aria-label="최소 가격 입력"
-                  style={{
-                    flex: '1 1 110px',
-                    minWidth: 0,
-                    minHeight: '40px',
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--card-border)',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    color: 'var(--text-main)',
-                    fontSize: '0.84rem',
-                  }}
-                />
-                <input
-                  type="number"
-                  min={0}
-                  step={1000}
-                  value={maxPriceInput}
-                  onChange={(e) => setMaxPriceInput(e.target.value)}
-                  placeholder="상한 금액 (원)"
-                  aria-label="상한 가격 입력"
-                  style={{
-                    flex: '1 1 110px',
-                    minWidth: 0,
-                    minHeight: '40px',
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--card-border)',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    color: 'var(--text-main)',
-                    fontSize: '0.84rem',
-                  }}
-                />
-                <input
-                  type="text"
-                  value={shopFilterInput}
-                  onChange={(e) => setShopFilterInput(e.target.value)}
-                  placeholder="쇼핑몰 (예: 쿠팡)"
-                  aria-label="쇼핑몰 필터 입력"
-                  style={{
-                    flex: '1 1 110px',
-                    minWidth: 0,
-                    minHeight: '40px',
-                    background: 'var(--surface-subtle)',
-                    border: '1px solid var(--card-border)',
-                    borderRadius: '10px',
-                    padding: '8px 12px',
-                    color: 'var(--text-main)',
-                    fontSize: '0.84rem',
-                  }}
-                />
+              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
                 <button
                   type="button"
-                  aria-pressed={onlyHotInput}
-                  onClick={() => setOnlyHotInput((prev) => !prev)}
+                  aria-expanded={isAdvancedFiltersOpen}
+                  aria-controls="advanced-keyword-filters"
+                  onClick={() =>
+                    setAdvancedFiltersOverride((prev) => !(prev ?? !isTossMiniApp))
+                  }
                   className="bounce-click"
                   style={{
-                    minHeight: '40px',
-                    padding: '8px 12px',
+                    minHeight: '38px',
+                    padding: '6px 12px',
                     borderRadius: '10px',
-                    border: onlyHotInput
-                      ? '1px solid var(--accent-soft-border)'
-                      : '1px solid var(--card-border)',
-                    background: onlyHotInput ? 'var(--accent-soft-bg)' : 'var(--surface-subtle)',
-                    color: onlyHotInput ? 'var(--accent)' : 'var(--text-sub)',
+                    border: '1px solid var(--card-border)',
+                    background: 'var(--surface-subtle)',
+                    color: 'var(--text-sub)',
                     fontSize: '0.82rem',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    whiteSpace: 'nowrap',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
                   }}
                 >
-                  🔥 인기 딜만 받기
+                  <span>상세 조건 (제외어·가격·쇼핑몰)</span>
+                  <span aria-hidden="true">{isAdvancedFiltersOpen ? '▴' : '▾'}</span>
                 </button>
               </div>
-            </form>
-
-            <div
-              style={{
-                fontSize: '0.83rem',
-                color: 'var(--text-sub)',
-                background: 'var(--surface-subtle)',
-                border: '1px solid var(--card-border)',
-                borderRadius: '12px',
-                padding: '10px 14px',
-                lineHeight: 1.5,
-              }}
-            >
-              <strong style={{ color: 'var(--text-main)' }}>조건 검색 팁:</strong> 제외어는{' '}
-              <code>-</code>, 최소 금액은 <code>&gt;=</code>, 상한 금액은 <code>:</code>, 쇼핑몰은{' '}
-              <code>@</code>, 인기 딜 필터는 <code>+인기</code>를 지원해요 (예:{' '}
-              <code>아이폰 -케이스 &gt;=700000</code>, <code>콜라 -콜라겐 :20000 +인기</code>).
-            </div>
-
-            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-              <span
-                style={{
-                  fontSize: '0.82rem',
-                  color: 'var(--text-sub)',
-                  fontWeight: 700,
-                  marginRight: '2px',
-                }}
-              >
-                예시 키워드
-              </span>
-              {['아이폰 -케이스 >=700000', '콜라 -콜라겐 :20000 +인기', '그래픽카드', '닭가슴살', 'PS5 -커버'].map(
-                (tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setKeywordInput(tag)}
-                    className="bounce-click"
+              {isAdvancedFiltersOpen && (
+                <div
+                  id="advanced-keyword-filters"
+                  style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}
+                >
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      type="text"
+                      value={excludeInput}
+                      onChange={(e) => setExcludeInput(e.target.value)}
+                      placeholder="제외어 (예: 케이스 필름)"
+                      aria-label="제외 키워드 입력"
+                      style={{
+                        flex: '1 1 140px',
+                        minWidth: 0,
+                        minHeight: '40px',
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-border)',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        color: 'var(--text-main)',
+                        fontSize: '0.84rem',
+                      }}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={minPriceInput}
+                      onChange={(e) => setMinPriceInput(e.target.value)}
+                      placeholder="최소 금액 (원)"
+                      aria-label="최소 가격 입력"
+                      style={{
+                        flex: '1 1 110px',
+                        minWidth: 0,
+                        minHeight: '40px',
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-border)',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        color: 'var(--text-main)',
+                        fontSize: '0.84rem',
+                      }}
+                    />
+                    <input
+                      type="number"
+                      min={0}
+                      step={1000}
+                      value={maxPriceInput}
+                      onChange={(e) => setMaxPriceInput(e.target.value)}
+                      placeholder="상한 금액 (원)"
+                      aria-label="상한 가격 입력"
+                      style={{
+                        flex: '1 1 110px',
+                        minWidth: 0,
+                        minHeight: '40px',
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-border)',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        color: 'var(--text-main)',
+                        fontSize: '0.84rem',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      value={shopFilterInput}
+                      onChange={(e) => setShopFilterInput(e.target.value)}
+                      placeholder="쇼핑몰 (예: 쿠팡)"
+                      aria-label="쇼핑몰 필터 입력"
+                      style={{
+                        flex: '1 1 110px',
+                        minWidth: 0,
+                        minHeight: '40px',
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-border)',
+                        borderRadius: '10px',
+                        padding: '8px 12px',
+                        color: 'var(--text-main)',
+                        fontSize: '0.84rem',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      aria-pressed={onlyHotInput}
+                      onClick={() => setOnlyHotInput((prev) => !prev)}
+                      className="bounce-click"
+                      style={{
+                        minHeight: '40px',
+                        padding: '8px 12px',
+                        borderRadius: '10px',
+                        border: onlyHotInput
+                          ? '1px solid var(--accent-soft-border)'
+                          : '1px solid var(--card-border)',
+                        background: onlyHotInput ? 'var(--accent-soft-bg)' : 'var(--surface-subtle)',
+                        color: onlyHotInput ? 'var(--accent)' : 'var(--text-sub)',
+                        fontSize: '0.82rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        whiteSpace: 'nowrap',
+                      }}
+                    >
+                      🔥 인기 딜만 받기
+                    </button>
+                  </div>
+                  <div
                     style={{
-                      minHeight: '44px',
+                      fontSize: '0.83rem',
+                      color: 'var(--text-sub)',
                       background: 'var(--surface-subtle)',
                       border: '1px solid var(--card-border)',
-                      borderRadius: '99px',
-                      padding: '8px 14px',
-                      fontSize: '0.8rem',
-                      fontWeight: 600,
-                      color: 'var(--text-sub)',
-                      cursor: 'pointer',
+                      borderRadius: '12px',
+                      padding: '10px 14px',
+                      lineHeight: 1.5,
                     }}
                   >
-                    {tag}
-                  </button>
-                )
+                    <strong style={{ color: 'var(--text-main)' }}>조건 검색 팁:</strong> 제외어는{' '}
+                    <code>-</code>, 최소 금액은 <code>&gt;=</code>, 상한 금액은 <code>:</code>, 쇼핑몰은{' '}
+                    <code>@</code>, 인기 딜 필터는 <code>+인기</code>를 지원해요 (예:{' '}
+                    <code>아이폰 -케이스 &gt;=700000</code>, <code>콜라 -콜라겐 :20000 +인기</code>).
+                  </div>
+                </div>
               )}
-            </div>
+            </form>
 
-            <div style={{ borderTop: '1px solid var(--card-border)', paddingTop: '18px' }}>
+            {!isTossMiniApp && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <span
+                  style={{
+                    fontSize: '0.82rem',
+                    color: 'var(--text-sub)',
+                    fontWeight: 700,
+                    marginRight: '2px',
+                  }}
+                >
+                  예시 키워드
+                </span>
+                {['아이폰 -케이스 >=700000', '콜라 -콜라겐 :20000 +인기', '그래픽카드', '닭가슴살', 'PS5 -커버'].map(
+                  (tag) => (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setKeywordInput(tag)}
+                      className="bounce-click"
+                      style={{
+                        minHeight: '44px',
+                        background: 'var(--surface-subtle)',
+                        border: '1px solid var(--card-border)',
+                        borderRadius: '99px',
+                        padding: '8px 14px',
+                        fontSize: '0.8rem',
+                        fontWeight: 600,
+                        color: 'var(--text-sub)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      {tag}
+                    </button>
+                  )
+                )}
+              </div>
+            )}
+
+            <div style={{ borderTop: '1px solid var(--card-border)', paddingTop: '16px' }}>
               <div
                 style={{
                   display: 'flex',
@@ -1593,9 +1796,11 @@ export default function NotificationSettingsPage() {
                 >
                   등록한 키워드 ({keywords.length})
                 </h3>
-                <span style={{ fontSize: '0.78rem', color: 'var(--text-sub)', fontWeight: 500 }}>
-                  키워드를 누르면 일시정지, 수정 버튼으로 조건을 바로 고칠 수 있어요
-                </span>
+                {!isTossMiniApp && (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-sub)', fontWeight: 500 }}>
+                    키워드를 누르면 일시정지, 수정 버튼으로 조건을 바로 고칠 수 있어요
+                  </span>
+                )}
               </div>
 
               {keywords.length === 0 ? (
@@ -1827,7 +2032,7 @@ export default function NotificationSettingsPage() {
             className="glass-panel"
             style={{
               borderRadius: '18px',
-              padding: '24px',
+              padding: isTossMiniApp ? '20px' : '24px',
               display: 'flex',
               flexDirection: 'column',
               gap: '16px',
@@ -1842,7 +2047,7 @@ export default function NotificationSettingsPage() {
                 gap: '16px',
               }}
             >
-              <div>
+              <div style={{ flex: '1 1 200px' }}>
                 <h2
                   style={{
                     fontSize: '1.15rem',
@@ -1853,12 +2058,20 @@ export default function NotificationSettingsPage() {
                 >
                   방해금지 시간대
                 </h2>
-                <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
-                  {STANDARD_DND_COPY}
-                </p>
-                <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '4px' }}>
-                  {STANDARD_DND_DIGEST_COPY}
-                </p>
+                {isTossMiniApp ? (
+                  <p style={{ color: 'var(--text-sub)', fontSize: '0.86rem' }}>
+                    설정한 시간에는 알림을 멈추고 해제 시 요약해 드려요
+                  </p>
+                ) : (
+                  <>
+                    <p style={{ color: 'var(--text-sub)', fontSize: '0.88rem' }}>
+                      {STANDARD_DND_COPY}
+                    </p>
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '4px' }}>
+                      {STANDARD_DND_DIGEST_COPY}
+                    </p>
+                  </>
+                )}
               </div>
 
               <button

@@ -42,7 +42,7 @@ export const TOSS_INTERSTITIAL_AD_GROUP_ID = (
 
 export const TOSS_PUSH_TEMPLATE_CODE = (
   process.env.NEXT_PUBLIC_TOSS_PUSH_TEMPLATE_CODE ||
-  "insightdeal-keyword-hotdeal"
+  "insightdeal-keyword-post-v2"
 ).trim();
 
 const INTERSTITIAL_DAILY_STORAGE_KEY = "insightdeal_toss_interstitial_daily";
@@ -700,7 +700,7 @@ export async function getTossAnonymousKey(): Promise<string | null> {
 export type TossPushAgreementResult = "agreed" | "rejected" | "unsupported" | "error";
 
 /**
- * 기능성 푸시(`insightdeal-keyword-hotdeal`) 수신 동의를 토스 앱 바텀시트로 요청합니다.
+ * 기능성 푸시(`insightdeal-keyword-post-v2`) 수신 동의를 토스 앱 바텀시트로 요청합니다.
  */
 export async function requestTossPushAgreement(options?: {
   force?: boolean;
@@ -1011,8 +1011,62 @@ async function loadTossLoginSdk(): Promise<TossSdkModule | null> {
   return sdkPromise;
 }
 
+export interface TossDisconnectResult {
+  ok: boolean;
+  unlinkedOnServer: boolean;
+  message?: string;
+}
+
+function extractApiErrorMessage(data: unknown, fallback: string): string {
+  if (!data || typeof data !== "object") return fallback;
+  const record = data as Record<string, unknown>;
+  if (typeof record.detail === "string" && record.detail.trim()) {
+    return record.detail.trim();
+  }
+  if (Array.isArray(record.detail) && record.detail.length > 0) {
+    const first = record.detail[0] as { msg?: unknown } | undefined;
+    if (first && typeof first.msg === "string" && first.msg.trim()) {
+      return first.msg.trim();
+    }
+  }
+  if (typeof record.message === "string" && record.message.trim()) {
+    return record.message.trim();
+  }
+  return fallback;
+}
+
 /**
- * 사용자 명시적 액션 시에만 토스 로그인(`appLogin` / `TossAuth.login`)을 호출해
+ * 토스 로그인 연동 여부를 안전하게 조회합니다. (자동 로그인을 강제하지 않음)
+ */
+export async function checkTossLoginIntegrated(): Promise<boolean | null> {
+  if (typeof window === "undefined" || !isTossMiniAppEnv()) return null;
+  try {
+    const sdk = (await loadTossLoginSdk()) as (TossSdkModule & {
+      getIsTossLoginIntegratedService?: (() => Promise<boolean | undefined>) & {
+        isSupported?: () => boolean;
+      };
+    }) | null;
+    if (!sdk) return null;
+
+    const checker =
+      typeof sdk.TossAuth?.isIntegrated === "function" &&
+      (sdk.TossAuth.isIntegrated.isSupported?.() ?? true)
+        ? () => sdk.TossAuth.isIntegrated()
+        : typeof sdk.getIsTossLoginIntegratedService === "function" &&
+            (sdk.getIsTossLoginIntegratedService.isSupported?.() ?? true)
+          ? () => sdk.getIsTossLoginIntegratedService!()
+          : null;
+
+    if (!checker) return null;
+    const integrated = await checker();
+    return typeof integrated === "boolean" ? integrated : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 사용자 명시적 액션 시에만 토스 로그인(`TossAuth.login` 우선, 구형 `appLogin` 폴백)을 호출해
  * `authorizationCode`를 백엔드 `/api/toss/auth/login`으로 교환하고 세션을 저장합니다.
  * 토스 미니앱 환경이 아니거나 SDK 로그인 함수가 없으면 예외 없이 실패 결과를 반환합니다.
  */
@@ -1033,10 +1087,10 @@ export async function requestTossAppLogin(): Promise<TossAppLoginResult> {
     try {
       const sdk = await loadTossLoginSdk();
       const loginFn =
-        typeof sdk?.appLogin === "function"
-          ? sdk.appLogin
-          : typeof sdk?.TossAuth?.login === "function"
-            ? sdk.TossAuth.login
+        typeof sdk?.TossAuth?.login === "function"
+          ? () => sdk.TossAuth.login()
+          : typeof sdk?.appLogin === "function"
+            ? () => sdk.appLogin()
             : null;
 
       if (!loginFn) {
@@ -1103,10 +1157,10 @@ export async function requestTossAppLogin(): Promise<TossAppLoginResult> {
           authenticated: false,
           sessionToken: null,
           reason: "error",
-          message:
-            data?.detail ||
-            data?.message ||
-            "토스 로그인 세션 확인에 실패했어요. 잠시 후 다시 시도해 주세요.",
+          message: extractApiErrorMessage(
+            data,
+            "토스 로그인 세션 확인에 실패했어요. 잠시 후 다시 시도해 주세요."
+          ),
         };
       }
 
@@ -1136,6 +1190,45 @@ export async function requestTossAppLogin(): Promise<TossAppLoginResult> {
 }
 
 /**
+ * 토스 로그인 연결을 해제합니다. 백엔드 `/api/toss/unlink` 호출(best-effort) 후
+ * 로컬에 저장된 세션 토큰을 항상 삭제합니다.
+ */
+export async function disconnectTossLogin(
+  sessionToken?: string | null
+): Promise<TossDisconnectResult> {
+  if (typeof window === "undefined") {
+    return { ok: false, unlinkedOnServer: false };
+  }
+  const token = (sessionToken ?? getStoredTossSessionToken() ?? "").trim();
+  let unlinkedOnServer = false;
+
+  try {
+    if (token && isTossMiniAppEnv()) {
+      const { apiUrl } = await import("./utils");
+      const res = await fetch(apiUrl("/api/toss/unlink"), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Toss-Session": token,
+        },
+        body: JSON.stringify({}),
+      });
+      unlinkedOnServer = res.ok;
+    }
+  } catch {
+    unlinkedOnServer = false;
+  } finally {
+    clearTossSessionToken();
+  }
+
+  return {
+    ok: true,
+    unlinkedOnServer,
+    message: "토스 로그인 연결을 해제했어요.",
+  };
+}
+
+/**
  * 토스 로그인 세션 기준 리워드·페이백 요약 및 적립 내역을 조회합니다.
  */
 export async function fetchTossMe(
@@ -1156,7 +1249,12 @@ export async function fetchTossMe(
       return null;
     }
     if (!res.ok) return null;
-    return (await res.json()) as TossMeResponse;
+    const data = (await res.json()) as TossMeResponse;
+    if (!data || data.authenticated === false) {
+      clearTossSessionToken();
+      return null;
+    }
+    return data;
   } catch {
     return null;
   }
@@ -1209,10 +1307,10 @@ export async function claimTossKeywordMission(
         rewarded: false,
         reward_status: "failed",
         amount_krw: 0,
-        message:
-          data?.detail ||
-          data?.message ||
-          "키워드 알림 등록에 실패했어요. 잠시 후 다시 시도해 주세요.",
+        message: extractApiErrorMessage(
+          data,
+          "키워드 알림 등록에 실패했어요. 잠시 후 다시 시도해 주세요."
+        ),
       };
     }
 
@@ -1277,10 +1375,10 @@ export async function createTossPaybackLink(
         tracking_url: "",
         min_order_krw: 10000,
         reward_krw: 300,
-        message:
-          data?.detail ||
-          data?.message ||
-          "적립 링크를 생성하지 못했어요. 링크 주소를 다시 확인해 주세요.",
+        message: extractApiErrorMessage(
+          data,
+          "적립 링크를 생성하지 못했어요. 링크 주소를 다시 확인해 주세요."
+        ),
       };
     }
 

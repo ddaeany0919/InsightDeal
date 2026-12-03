@@ -28,6 +28,7 @@ logger = logging.getLogger(__name__)
 _DEFAULT_API_BASE = "https://apps-in-toss-api.toss.im"
 _OAUTH_TOKEN_PATH = "/api-partner/v1/apps-in-toss/user/oauth2/generate-token"
 _LOGIN_ME_PATH = "/api-partner/v1/apps-in-toss/user/oauth2/login-me"
+_GET_PROMOTION_KEY_PATH = "/api-partner/v1/apps-in-toss/promotion/execute-promotion/get-key"
 _EXECUTE_PROMOTION_PATH = "/api-partner/v1/apps-in-toss/promotion/execute-promotion"
 
 KEYWORD_MISSION_REWARD_KRW = 5
@@ -213,6 +214,12 @@ def verify_toss_session_token(token: Optional[str]) -> str:
     return user_key
 
 
+def _coerce_user_key(raw_value: Any) -> str:
+    if raw_value is None or isinstance(raw_value, bool):
+        return ""
+    return str(raw_value).strip()
+
+
 def _extract_toss_api_payload(res: httpx.Response) -> tuple[bool, dict[str, Any], str]:
     data: dict[str, Any] = {}
     try:
@@ -223,10 +230,19 @@ def _extract_toss_api_payload(res: httpx.Response) -> tuple[bool, dict[str, Any]
         data = {}
 
     result_type = str(data.get("resultType") or "").upper()
-    err_obj = data.get("error") if isinstance(data.get("error"), dict) else {}
-    err_code = str(err_obj.get("errorCode") or data.get("errorCode") or f"http_{res.status_code}")
+    raw_error = data.get("error")
+    err_obj = raw_error if isinstance(raw_error, dict) else {}
+    has_error = bool(raw_error)
+    err_code = str(
+        err_obj.get("errorCode")
+        or err_obj.get("code")
+        or data.get("errorCode")
+        or data.get("code")
+        or (raw_error if isinstance(raw_error, str) and raw_error.strip() else "")
+        or f"http_{res.status_code}"
+    )
 
-    if res.status_code == 200 and (result_type == "SUCCESS" or not result_type) and not err_obj:
+    if 200 <= res.status_code < 300 and (result_type == "SUCCESS" or not result_type) and not has_error:
         success_obj = data.get("success")
         if isinstance(success_obj, dict):
             return True, success_obj, ""
@@ -293,7 +309,7 @@ def exchange_toss_login_code(
         raw_user_key = me_body.get("userKey")
         if raw_user_key is None:
             raw_user_key = me_body.get("user_key")
-        user_key = str(raw_user_key or "").strip()
+        user_key = _coerce_user_key(raw_user_key)
         if not user_key:
             raise TossUpstreamError("Toss userKey missing in login-me response")
         return user_key
@@ -332,12 +348,28 @@ def upsert_toss_user_session(
             unlinked_at=None,
         )
         db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            row = (
+                db.query(models.TossUserSession)
+                .filter(models.TossUserSession.user_key == clean_uk)
+                .first()
+            )
+            if row is None:
+                raise
+            row.last_seen_at = now_utc
+            row.unlinked_at = None
+            if clean_dev:
+                row.device_uuid = clean_dev
+            db.commit()
     else:
         row.last_seen_at = now_utc
         row.unlinked_at = None
         if clean_dev:
             row.device_uuid = clean_dev
-    db.commit()
+        db.commit()
     db.refresh(row)
     return row
 
@@ -355,14 +387,30 @@ def mark_toss_user_unlinked(db: Session, user_key: str) -> bool:
     if row is None:
         row = models.TossUserSession(
             user_key=clean_uk,
+            device_uuid=None,
             created_at=now_utc,
             last_seen_at=now_utc,
             unlinked_at=now_utc,
         )
         db.add(row)
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()
+            row = (
+                db.query(models.TossUserSession)
+                .filter(models.TossUserSession.user_key == clean_uk)
+                .first()
+            )
+            if row is None:
+                raise
+            row.device_uuid = None
+            row.unlinked_at = now_utc
+            db.commit()
     else:
+        row.device_uuid = None
         row.unlinked_at = now_utc
-    db.commit()
+        db.commit()
     return True
 
 
@@ -403,6 +451,117 @@ def get_user_daily_reward_total_krw(
     return int(total)
 
 
+def call_toss_promotion_2step(
+    client: httpx.Client,
+    api_base: str,
+    user_key: str,
+    promotion_code: str,
+    amount_krw: int,
+) -> dict[str, Any]:
+    """
+    앱인토스 공식 2단계 프로모션 지급(get-key → execute-promotion, x-toss-user-key 헤더)을 호출합니다.
+    """
+    headers = {
+        "Content-Type": "application/json",
+        "x-toss-user-key": user_key,
+    }
+    key_url = f"{api_base}{_GET_PROMOTION_KEY_PATH}"
+    key_res = client.post(
+        key_url,
+        json={"promotionCode": promotion_code, "amount": int(amount_krw)},
+        headers=headers,
+    )
+    ok_key, key_body, key_err = _extract_toss_api_payload(key_res)
+    payout_key = str(key_body.get("key") or "").strip() if isinstance(key_body, dict) else ""
+    if not ok_key or not payout_key:
+        err_msg = ""
+        if isinstance(key_body, dict) and isinstance(key_body.get("error"), dict):
+            err_msg = str(key_body["error"].get("message") or key_body["error"].get("reason") or "")
+        return {
+            "ok": False,
+            "step": "get-key",
+            "error_code": key_err or "missing_key",
+            "error_message": err_msg[:200],
+            "key_issued": False,
+        }
+
+    promo_url = f"{api_base}{_EXECUTE_PROMOTION_PATH}"
+    res = client.post(
+        promo_url,
+        json={
+            "promotionCode": promotion_code,
+            "key": payout_key,
+            "amount": int(amount_krw),
+        },
+        headers=headers,
+    )
+    ok_exec, exec_body, exec_err = _extract_toss_api_payload(res)
+    err_msg = ""
+    if not ok_exec and isinstance(exec_body, dict) and isinstance(exec_body.get("error"), dict):
+        err_msg = str(exec_body["error"].get("message") or exec_body["error"].get("reason") or "")
+    return {
+        "ok": ok_exec,
+        "step": "execute-promotion",
+        "error_code": "" if ok_exec else (exec_err or "execute_failed"),
+        "error_message": err_msg[:200],
+        "key_issued": True,
+        "result_type": "SUCCESS" if ok_exec else "FAIL",
+    }
+
+
+def run_toss_promotion_test_call(
+    promotion_code: str,
+    amount_krw: int = 5,
+    test_user_key: str = "TEST_INSIGHTDEAL_USER_01",
+    http_client: Optional[httpx.Client] = None,
+) -> dict[str, Any]:
+    """
+    TEST_ 프리픽스 프로모션 코드 및 TEST_ 유저 키에 대해서만 2단계 mTLS 테스트 지급 호출을 수행합니다.
+    (실제 포인트 차감이나 실제 유저 지급은 원천 차단)
+    """
+    clean_promo = (promotion_code or "").strip()
+    clean_user = (test_user_key or "").strip()
+    if not clean_promo.startswith("TEST_"):
+        raise TossValidationError("promotion_code must start with 'TEST_'")
+    if not clean_user.startswith("TEST_"):
+        raise TossValidationError("test_user_key must start with 'TEST_'")
+    if int(amount_krw) <= 0:
+        raise TossValidationError("amount_krw must be positive")
+
+    cfg = get_toss_rewards_config()
+    own_client = http_client is None
+    if own_client and not cfg["mtls_configured"]:
+        raise TossConfigError("Toss mTLS certificate is not configured")
+
+    client: Optional[httpx.Client] = None
+    try:
+        client = http_client or httpx.Client(
+            cert=(cfg["cert_path"], cfg["key_path"]),
+            timeout=8.0,
+        )
+        return call_toss_promotion_2step(
+            client=client,
+            api_base=cfg["api_base"],
+            user_key=clean_user,
+            promotion_code=clean_promo,
+            amount_krw=int(amount_krw),
+        )
+    except Exception as exc:
+        return {
+            "ok": False,
+            "step": "exception",
+            "error_code": f"error:{type(exc).__name__}",
+            "error_message": str(exc)[:200],
+            "key_issued": False,
+        }
+    finally:
+        if own_client and client is not None:
+            try:
+                client.close()
+            except Exception:
+                pass
+
+
 def execute_promotion_payout(
     db: Session,
     claim: models.TossRewardClaim,
@@ -412,7 +571,7 @@ def execute_promotion_payout(
     timeout_seconds: float = 8.0,
 ) -> models.TossRewardClaim:
     """
-    일일 한도(5,000원)를 검증한 뒤 mTLS /promotion/execute-promotion API로 토스포인트를 지급합니다.
+    일일 한도(5,000원)를 검증한 뒤 mTLS 2단계(get-key → execute-promotion) API로 토스포인트를 지급합니다.
     프로모션 코드 또는 mTLS 인증서가 미설정된 환경에서는 pending 상태로 안전하게 보류합니다.
     """
     daily_used = get_user_daily_reward_total_krw(
@@ -447,34 +606,30 @@ def execute_promotion_payout(
         db.refresh(claim)
         return claim
 
-    promo_url = f"{cfg['api_base']}{_EXECUTE_PROMOTION_PATH}"
     client: Optional[httpx.Client] = None
     try:
         client = http_client or httpx.Client(
             cert=(cfg["cert_path"], cfg["key_path"]),
             timeout=timeout_seconds,
         )
-        res = client.post(
-            promo_url,
-            json={
-                "promotionCode": clean_promo,
-                "amount": int(claim.amount_krw),
-            },
-            headers={
-                "Content-Type": "application/json",
-                "userKey": claim.user_key,
-            },
+        res_2step = call_toss_promotion_2step(
+            client=client,
+            api_base=cfg["api_base"],
+            user_key=claim.user_key,
+            promotion_code=clean_promo,
+            amount_krw=int(claim.amount_krw),
         )
-        ok, _, err_code = _extract_toss_api_payload(res)
         claim.promotion_code = clean_promo
-        if ok:
+        if res_2step["ok"]:
             claim.status = "paid"
             claim.paid_at = _utc_now_naive()
             claim.reason = "paid"
         else:
-            logger.warning("[TossPromo] 지급 거부/실패: claim_id=%s code=%s", claim.id, err_code)
+            err_code = res_2step.get("error_code") or "failed"
+            prefix = "api_error_get_key_" if res_2step.get("step") == "get-key" else "api_error_"
+            logger.warning("[TossPromo] 지급 거부/실패: claim_id=%s step=%s code=%s", claim.id, res_2step.get("step"), err_code)
             claim.status = "failed"
-            claim.reason = f"api_error_{err_code}"
+            claim.reason = f"{prefix}{err_code}"
     except Exception as exc:
         logger.warning("[TossPromo] 지급 통신 예외: claim_id=%s err=%s", claim.id, type(exc).__name__)
         claim.promotion_code = clean_promo

@@ -636,7 +636,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     const heading = screen.getByRole("heading", { level: 1, name: "실시간 핫딜 모아보기" });
     expect(heading).toHaveClass("sr-only");
     const searchInput = screen.getByPlaceholderText(
-      "주요 커뮤니티 10곳 핫딜 검색 (예: 맥북 -파우치, 콜라 :15000)"
+      "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"
     );
     expect(searchInput).toBeInTheDocument();
     fireEvent.focus(searchInput);
@@ -977,7 +977,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
         );
       });
       expect(
-        screen.getByPlaceholderText("핫딜 검색 (맥북 -파우치, :15000)")
+        screen.getByPlaceholderText("핫딜 검색 (예: 생수, 콜라)")
       ).toBeInTheDocument();
 
       Object.defineProperty(window, "scrollY", { configurable: true, writable: true, value: 720 });
