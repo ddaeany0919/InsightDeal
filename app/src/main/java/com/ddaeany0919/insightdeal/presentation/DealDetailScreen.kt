@@ -3462,7 +3462,6 @@ fun DealHeader(
                                     .heightIn(min = 176.dp, max = 220.dp)
                             )
                         } else {
-                            val isLowResHeaderInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(rawUrl)
                             val headerImageRequest = remember(activeHeaderUrl, deal.postUrl) {
                                 ImageRequest.Builder(context)
                                     .data(activeHeaderUrl)
@@ -3472,58 +3471,27 @@ fun DealHeader(
                                     .precision(coil.size.Precision.EXACT)
                                     .build()
                             }
-                            if (isLowResHeaderInset) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(176.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    AsyncImage(
-                                        model = headerImageRequest,
-                                        contentDescription = null,
-                                        onError = {
-                                            if (!activeHeaderUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
-                                                fallbackHeaderUrl != null &&
-                                                activeHeaderUrl != fallbackHeaderUrl
-                                            ) {
-                                                activeHeaderUrl = fallbackHeaderUrl
-                                            } else {
-                                                imageLoadFailed = true
-                                            }
-                                        },
-                                        colorFilter = if (isClosed) DETAIL_CLOSED_COLOR_FILTER else null,
-                                        modifier = Modifier
-                                            .size(width = 70.dp, height = 50.dp)
-                                            .clip(RoundedCornerShape(8.dp)),
-                                        contentScale = ContentScale.Fit,
-                                        alpha = 1.0f
-                                    )
-                                }
-                            } else {
-                                AsyncImage(
-                                    model = headerImageRequest,
-                                    contentDescription = null,
-                                    onError = {
-                                        if (!activeHeaderUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
-                                            fallbackHeaderUrl != null &&
-                                            activeHeaderUrl != fallbackHeaderUrl
-                                        ) {
-                                            activeHeaderUrl = fallbackHeaderUrl
-                                        } else {
-                                            imageLoadFailed = true
-                                        }
-                                    },
-                                    colorFilter = if (isClosed) DETAIL_CLOSED_COLOR_FILTER else null,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(min = 176.dp, max = 280.dp)
-                                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                                    contentScale = ContentScale.Fit,
-                                    alpha = 1.0f
-                                )
-                            }
+                            AsyncImage(
+                                model = headerImageRequest,
+                                contentDescription = null,
+                                onError = {
+                                    if (!activeHeaderUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
+                                        fallbackHeaderUrl != null &&
+                                        activeHeaderUrl != fallbackHeaderUrl
+                                    ) {
+                                        activeHeaderUrl = fallbackHeaderUrl
+                                    } else {
+                                        imageLoadFailed = true
+                                    }
+                                },
+                                colorFilter = if (isClosed) DETAIL_CLOSED_COLOR_FILTER else null,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 176.dp, max = 280.dp)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                contentScale = ContentScale.Fit,
+                                alpha = 1.0f
+                            )
                         }
                     }
 

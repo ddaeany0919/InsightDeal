@@ -2158,7 +2158,6 @@ fun HomeScreen(
                                                                 textStyle = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = Color(0xFFF9FAFB))
                                                             )
                                                         } else {
-                                                            val isLowResPickInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(pick.imageUrl.orEmpty())
                                                             val pickThumbBg = if (isDark) Color(0xFF1F242D) else STUDIO_THUMB_LIGHT_BG
                                                             Box(
                                                                 modifier = Modifier
@@ -2171,15 +2170,9 @@ fun HomeScreen(
                                                                 SubcomposeAsyncImage(
                                                                     model = imageRequest,
                                                                     contentDescription = null,
-                                                                    modifier = if (isLowResPickInset) {
-                                                                        Modifier
-                                                                            .size(width = 70.dp, height = 50.dp)
-                                                                            .clip(RoundedCornerShape(6.dp))
-                                                                    } else {
-                                                                        Modifier.fillMaxSize()
-                                                                    },
+                                                                    modifier = Modifier.fillMaxSize(),
                                                                     colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = pick.isClosed),
-                                                                    contentScale = if (isLowResPickInset) ContentScale.Fit else ContentScale.Crop,
+                                                                    contentScale = ContentScale.Crop,
                                                                     onError = {
                                                                         if (
                                                                             fallbackPickUrl != null &&
@@ -4588,25 +4581,16 @@ fun DealCardComposable(
                                     textStyle = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFFF9FAFB))
                                 )
                             } else {
-                                val isLowResInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(deal.imageUrl.orEmpty())
                                 SubcomposeAsyncImage(
                                     model = imageRequest,
                                     contentDescription = null,
-                                    modifier = if (isLowResInset) {
-                                        Modifier
-                                            .align(Alignment.Center)
-                                            .size(width = 70.dp, height = 50.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .alpha(if (deal.isClosed) 0.72f else 1f)
-                                    } else {
-                                        Modifier
-                                            .fillMaxSize()
-                                            .background(thumbBg, thumbShape)
-                                            .clip(thumbShape)
-                                            .alpha(if (deal.isClosed) 0.72f else 1f)
-                                    },
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(thumbBg, thumbShape)
+                                        .clip(thumbShape)
+                                        .alpha(if (deal.isClosed) 0.72f else 1f),
                                     colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = deal.isClosed),
-                                    contentScale = if (isLowResInset) ContentScale.Fit else ContentScale.Crop,
+                                    contentScale = ContentScale.Crop,
                                     onError = {
                                         if (!activeImageUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
                                             fallbackProxyUrl != null &&
@@ -6168,23 +6152,15 @@ fun CompactDealCardComposable(
                     )
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
-                        val isLowResCompactInset = com.ddaeany0919.insightdeal.data.util.ImageUrlResolver.isLowResFmkoreaThumbnail(deal.imageUrl.orEmpty())
                         SubcomposeAsyncImage(
                             model = imageRequest,
                             contentDescription = null,
-                            modifier = if (isLowResCompactInset) {
-                                Modifier
-                                    .align(Alignment.Center)
-                                    .sizeIn(maxWidth = 56.dp, maxHeight = 40.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                            } else {
-                                Modifier
-                                    .fillMaxSize()
-                                    .background(thumbBg, thumbShape)
-                                    .clip(thumbShape)
-                            },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(thumbBg, thumbShape)
+                                .clip(thumbShape),
                             colorFilter = resolveStudioThumbnailColorFilter(isDark = isDark, isClosed = deal.isClosed),
-                            contentScale = if (isLowResCompactInset) ContentScale.Fit else ContentScale.Crop,
+                            contentScale = ContentScale.Crop,
                             onError = {
                                 if (!activeImageUrl.orEmpty().contains("/api/proxy-image", ignoreCase = true) &&
                                     fallbackProxyUrl != null &&
