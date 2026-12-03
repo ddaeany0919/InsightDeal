@@ -68,7 +68,7 @@ from backend.services import push_worker
 VALID_PNG_BYTES = b"\x89PNG\r\n\x1a\n" + (b"\x42" * 120)
 KST = timezone(timedelta(hours=9))
 
-STANDARD_11_SOURCES = [
+STANDARD_15_SOURCES = [
     "전체",
     "펨코",
     "뽐뿌",
@@ -80,6 +80,10 @@ STANDARD_11_SOURCES = [
     "빠삭국내",
     "빠삭해외",
     "빠삭육아",
+    "딜바다",
+    "어미새",
+    "쿨엔조이",
+    "아카라이브",
 ]
 
 
@@ -799,15 +803,19 @@ def test_t1_p1_03_deal_detail_body_images_extraction_and_dedup(v11b_env):
     assert "https://cdn.example.com/body1.jpg" in list_joined
 
 
-def test_t1_p1_05_11_sources_including_ppomppu_overseas(v11b_env):
-    """[T1-07 / P1-05] 표준 11종 출처 전수·대조군 배제·다중출처·merged_communities 필터 정합성"""
+def test_t1_p1_05_15_sources_including_ppomppu_overseas(v11b_env):
+    """[T1-07 / P1-05] 표준 15종 출처 전수·대조군 배제·다중출처·merged_communities 필터 정합성"""
     client = v11b_env.client
 
     meta_res = client.get("/api/meta/categories")
     assert meta_res.status_code == 200
     meta = meta_res.json()
-    assert meta["sources"] == STANDARD_11_SOURCES
-    assert len(STANDARD_SOURCES) == 11 and "뽐뿌해외" in STANDARD_SOURCES
+    assert meta["sources"] == STANDARD_15_SOURCES
+    assert (
+        len(STANDARD_SOURCES) == 15
+        and "뽐뿌해외" in STANDARD_SOURCES
+        and "아카라이브" in STANDARD_SOURCES
+    )
 
     # 10개 커뮤니티별 각 1건씩 고유 딜 시드 (타 출처 대조군으로 상호 배제 검증)
     comm_specs = [
