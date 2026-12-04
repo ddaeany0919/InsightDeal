@@ -3382,9 +3382,11 @@ export default function Home() {
                 aria-expanded={isSearchPopoverOpen}
                 aria-controls={searchPopoverId}
                 placeholder={
-                  isUltraCompactViewport || isCompactViewport || isTossMiniApp
-                    ? "핫딜 검색 (예: 생수, 콜라)"
-                    : "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"
+                  isUltraCompactViewport
+                    ? "핫딜 검색"
+                    : isCompactViewport || isTossMiniApp
+                      ? "핫딜 검색 (예: 생수, 콜라)"
+                      : "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"
                 }
                 value={searchQuery}
                 onFocus={() => setIsSearchPopoverOpen(true)}

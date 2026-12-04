@@ -26,6 +26,7 @@ const sdkMocks = vi.hoisted(() => ({
   showSupported: true,
   anonSupported: true,
   agreementSupported: true,
+  throwOnIsSupported: false,
   loadFullScreenAd: vi.fn(),
   showFullScreenAd: vi.fn(),
   getAnonymousKey: vi.fn(),
@@ -62,12 +63,22 @@ vi.mock("@apps-in-toss/web-framework", () => ({
   }),
   User: {
     getAnonymousKey: Object.assign(sdkMocks.getAnonymousKey, {
-      isSupported: () => sdkMocks.anonSupported,
+      isSupported: () => {
+        if (sdkMocks.throwOnIsSupported) {
+          throw new TypeError('Invalid version. Must be a string. Got type "undefined".');
+        }
+        return sdkMocks.anonSupported;
+      },
     }),
   },
   Notification: {
     requestAgreement: Object.assign(sdkMocks.requestAgreement, {
-      isSupported: () => sdkMocks.agreementSupported,
+      isSupported: () => {
+        if (sdkMocks.throwOnIsSupported) {
+          throw new TypeError('Invalid version. Must be a string. Got type "undefined".');
+        }
+        return sdkMocks.agreementSupported;
+      },
     }),
   },
   TossAuth: {
@@ -147,6 +158,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     sdkMocks.showSupported = true;
     sdkMocks.anonSupported = true;
     sdkMocks.agreementSupported = true;
+    sdkMocks.throwOnIsSupported = false;
     sdkMocks.loadFullScreenAd.mockReset();
     sdkMocks.showFullScreenAd.mockReset();
     sdkMocks.getAnonymousKey.mockReset();
@@ -304,6 +316,16 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     // 동일 세션 내 중복 동기화 방지
     expect(await syncTossAnonymousKeyToBackend()).toBe(true);
     expect(sdkMocks.authFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("SDK isSupported()가 appVersion 누락 등으로 예외를 던져도 getTossAnonymousKey·requestTossPushAgreement가 안전하게 폴백한다", async () => {
+    installTossBridgeAndAdsHost();
+    sdkMocks.throwOnIsSupported = true;
+
+    await expect(getTossAnonymousKey()).resolves.toBeNull();
+    await expect(requestTossPushAgreement()).resolves.toBe("unsupported");
+    expect(sdkMocks.getAnonymousKey).not.toHaveBeenCalled();
+    expect(sdkMocks.requestAgreement).not.toHaveBeenCalled();
   });
 
   it("텔레그램 채널 CTA는 일반 웹에서만 노출되고 토스 미니앱에서는 완전히 숨겨진다", async () => {

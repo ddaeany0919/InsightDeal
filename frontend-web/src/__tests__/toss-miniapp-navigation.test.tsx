@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import NotificationSettingsPage from "@/app/settings/notifications/page";
 import NotificationsAliasPage from "@/app/notifications/page";
+import LegalQueryLink from "@/app/components/LegalQueryLink";
+import manifest from "@/app/manifest";
 import { isTossMiniAppEnv } from "@/app/lib/tossBridge";
 
 vi.mock("next/link", () => ({
@@ -348,5 +350,63 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
       search: "?toss=1",
     });
     expect(isTossMiniAppEnv()).toBe(true);
+  });
+
+  it("v16 폴리싱: LegalQueryLink 토스 라벨 완화, 360px 이하 간결 검색 placeholder, manifest 14곳·WCAG 24px 규칙을 보장한다", async () => {
+    // 1. manifest 14곳 통일 검증
+    expect(manifest().description).toContain("주요 커뮤니티 14곳");
+
+    // 2. LegalQueryLink: 일반 웹은 ← 유지, 토스 환경은 화살표 제거 + ?toss=1 유지
+    const webLinkView = render(
+      <LegalQueryLink href="/" className="legal-back-link" tossChildren="얼만데 홈">
+        ← 얼만데 홈으로
+      </LegalQueryLink>
+    );
+    expect(screen.getByRole("link", { name: "← 얼만데 홈으로" })).toHaveAttribute(
+      "href",
+      "/"
+    );
+    webLinkView.unmount();
+
+    (window as unknown as { __appsInTossConstants?: Record<string, unknown> })
+      .__appsInTossConstants = {};
+    const tossLinkView = render(
+      <LegalQueryLink href="/" className="legal-back-link" tossChildren="얼만데 홈">
+        ← 얼만데 홈으로
+      </LegalQueryLink>
+    );
+    await waitFor(() => {
+      const link = screen.getByRole("link", { name: "얼만데 홈" });
+      expect(link).toHaveAttribute("href", "/?toss=1");
+    });
+    tossLinkView.unmount();
+
+    // 3. 360px 좁은 화면(Z Fold 320px / Galaxy S24 360px)에서는 잘림 없는 "핫딜 검색" placeholder 사용
+    const origWidth = window.innerWidth;
+    Object.defineProperty(window, "innerWidth", {
+      configurable: true,
+      writable: true,
+      value: 360,
+    });
+    mockNotificationAndHomeApis();
+    try {
+      render(<Home />);
+      await waitFor(() => {
+        const searchInput = screen.getByRole("combobox", { name: "핫딜 검색어 입력" });
+        expect(searchInput).toHaveAttribute("placeholder", "핫딜 검색");
+      });
+    } finally {
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        writable: true,
+        value: origWidth,
+      });
+    }
+
+    // 4. WCAG 2.2 SC 2.5.8 24px 터치 타겟 CSS 가드
+    const cssPath = path.resolve(process.cwd(), "src/app/globals.css");
+    const css = fs.readFileSync(cssPath, "utf8");
+    expect(css).toMatch(/\.recent-deals-remove-btn\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;/);
+    expect(css).toMatch(/\.legal-section-card a\s*\{[^}]*min-height:\s*24px;/);
   });
 });

@@ -12,7 +12,7 @@ const WEBSITE_JSON_LD = {
   name: "얼만데",
   alternateName: "InsightDeal",
   url: "https://eolmande.pages.dev/",
-  description: "주요 커뮤니티 13곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
+  description: "주요 커뮤니티 14곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
   inLanguage: "ko-KR",
   potentialAction: {
     "@type": "SearchAction",

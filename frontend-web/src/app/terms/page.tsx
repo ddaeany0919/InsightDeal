@@ -13,7 +13,11 @@ export default function TermsPage() {
       <div className="legal-page-card">
         <header className="legal-page-header">
           <div className="legal-page-nav">
-            <LegalQueryLink href="/" className="legal-back-link">
+            <LegalQueryLink
+              href="/"
+              className="legal-back-link"
+              tossChildren="얼만데 홈"
+            >
               ← 얼만데 홈으로
             </LegalQueryLink>
             <LegalQueryLink href="/privacy" className="legal-cross-link">

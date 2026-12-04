@@ -129,6 +129,21 @@ export function isTossMiniAppEnv(): boolean {
   return process.env.NEXT_PUBLIC_TOSS_MINIAPP === "true";
 }
 
+function safeIsSupported(
+  target: { isSupported?: () => boolean } | null | undefined,
+  missingFallback = false
+): boolean {
+  if (!target) return false;
+  if (typeof target.isSupported !== "function") {
+    return missingFallback;
+  }
+  try {
+    return Boolean(target.isSupported());
+  } catch {
+    return false;
+  }
+}
+
 function loadTossSdk(): Promise<TossSdkModule | null> {
   if (!hasTossBridge() && !hasTossAdsHost()) return Promise.resolve(null);
   if (!sdkPromise) {
@@ -153,8 +168,8 @@ export function ensureTossAdsInitialized(): Promise<TossSdkModule | null> {
     const ads = sdk?.TossAds;
     if (
       !ads ||
-      !ads.initialize?.isSupported?.() ||
-      !ads.attachBanner?.isSupported?.()
+      !safeIsSupported(ads.initialize) ||
+      !safeIsSupported(ads.attachBanner)
     ) {
       tossAdsInitPromise = null;
       return null;
@@ -284,7 +299,7 @@ export function maybeRequestTossReview(): void {
     void loadTossSdk().then((sdk) => {
       if (!sdk) return;
       try {
-        if (sdk.Review?.request?.isSupported?.()) {
+        if (safeIsSupported(sdk.Review?.request)) {
           sdk.Review.request().catch(() => {});
         }
       } catch {}
@@ -512,8 +527,9 @@ export function preloadTossInterstitial(): void {
   void loadTossSdk()
     .then((sdk) => {
       if (
-        !sdk?.loadFullScreenAd?.isSupported?.() ||
-        !sdk?.showFullScreenAd?.isSupported?.()
+        !sdk ||
+        !safeIsSupported(sdk.loadFullScreenAd) ||
+        !safeIsSupported(sdk.showFullScreenAd)
       ) {
         interstitialLoading = false;
         return;
@@ -607,7 +623,7 @@ export function maybeShowTossInterstitialOnDetailClose(): boolean {
 
   void loadTossSdk()
     .then((sdk) => {
-      if (!sdk?.showFullScreenAd?.isSupported?.()) {
+      if (!sdk || !safeIsSupported(sdk.showFullScreenAd)) {
         interstitialShowing = false;
         return;
       }
@@ -696,12 +712,16 @@ export async function getTossAnonymousKey(): Promise<string | null> {
     }) | null;
     if (!sdk) return null;
 
-    const fetcher =
-      sdk.User?.getAnonymousKey?.isSupported?.()
-        ? () => sdk.User.getAnonymousKey()
-        : sdk.getAnonymousKey?.isSupported?.()
-          ? () => sdk.getAnonymousKey!()
-          : null;
+    let fetcher: (() => Promise<unknown>) | null = null;
+    try {
+      if (safeIsSupported(sdk.User?.getAnonymousKey)) {
+        fetcher = () => sdk.User.getAnonymousKey();
+      } else if ("getAnonymousKey" in sdk && safeIsSupported(sdk.getAnonymousKey)) {
+        fetcher = () => sdk.getAnonymousKey!();
+      }
+    } catch {
+      fetcher = null;
+    }
 
     if (!fetcher) return null;
 
@@ -754,11 +774,19 @@ export async function requestTossPushAgreement(options?: {
   }) | null;
   if (!sdk) return "unsupported";
 
-  const requestFn = sdk.Notification?.requestAgreement?.isSupported?.()
-    ? sdk.Notification.requestAgreement
-    : sdk.requestNotificationAgreement?.isSupported?.()
-      ? sdk.requestNotificationAgreement
-      : null;
+  let requestFn: TossSdkModule["Notification"]["requestAgreement"] | null = null;
+  try {
+    if (safeIsSupported(sdk.Notification?.requestAgreement)) {
+      requestFn = sdk.Notification.requestAgreement;
+    } else if (
+      "requestNotificationAgreement" in sdk &&
+      safeIsSupported(sdk.requestNotificationAgreement)
+    ) {
+      requestFn = sdk.requestNotificationAgreement!;
+    }
+  } catch {
+    requestFn = null;
+  }
 
   if (!requestFn) return "unsupported";
 
@@ -1082,10 +1110,10 @@ export async function checkTossLoginIntegrated(): Promise<boolean | null> {
 
     const checker =
       typeof sdk.TossAuth?.isIntegrated === "function" &&
-      (sdk.TossAuth.isIntegrated.isSupported?.() ?? true)
+      safeIsSupported(sdk.TossAuth.isIntegrated, true)
         ? () => sdk.TossAuth.isIntegrated()
         : typeof sdk.getIsTossLoginIntegratedService === "function" &&
-            (sdk.getIsTossLoginIntegratedService.isSupported?.() ?? true)
+            safeIsSupported(sdk.getIsTossLoginIntegratedService, true)
           ? () => sdk.getIsTossLoginIntegratedService!()
           : null;
 
