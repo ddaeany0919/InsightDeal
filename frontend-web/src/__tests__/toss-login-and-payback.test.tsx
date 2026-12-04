@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
+import NotificationSettingsPage from "@/app/settings/notifications/page";
 import TermsPage from "@/app/terms/page";
 import PrivacyPage from "@/app/privacy/page";
 import HeaderMoreMenu from "@/app/components/HeaderMoreMenu";
@@ -862,6 +863,39 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(introModal).toHaveTextContent("실시간 핫딜·최저가 알림");
     expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
 
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("toss-intro-login-confirm"));
+    });
+
+    await waitFor(() => {
+      expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+    });
+    expect(getStoredTossSessionToken()).toBe("toss_sess_token_abc");
+  });
+
+  it("알림·키워드 설정(/settings/notifications)의 토스 로그인 연결 버튼도 인트로 페이지를 먼저 표시한 뒤 확인 시에만 로그인을 호출한다", async () => {
+    installTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    clearTossSessionToken();
+    installHomeAndTossFetchMock({ keywordMissionClaimed: false });
+
+    render(<NotificationSettingsPage />);
+
+    const connectBtn = await screen.findByRole("button", {
+      name: "토스 로그인 연결",
+    });
+    fireEvent.click(connectBtn);
+
+    const introModal = await screen.findByTestId("toss-login-intro-modal");
+    expect(introModal).toHaveTextContent("얼만데 — 실시간 핫딜·최저가 알림");
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByTestId("toss-intro-dismiss"));
+    expect(screen.queryByTestId("toss-login-intro-modal")).toBeNull();
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+
+    fireEvent.click(connectBtn);
+    await screen.findByTestId("toss-login-intro-modal");
     await act(async () => {
       fireEvent.click(screen.getByTestId("toss-intro-login-confirm"));
     });

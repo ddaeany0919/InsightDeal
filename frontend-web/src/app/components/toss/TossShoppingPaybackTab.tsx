@@ -38,6 +38,7 @@ export default function TossShoppingPaybackTab({
   onShowToast,
 }: TossShoppingPaybackTabProps) {
   void _tossMe;
+  void onLoginSuccess;
   const [deals, setDeals] = useState<TossPaybackDealItem[]>([]);
   const [dealsLoading, setDealsLoading] = useState<boolean>(true);
   const [dealsError, setDealsError] = useState<string | null>(null);

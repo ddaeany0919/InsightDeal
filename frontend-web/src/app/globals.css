@@ -5852,10 +5852,65 @@ mark.search-highlight {
 }
 
 .toss-intro-actions {
+  position: sticky;
+  bottom: calc(-18px - env(safe-area-inset-bottom, 0px));
+  background: var(--card-bg);
+  padding: 10px 0 4px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 4px;
+  margin-top: 2px;
+}
+
+@media (max-height: 700px) {
+  .toss-intro-sheet {
+    padding: 14px 16px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 8px;
+    max-height: 94dvh;
+  }
+
+  .toss-intro-title {
+    font-size: 1.04rem;
+  }
+
+  .toss-intro-sub {
+    font-size: 0.79rem;
+    line-height: 1.44;
+  }
+
+  .toss-intro-list {
+    gap: 6px;
+  }
+
+  .toss-intro-list-item {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+
+  .toss-intro-list-item strong {
+    font-size: 0.8rem;
+  }
+
+  .toss-intro-list-item p {
+    font-size: 0.74rem;
+    line-height: 1.38;
+  }
+
+  .toss-intro-actions {
+    bottom: calc(-12px - env(safe-area-inset-bottom, 0px));
+    padding-top: 8px;
+    gap: 6px;
+  }
+
+  .toss-intro-primary {
+    min-height: 44px;
+    font-size: 0.88rem;
+  }
+
+  .toss-intro-secondary {
+    min-height: 44px;
+    font-size: 0.82rem;
+  }
 }
 
 .toss-intro-primary {

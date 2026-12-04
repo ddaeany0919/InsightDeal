@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useRef } from "react";
 import { Bell, LineChart, Sparkles, X } from "lucide-react";
+import { useDialogA11y } from "../../lib/useDialogA11y";
 
 export interface TossLoginIntroModalProps {
   open: boolean;
@@ -18,16 +19,15 @@ export default function TossLoginIntroModal({
   onConfirmLogin,
   onDismiss,
 }: TossLoginIntroModalProps) {
-  useEffect(() => {
-    if (!open || typeof window === "undefined") return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !busy) {
-        onDismiss();
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [busy, onDismiss, open]);
+  const sheetRef = useRef<HTMLElement>(null);
+
+  useDialogA11y({
+    isOpen: open,
+    onClose: () => {
+      if (!busy) onDismiss();
+    },
+    containerRef: sheetRef,
+  });
 
   if (!open) {
     return null;
@@ -42,11 +42,13 @@ export default function TossLoginIntroModal({
       }}
     >
       <section
+        ref={sheetRef}
         className="toss-intro-sheet"
         role="dialog"
         aria-modal="true"
         aria-labelledby="toss-login-intro-title"
         data-testid="toss-login-intro-modal"
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="toss-intro-top">

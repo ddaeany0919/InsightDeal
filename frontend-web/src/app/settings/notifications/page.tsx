@@ -28,6 +28,7 @@ import {
   requestTossAppLogin,
 } from '../../lib/tossBridge';
 import PopularKeywordPresets from '../../components/PopularKeywordPresets';
+import TossLoginIntroModal from '../../components/toss/TossLoginIntroModal';
 
 const subscribeNoop = () => () => {};
 
@@ -193,6 +194,7 @@ export default function NotificationSettingsPage() {
   const [tossAgreementMsg, setTossAgreementMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [isTossLoggedIn, setIsTossLoggedIn] = useState(false);
   const [isRequestingTossLogin, setIsRequestingTossLogin] = useState(false);
+  const [showTossLoginIntro, setShowTossLoginIntro] = useState(false);
   const [tossLoginMsg, setTossLoginMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [advancedFiltersOverride, setAdvancedFiltersOverride] = useState<boolean | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -964,8 +966,9 @@ export default function NotificationSettingsPage() {
     }
   };
 
-  const handleTossLogin = async () => {
+  const executeTossLogin = async () => {
     if (isRequestingTossLogin) return;
+    setShowTossLoginIntro(false);
     setIsRequestingTossLogin(true);
     setTossLoginMsg(null);
     try {
@@ -989,6 +992,12 @@ export default function NotificationSettingsPage() {
     } finally {
       setIsRequestingTossLogin(false);
     }
+  };
+
+  const handleTossLogin = () => {
+    if (isRequestingTossLogin) return;
+    logTossScreen('toss_login_intro_view', { source: 'settings_notifications' });
+    setShowTossLoginIntro(true);
   };
 
   return (
@@ -1216,7 +1225,7 @@ export default function NotificationSettingsPage() {
                   <button
                     type="button"
                     disabled={isRequestingTossLogin}
-                    onClick={() => void handleTossLogin()}
+                    onClick={handleTossLogin}
                     className="bounce-click"
                     style={{
                       minHeight: '44px',
@@ -2411,6 +2420,16 @@ export default function NotificationSettingsPage() {
           )}
         </main>
       </div>
+
+      {isTossMiniApp && showTossLoginIntro && (
+        <TossLoginIntroModal
+          open
+          pendingKeyword={null}
+          busy={isRequestingTossLogin}
+          onConfirmLogin={() => void executeTossLogin()}
+          onDismiss={() => setShowTossLoginIntro(false)}
+        />
+      )}
     </div>
   );
 }

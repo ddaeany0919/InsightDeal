@@ -466,9 +466,12 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       expect(screen.getByTestId("toss-app-notification-card")).not.toHaveClass("glass-panel");
       expect(screen.getByText("조건 검색 팁:")).toBeInTheDocument();
 
-      // 토스 로그인 연결 버튼 클릭 시 requestTossAppLogin() 호출 및 연결됨 배지 전환
+      // 토스 로그인 연결 버튼 클릭 시 인트로 모달 선노출 후 확인 클릭 시 requestTossAppLogin() 호출 및 연결됨 배지 전환
       const loginBtn = screen.getByRole("button", { name: "토스 로그인 연결" });
       fireEvent.click(loginBtn);
+      await screen.findByTestId("toss-login-intro-modal");
+      expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId("toss-intro-login-confirm"));
 
       await waitFor(() => {
         expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
