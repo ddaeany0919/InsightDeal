@@ -284,19 +284,68 @@ async def _is_safe_external_url_async(url: str) -> bool:
         return False
 
 
+async def _fetch_via_curl_cffi_safe(
+    url: str,
+    headers: dict,
+    timeout: float = 6.0,
+    max_redirects: int = _MAX_IMAGE_REDIRECTS,
+    max_bytes: int = _MAX_IMAGE_BYTES,
+) -> httpx.Response | None:
+    """httpx 403/429 WAF 차단 시 curl_cffi(Chrome TLS 핑거프린트)로 동일 SSRF·리다이렉트·용량 규칙을 준수해 폴백합니다."""
+    try:
+        from curl_cffi import requests as cffi_requests
+    except ImportError:
+        return None
+
+    current_url = url
+    async with cffi_requests.AsyncSession(impersonate="chrome") as session:
+        for _ in range(max_redirects + 1):
+            if not await _is_safe_external_url_async(current_url):
+                raise ValueError(f"Blocked unsafe external URL: {current_url}")
+            r = await session.get(
+                current_url,
+                headers=headers,
+                timeout=timeout,
+                allow_redirects=False,
+            )
+            status = int(getattr(r, "status_code", 0) or 0)
+            hdrs = {str(k).lower(): str(v) for k, v in (getattr(r, "headers", None) or {}).items()}
+            if status in (301, 302, 303, 307, 308):
+                location = (hdrs.get("location") or "").strip()
+                if not location:
+                    raise ValueError("Redirect response missing Location header")
+                current_url = urljoin(current_url, location)
+                continue
+            body = bytes(getattr(r, "content", b"") or b"")
+            content_len_hdr = hdrs.get("content-length")
+            if content_len_hdr and content_len_hdr.isdigit() and int(content_len_hdr) > max_bytes:
+                raise ValueError(f"Content-Length exceeds limit: {content_len_hdr}")
+            if len(body) > max_bytes:
+                raise ValueError(f"Image payload exceeds {max_bytes} bytes")
+            return httpx.Response(
+                status_code=status,
+                content=body,
+                headers=hdrs,
+                request=httpx.Request("GET", current_url),
+            )
+    raise ValueError("Too many redirects")
+
+
 async def _fetch_external_image_safe(
     url: str,
     max_redirects: int = _MAX_IMAGE_REDIRECTS,
     max_bytes: int = _MAX_IMAGE_BYTES,
+    timeout: float = 6.0,
 ) -> httpx.Response:
     current_url = url
     for _ in range(max_redirects + 1):
         if not await _is_safe_external_url_async(current_url):
             raise ValueError(f"Blocked unsafe external URL: {current_url}")
+        headers = _build_proxy_headers(current_url)
         resp = await proxy_client.get(
             current_url,
-            timeout=8.0,
-            headers=_build_proxy_headers(current_url),
+            timeout=timeout,
+            headers=headers,
         )
         if resp.status_code in (301, 302, 303, 307, 308):
             location = (resp.headers.get("location") or "").strip()
@@ -304,6 +353,16 @@ async def _fetch_external_image_safe(
                 raise ValueError("Redirect response missing Location header")
             current_url = urljoin(current_url, location)
             continue
+        if resp.status_code in (403, 429):
+            cffi_resp = await _fetch_via_curl_cffi_safe(
+                current_url,
+                headers=headers,
+                timeout=timeout,
+                max_redirects=max_redirects,
+                max_bytes=max_bytes,
+            )
+            if cffi_resp is not None:
+                resp = cffi_resp
         resp.raise_for_status()
         content_len_hdr = resp.headers.get("content-length")
         if content_len_hdr and content_len_hdr.isdigit() and int(content_len_hdr) > max_bytes:
@@ -356,6 +415,32 @@ def _remove_file_quietly_sync(file_path: str) -> None:
         pass
 
 
+def _is_likely_image_backup_url(candidate_url: str) -> bool:
+    low = (candidate_url or "").strip().lower()
+    if not low.startswith(("http://", "https://")):
+        return False
+    if any(ext in low for ext in (".jpg", ".jpeg", ".png", ".webp", ".gif", ".avif")):
+        return True
+    return any(
+        tok in low
+        for tok in (
+            "gdimg.gmarket.co.kr",
+            "pstatic.net",
+            "coupangcdn.com",
+            "011st.com",
+            "lotteon.com",
+            "kakaocdn.net",
+            "ohousecdn.com",
+            "alicdn.com",
+            "/image/",
+            "/img/",
+            "/thumb/",
+            "://img",
+            "://cdn",
+        )
+    )
+
+
 def _get_deal_backup_candidates_sync(raw_input_url: str, url: str) -> tuple[int | None, list[str]]:
     import re
     from backend.database.session import SessionLocal
@@ -379,7 +464,12 @@ def _get_deal_backup_candidates_sync(raw_input_url: str, url: str) -> tuple[int 
             search_zone = deal.content_html[idx:] if idx != -1 else deal.content_html
             for raw_m in re.findall(r'https?://[^\s,\)\]\'\"<>]+', search_zone):
                 clean_m = raw_m.replace("&amp;", "&").strip().rstrip(",)")
-                if clean_m and clean_m not in backup_candidates and clean_m != url:
+                if (
+                    clean_m
+                    and clean_m not in backup_candidates
+                    and clean_m != url
+                    and _is_likely_image_backup_url(clean_m)
+                ):
                     backup_candidates.append(clean_m)
                     if "ppomppu.co.kr" in clean_m:
                         no_900 = clean_m.replace("/900w_", "/")
@@ -423,8 +513,11 @@ def _detect_image_mime(data: bytes) -> str | None:
 
 def _build_proxy_headers(target_url: str) -> dict:
     headers = {
-        "User-Agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Mobile Safari/537.36",
-        "Accept": "image/jpeg,image/png,image/webp,*/*;q=0.8"
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Sec-Fetch-Dest": "image",
+        "Sec-Fetch-Mode": "no-cors",
+        "Sec-Fetch-Site": "cross-site",
     }
     if "ppomppu.co.kr" in target_url:
         headers["Referer"] = "https://www.ppomppu.co.kr/"
@@ -502,6 +595,7 @@ async def _fetch_and_cache_image_leader(
                     candidates.append(alt)
 
         last_err = None
+        blocked_hosts: set[str] = set()
         for cand in candidates:
             try:
                 resp = await _fetch_external_image_safe(cand)
@@ -512,14 +606,21 @@ async def _fetch_and_cache_image_leader(
                 return 200, resp.content, detected_mime
             except Exception as ce:
                 last_err = ce
+                if isinstance(ce, httpx.HTTPStatusError) and ce.response is not None and ce.response.status_code in (403, 429):
+                    b_host = (urlparse(cand).hostname or "").lower()
+                    if b_host:
+                        blocked_hosts.add(b_host)
         raise last_err or ValueError("All primary candidates failed")
     except Exception as e:
         logger.warning(f"Proxy Image Fallback Triggered for {raw_input_url}: {e}")
         try:
             deal_id, backup_candidates = await run_in_threadpool(_get_deal_backup_candidates_sync, raw_input_url, url)
-            for backup_url in backup_candidates[:6]:
+            for backup_url in backup_candidates[:3]:
+                b_host = (urlparse(backup_url).hostname or "").lower()
+                if b_host and b_host in blocked_hosts:
+                    continue
                 try:
-                    b_resp = await _fetch_external_image_safe(backup_url)
+                    b_resp = await _fetch_external_image_safe(backup_url, timeout=3.0)
                     b_mime = _detect_image_mime(b_resp.content)
                     if b_mime and len(b_resp.content) >= 60:
                         await run_in_threadpool(_write_cached_image_sync, cache_file_path, b_resp.content)

@@ -109,14 +109,26 @@ export default function DealCard({
 
   useEffect(() => {
     const img = imgRef.current;
-    if (!deal.image_url || !img || !img.complete || img.naturalWidth <= 0) {
+    if (!deal.image_url || !img || !img.complete) {
       return;
     }
     const targetUrl = deal.image_url;
-    const rafId = window.requestAnimationFrame(() => {
-      setLoadedImageUrl(targetUrl);
-    });
-    return () => window.cancelAnimationFrame(rafId);
+    if (img.naturalWidth > 0) {
+      const rafId = window.requestAnimationFrame(() => {
+        setLoadedImageUrl(targetUrl);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
+    if (img.currentSrc) {
+      const primarySrc = getProxyImageUrl(targetUrl, { width: 400 });
+      if (tryApplyFallbackProxyImage(img, targetUrl, primarySrc)) {
+        return;
+      }
+      const rafId = window.requestAnimationFrame(() => {
+        setFailedImageUrl(targetUrl);
+      });
+      return () => window.cancelAnimationFrame(rafId);
+    }
   }, [deal.image_url]);
 
   const imgFailed = !deal.image_url || failedImageUrl === deal.image_url;

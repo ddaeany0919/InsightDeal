@@ -11,6 +11,7 @@ import {
   mapRawDealToDeal,
   polishDealBodyText,
   resolveOutboundUrl,
+  tryApplyFallbackProxyImage,
 } from "@/app/lib/utils";
 
 vi.mock("next/link", () => ({
@@ -102,6 +103,34 @@ describe("DTO 1-RTT/이중 키/이미지 전 구간/DND 표준 카피 계약 검
     expect(getFallbackProxyImageUrl("https://cdn.example.com/ok.png")).toBe(
       `/api/proxy-image?url=${encodeURIComponent("https://cdn.example.com/ok.png")}`
     );
+
+    // /api/proxy-image 실패 시 안전한 HTTPS 원본은 no-referrer 직접 HTTPS 1회 폴백 후 2차 실패 시 즉시 중단한다
+    const arcaImg = document.createElement("img");
+    const arcaOrig = "https://ac-o.arca.live/20261204sac/sample.png?expires=1796401839&key=abc";
+    const arcaPrimary = getProxyImageUrl(arcaOrig, { width: 400 });
+    expect(tryApplyFallbackProxyImage(arcaImg, arcaOrig, arcaPrimary)).toBe(true);
+    expect(arcaImg.getAttribute("src")).toBe(arcaOrig);
+    expect(arcaImg.referrerPolicy).toBe("no-referrer");
+    expect(tryApplyFallbackProxyImage(arcaImg, arcaOrig, arcaPrimary)).toBe(false);
+
+    // pre-proxied quasarzone URL 실패 시에도 내부 HTTPS 원본 1회 직접 폴백
+    const qzImg = document.createElement("img");
+    const qzOrig = "https://img2.quasarzone.com/editor/2026/12/05/test.webp";
+    const qzPreProxied = `/api/proxy-image?url=${encodeURIComponent(qzOrig)}&w=400`;
+    expect(tryApplyFallbackProxyImage(qzImg, qzPreProxied, qzPreProxied)).toBe(true);
+    expect(qzImg.getAttribute("src")).toBe(qzOrig);
+
+    // http:// 또는 프록시 전용 도메인(seorincomputer/bbasak)은 /api/proxy-image 실패 시 즉시 false 반환
+    const seorinImg = document.createElement("img");
+    const seorinOrig = "https://seorincomputer.co.kr/data/pimg/163/163082_600.jpg";
+    expect(
+      tryApplyFallbackProxyImage(seorinImg, seorinOrig, getProxyImageUrl(seorinOrig, { width: 400 }))
+    ).toBe(false);
+    const httpImg = document.createElement("img");
+    const httpOrig = "http://shop.example.com/item.jpg";
+    expect(
+      tryApplyFallbackProxyImage(httpImg, httpOrig, getProxyImageUrl(httpOrig, { width: 400 }))
+    ).toBe(false);
 
     // 옥션/지마켓 http:// -> https:// 업그레이드
     expect(

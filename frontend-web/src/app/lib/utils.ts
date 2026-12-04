@@ -936,13 +936,18 @@ export const apiUrl = (path: string): string => {
   return API_BASE_URL ? `${API_BASE_URL}${normalized}` : normalized;
 };
 
-// 핫링크/인증서 문제로 브라우저 직접 로드가 불가한 도메인만 백엔드 프록시 직행 (나머지 HTTPS는 referrerPolicy="no-referrer" 직접 로드)
-export const BLOCKED_COMMUNITY_DOMAINS = [
+// 브라우저 직접 로드 시 핫링크 경고 PNG 반환 또는 TLS 오류가 확인된 도메인 (프록시 전용, 직접 HTTPS 폴백 제외)
+const STRICT_PROXY_ONLY_DOMAINS = [
   "damoang.net",
   "seorincomputer.co.kr",
+  "bbasak.com",
+];
+
+// 핫링크/인증서 문제로 브라우저 직접 로드가 불가한 도메인만 백엔드 프록시 직행 (나머지 HTTPS는 referrerPolicy="no-referrer" 직접 로드)
+export const BLOCKED_COMMUNITY_DOMAINS = [
+  ...STRICT_PROXY_ONLY_DOMAINS,
   "ac.arca.live",
   "ac-o.arca.live",
-  "bbasak.com",
 ];
 
 export const isBlockedCommunityUrl = (url: string): boolean => {
@@ -1049,27 +1054,70 @@ export const getFallbackProxyImageUrl = (
   return apiUrl(`/api/proxy-image?url=${encodeURIComponent(trimmed)}`);
 };
 
+const extractDirectHttpsImageUrl = (
+  rawUrl: string | null | undefined,
+  primarySrc: string
+): string | null => {
+  if (!rawUrl) return null;
+  let candidate = upgradeLowresImageUrl(rawUrl.trim());
+  if (!candidate) return null;
+
+  if (
+    candidate.startsWith("/api/proxy-image?") ||
+    candidate.startsWith("/api/image-proxy?") ||
+    /^https?:\/\/[^/]+\/api\/(?:proxy-image|image-proxy)\?/i.test(candidate)
+  ) {
+    try {
+      const qIdx = candidate.indexOf("?");
+      const params = new URLSearchParams(candidate.slice(qIdx + 1));
+      const inner = params.get("url");
+      if (!inner) return null;
+      candidate = upgradeLowresImageUrl(inner.trim());
+    } catch {
+      return null;
+    }
+  }
+
+  if (!candidate.startsWith("https://")) return null;
+  if (!isSafeHttpUrl(candidate)) return null;
+  if (candidate === primarySrc) return null;
+  const low = candidate.toLowerCase();
+  if (STRICT_PROXY_ONLY_DOMAINS.some((domain) => low.includes(domain))) {
+    return null;
+  }
+  return candidate;
+};
+
 /**
- * 1차 이미지(wsrv.nl 등) 로드 실패 시 /api/proxy-image 로 단 1회만 폴백을 시도한다.
- * 이미 /api/proxy-image 경로에서 실패한 경우 중복 404 왕복 없이 즉시 false를 반환한다.
+ * 1차 이미지 로드 실패 시 단 1회만 대안 경로로 폴백한다:
+ * - 직접 HTTPS 실패 시: `/api/proxy-image` 폴백
+ * - `/api/proxy-image` 실패 시: 안전하고 프록시 전용이 아닌 HTTPS 원본에 한해 `no-referrer` 직접 로드 1회 폴백 (http://·서린·빠삭은 즉시 false -> 플레이스홀더)
  */
 export const tryApplyFallbackProxyImage = (
   img: HTMLImageElement,
   rawUrl: string | null | undefined,
   primarySrc: string
 ): boolean => {
+  if (img.dataset.fallbackTried) {
+    return false;
+  }
+  img.dataset.fallbackTried = "1";
+
+  if (primarySrc.includes("/api/proxy-image") || primarySrc.includes("/api/image-proxy")) {
+    const directHttps = extractDirectHttpsImageUrl(rawUrl, primarySrc);
+    if (directHttps) {
+      img.referrerPolicy = "no-referrer";
+      img.src = directHttps;
+      return true;
+    }
+    return false;
+  }
+
   const fallback = getFallbackProxyImageUrl(rawUrl);
-  if (
-    fallback &&
-    fallback !== primarySrc &&
-    !img.dataset.fallbackTried &&
-    !primarySrc.includes("/api/proxy-image")
-  ) {
-    img.dataset.fallbackTried = "1";
+  if (fallback && fallback !== primarySrc) {
     img.src = fallback;
     return true;
   }
-  img.dataset.fallbackTried = "1";
   return false;
 };
 

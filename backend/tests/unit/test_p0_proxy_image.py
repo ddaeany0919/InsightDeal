@@ -290,3 +290,34 @@ def test_proxy_image_head_corp_and_generic_og_rejection(monkeypatch, tmp_path):
     )
     assert generic_res.status_code == 404
     assert generic_res.headers.get("cache-control") == "no-store"
+
+
+def test_proxy_image_403_falls_back_to_curl_cffi_and_filters_non_image_backups(monkeypatch, tmp_path):
+    monkeypatch.setattr(main_mod, "IMAGE_CACHE_DIR", str(tmp_path))
+    monkeypatch.setattr(main_mod, "_get_deal_backup_candidates_sync", lambda *a, **kw: (None, []))
+    monkeypatch.setattr(socket, "getaddrinfo", _public_dns_only)
+
+    async def fake_httpx_403(url, **kwargs):
+        return httpx.Response(403, content=b"<html>cf challenge</html>", request=httpx.Request("GET", url))
+
+    cffi_calls = []
+
+    async def fake_cffi(url, **kwargs):
+        cffi_calls.append(url)
+        return httpx.Response(200, content=VALID_PNG, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr(main_mod.proxy_client, "get", fake_httpx_403)
+    monkeypatch.setattr(main_mod, "_fetch_via_curl_cffi_safe", fake_cffi)
+    client = TestClient(main_mod.app)
+
+    target_url = "https://img2.quasarzone.com/editor/2026/12/05/sample_test_ok.png"
+    res = client.get("/api/proxy-image", params={"url": target_url})
+    assert res.status_code == 200
+    assert res.content == VALID_PNG
+    assert res.headers.get("cache-control") == "public, max-age=604800, immutable"
+    assert cffi_calls == [target_url]
+
+    # 비이미지 HTML 링크 필터링 검증
+    assert main_mod._is_likely_image_backup_url("https://www.coupang.com/vp/products/123") is False
+    assert main_mod._is_likely_image_backup_url("https://gdimg.gmarket.co.kr/4435583884/still/600") is True
+    assert main_mod._is_likely_image_backup_url("https://cdn.example.com/item.webp") is True
