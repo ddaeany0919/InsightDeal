@@ -48,6 +48,18 @@ class InsightDealResponsiveA11yUnitTest {
             detailFilterSection.contains("Modifier.height(32.dp)")
         )
 
+        // 1-B) 안 A 카테고리 피커 버튼 + HomeCategoryBottomSheet (가로 스크롤 슬라이더 제거 확인)
+        assertTrue(
+            "HomeScreen 상단은 안 A 카테고리 바텀시트 트리거와 HomeCategoryBottomSheet를 포함해야 합니다.",
+            homeSrc.contains("private fun HomeCategoryBottomSheet(") &&
+                homeSrc.contains("showCategoryBottomSheet = true") &&
+                homeSrc.contains("카테고리 선택")
+        )
+        assertFalse(
+            "기존 가로 스크롤 카테고리 하단 슬라이더(showCategorySlider)가 남아 있으면 안 됩니다.",
+            homeSrc.contains("showCategorySlider")
+        )
+
         // 2) DealCardComposable: 썸네일 하트 & 우상단 MoreVert 48.dp 터치타겟 + 고배율 가격 2줄 허용
         val dealCardSection = homeSrc.substringAfter("fun DealCardComposable(")
             .substringBefore("fun KeywordSettingsBottomSheet(")

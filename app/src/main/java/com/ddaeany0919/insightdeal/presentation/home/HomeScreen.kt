@@ -72,6 +72,7 @@ import coil.compose.SubcomposeAsyncImage
 import com.ddaeany0919.insightdeal.R
 import com.ddaeany0919.insightdeal.data.FeedPreferencesDataSource
 import com.ddaeany0919.insightdeal.models.CategoryCatalog
+import com.ddaeany0919.insightdeal.models.StandardCategory
 import com.ddaeany0919.insightdeal.models.DealItem
 import com.ddaeany0919.insightdeal.models.DealOptionItem
 import com.ddaeany0919.insightdeal.models.DealSource
@@ -369,6 +370,7 @@ fun HomeScreen(
     var searchInput by rememberSaveable { mutableStateOf(filterState.keyword.orEmpty()) }
     var showSearchPopover by rememberSaveable { mutableStateOf(false) }
     var showMoreMenu by rememberSaveable { mutableStateOf(false) }
+    var showCategoryBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showFilterBottomSheet by rememberSaveable { mutableStateOf(false) }
     var showDeviceSyncSheet by rememberSaveable { mutableStateOf(false) }
     val searchInteractionSource = remember { MutableInteractionSource() }
@@ -1406,298 +1408,239 @@ fun HomeScreen(
                         }
                     }
 
-                    // 2줄: 좌측 가로 스크롤 카테고리 밑줄 탭 (+ 양쪽 페이드 · 하단 슬라이더) + 우측 [인기 딜만] + [상세 필터(배지)]
-                    val categoryListState = rememberLazyListState()
+                    // 2줄 (안 A): [카테고리 ▾] + [인기 딜만] + [상세 필터(배지)] — 가로 스크롤/글자 겹침 제거, 웹·토스·앱 통일 툴바
                     val isLargeFontScale = LocalDensity.current.fontScale >= 1.3f
-                    val showLeftCategoryFade by remember {
-                        derivedStateOf { categoryListState.canScrollBackward }
-                    }
-                    val showRightCategoryFade by remember {
-                        derivedStateOf { categoryListState.canScrollForward }
-                    }
-                    val showCategorySlider by remember {
-                        derivedStateOf {
-                            categoryListState.canScrollBackward || categoryListState.canScrollForward
+                    val categoryButtonLabel = remember(activeCategories, catalogCategories, isLargeFontScale) {
+                        when (activeCategories.size) {
+                            0 -> "카테고리"
+                            1 -> {
+                                val firstKey = activeCategories.first()
+                                catalogCategories.firstOrNull { it.key == firstKey }?.label ?: firstKey
+                            }
+                            else -> {
+                                val firstKey = activeCategories.first()
+                                val firstLabel = catalogCategories.firstOrNull { it.key == firstKey }?.label ?: firstKey
+                                if (isLargeFontScale) "카테고리" else "$firstLabel 외 ${activeCategories.size - 1}"
+                            }
                         }
                     }
-                    val sliderTrackColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
-                    val sliderThumbColor = BrandEmeraldPoint.copy(alpha = 0.85f)
-                    Row(
+                    val hasSelectedCategories = activeCategories.isNotEmpty()
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 10.dp, end = 10.dp, bottom = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(if (isLargeFontScale) 4.dp else 6.dp)
+                            .padding(horizontal = 12.dp, vertical = 2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (isLargeFontScale) 6.dp else 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.weight(1f)
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = if (hasSelectedCategories) {
+                                        "카테고리 선택됨 ($categoryButtonLabel)"
+                                    } else {
+                                        "카테고리 선택"
+                                    }
+                                    stateDescription = if (hasSelectedCategories) {
+                                        "${activeCategories.size}개 선택됨"
+                                    } else {
+                                        "전체"
+                                    }
+                                }
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showCategoryBottomSheet = true
+                                },
+                            contentAlignment = Alignment.Center
                         ) {
-                            LazyRow(
-                                state = categoryListState,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                    .drawWithContent {
-                                        drawContent()
-                                        if (showLeftCategoryFade && size.width > 0f) {
-                                            val fadePx = 18.dp.toPx().coerceAtMost(size.width * 0.22f)
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(
-                                                    colors = listOf(Color.Transparent, Color.Black),
-                                                    startX = 0f,
-                                                    endX = fadePx
-                                                ),
-                                                topLeft = Offset.Zero,
-                                                size = Size(fadePx, size.height),
-                                                blendMode = BlendMode.DstIn
-                                            )
-                                        }
-                                        if (showRightCategoryFade && size.width > 0f) {
-                                            val fadePx = 20.dp.toPx().coerceAtMost(size.width * 0.25f)
-                                            drawRect(
-                                                brush = Brush.horizontalGradient(
-                                                    colors = listOf(Color.Black, Color.Transparent),
-                                                    startX = size.width - fadePx,
-                                                    endX = size.width
-                                                ),
-                                                topLeft = Offset(size.width - fadePx, 0f),
-                                                size = Size(fadePx, size.height),
-                                                blendMode = BlendMode.DstIn
-                                            )
-                                        }
-                                    },
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                contentPadding = PaddingValues(
-                                    start = 2.dp,
-                                    end = if (showRightCategoryFade) 18.dp else 4.dp
+                            Surface(
+                                modifier = Modifier.heightIn(min = 32.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (hasSelectedCategories) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (hasSelectedCategories) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    }
                                 )
                             ) {
-                                item(key = "tab_all", contentType = "category_tab") {
-                                    val isSelected = activeCategories.isEmpty()
-                                    Column(
-                                        modifier = Modifier
-                                            .width(IntrinsicSize.Max)
-                                            .heightIn(min = 48.dp)
-                                            .semantics {
-                                                role = Role.Tab
-                                                selected = isSelected
-                                                stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
-                                            }
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.toggleCategory("전체")
-                                            },
-                                        verticalArrangement = Arrangement.Bottom,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "전체",
-                                            fontSize = 13.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(2.dp)
-                                                .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
-                                        )
-                                    }
-                                }
-                                items(
-                                    items = catalogCategories,
-                                    key = { "tab_${it.key}" },
-                                    contentType = { "category_tab" }
-                                ) { cat ->
-                                    val isSelected = cat.key in activeCategories
-                                    Column(
-                                        modifier = Modifier
-                                            .width(IntrinsicSize.Max)
-                                            .heightIn(min = 48.dp)
-                                            .semantics {
-                                                role = Role.Tab
-                                                selected = isSelected
-                                                stateDescription = if (isSelected) "선택됨" else "선택 안 됨"
-                                            }
-                                            .clickable {
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                viewModel.toggleCategory(cat.key)
-                                            },
-                                        verticalArrangement = Arrangement.Bottom,
-                                        horizontalAlignment = Alignment.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = cat.label,
-                                            fontSize = 13.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 10.dp)
-                                        )
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(2.dp)
-                                                .background(if (isSelected) BrandEmeraldPoint else Color.Transparent)
-                                        )
-                                    }
-                                }
-                            }
-
-                            if (showCategorySlider) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                                        .height(2.5.dp)
-                                        .drawBehind {
-                                            val layoutInfo = categoryListState.layoutInfo
-                                            val totalItems = layoutInfo.totalItemsCount
-                                            val visibleItems = layoutInfo.visibleItemsInfo
-                                            if (totalItems > 0 && visibleItems.isNotEmpty() && size.width > 0f && size.height > 0f) {
-                                                val avgItemWidth = visibleItems.sumOf { it.size }.toFloat() / visibleItems.size
-                                                val viewportWidth = (layoutInfo.viewportEndOffset - layoutInfo.viewportStartOffset)
-                                                    .coerceAtLeast(1)
-                                                    .toFloat()
-                                                val estimatedTotalWidth = (avgItemWidth * totalItems).coerceAtLeast(viewportWidth)
-                                                val thumbFraction = (viewportWidth / estimatedTotalWidth).coerceIn(0.18f, 1f)
-                                                val maxScroll = (estimatedTotalWidth - viewportWidth).coerceAtLeast(1f)
-                                                val currentScroll = (categoryListState.firstVisibleItemIndex * avgItemWidth) +
-                                                    categoryListState.firstVisibleItemScrollOffset
-                                                val progress = when {
-                                                    !categoryListState.canScrollBackward -> 0f
-                                                    !categoryListState.canScrollForward -> 1f
-                                                    else -> (currentScroll / maxScroll).coerceIn(0f, 1f)
-                                                }
-                                                val thumbWidth = size.width * thumbFraction
-                                                val thumbX = (size.width - thumbWidth) * progress
-                                                val cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                                                drawRoundRect(
-                                                    color = sliderTrackColor,
-                                                    cornerRadius = cornerRadius
-                                                )
-                                                drawRoundRect(
-                                                    color = sliderThumbColor,
-                                                    topLeft = Offset(thumbX, 0f),
-                                                    size = Size(thumbWidth, size.height),
-                                                    cornerRadius = cornerRadius
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isLargeFontScale) 8.dp else 10.dp,
+                                        vertical = 4.dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Category,
+                                        contentDescription = null,
+                                        tint = if (hasSelectedCategories) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = categoryButtonLabel,
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (hasSelectedCategories) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (hasSelectedCategories) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                    )
+                                    if (activeCategories.size > 1) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.sizeIn(minWidth = 18.dp, minHeight = 18.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
+                                            ) {
+                                                Text(
+                                                    text = "${activeCategories.size}",
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 14.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
                                                 )
                                             }
                                         }
-                                )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = if (hasSelectedCategories) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(if (isLargeFontScale) 4.dp else 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            HomeSelectablePillChip(
-                                label = if (isLargeFontScale) "인기" else "인기 딜만",
-                                selected = filterState.popularOnly,
-                                role = Role.Checkbox,
-                                shape = RoundedCornerShape(999.dp),
-                                chipHeight = 32.dp,
-                                leadingIcon = Icons.Filled.LocalFireDepartment,
-                                selectedContainerColor = homeSemantic.priceContainer,
-                                selectedContentColor = homeSemantic.onPriceContainer,
-                                selectedBorderColor = homeSemantic.priceAccent,
-                                onClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    viewModel.togglePopularOnly()
-                                }
-                            )
+                        HomeSelectablePillChip(
+                            label = if (isLargeFontScale) "인기" else "인기 딜만",
+                            selected = filterState.popularOnly,
+                            role = Role.Checkbox,
+                            shape = RoundedCornerShape(999.dp),
+                            chipHeight = 32.dp,
+                            leadingIcon = Icons.Filled.LocalFireDepartment,
+                            selectedContainerColor = homeSemantic.priceContainer,
+                            selectedContentColor = homeSemantic.onPriceContainer,
+                            selectedBorderColor = homeSemantic.priceAccent,
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                viewModel.togglePopularOnly()
+                            }
+                        )
 
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .semantics {
-                                        role = Role.Button
-                                        contentDescription = if (activeSheetFilterCount > 0) {
-                                            "상세 필터 (${activeSheetFilterCount}개 적용됨)"
-                                        } else {
-                                            "상세 필터"
-                                        }
-                                    }
-                                    .clickable {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        showFilterBottomSheet = true
-                                    },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Surface(
-                                    modifier = Modifier.heightIn(min = 32.dp),
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = if (activeSheetFilterCount > 0) {
-                                        MaterialTheme.colorScheme.primaryContainer
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = if (activeSheetFilterCount > 0) {
+                                        "상세 필터 (${activeSheetFilterCount}개 적용됨)"
                                     } else {
-                                        MaterialTheme.colorScheme.surface
-                                    },
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (activeSheetFilterCount > 0) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline
-                                        }
-                                    )
+                                        "상세 필터"
+                                    }
+                                }
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    showFilterBottomSheet = true
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Surface(
+                                modifier = Modifier.heightIn(min = 32.dp),
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (activeSheetFilterCount > 0) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (activeSheetFilterCount > 0) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.outline
+                                    }
+                                )
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = if (isLargeFontScale) 7.dp else 9.dp,
+                                        vertical = 4.dp
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(
-                                            horizontal = if (isLargeFontScale) 7.dp else 9.dp,
-                                            vertical = 4.dp
-                                        ),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Tune,
-                                            contentDescription = null,
-                                            tint = if (activeSheetFilterCount > 0) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = if (isLargeFontScale) "필터" else "상세 필터",
-                                            fontSize = 12.sp,
-                                            fontWeight = if (activeSheetFilterCount > 0) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (activeSheetFilterCount > 0) {
-                                                MaterialTheme.colorScheme.onPrimaryContainer
-                                            } else {
-                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                            },
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                                        )
-                                        if (activeSheetFilterCount > 0) {
-                                            Surface(
-                                                shape = CircleShape,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.sizeIn(minWidth = 18.dp, minHeight = 18.dp)
+                                    Icon(
+                                        imageVector = Icons.Outlined.Tune,
+                                        contentDescription = null,
+                                        tint = if (activeSheetFilterCount > 0) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (isLargeFontScale) "필터" else "상세 필터",
+                                        fontSize = 12.sp,
+                                        fontWeight = if (activeSheetFilterCount > 0) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (activeSheetFilterCount > 0) {
+                                            MaterialTheme.colorScheme.onPrimaryContainer
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                    )
+                                    if (activeSheetFilterCount > 0) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.sizeIn(minWidth = 18.dp, minHeight = 18.dp)
+                                        ) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier.padding(horizontal = 4.dp)
                                             ) {
-                                                Box(
-                                                    contentAlignment = Alignment.Center,
-                                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "$activeSheetFilterCount",
-                                                        fontSize = 11.sp,
-                                                        lineHeight = 14.sp,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        color = MaterialTheme.colorScheme.onPrimary,
-                                                        maxLines = 1,
-                                                        softWrap = false,
-                                                        style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
-                                                    )
-                                                }
+                                                Text(
+                                                    text = "$activeSheetFilterCount",
+                                                    fontSize = 11.sp,
+                                                    lineHeight = 14.sp,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = MaterialTheme.colorScheme.onPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    style = TextStyle(platformStyle = PlatformTextStyle(includeFontPadding = false))
+                                                )
                                             }
                                         }
                                     }
@@ -3192,6 +3135,22 @@ fun HomeScreen(
             )
         }
 
+        if (showCategoryBottomSheet) {
+            HomeCategoryBottomSheet(
+                categories = catalogCategories,
+                selectedCategories = activeCategories,
+                onToggleCategory = { key ->
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.toggleCategory(key)
+                },
+                onResetAll = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    viewModel.toggleCategory("전체")
+                },
+                onDismiss = { showCategoryBottomSheet = false }
+            )
+        }
+
         if (showFilterBottomSheet) {
             HomeFilterBottomSheet(
                 filterState = filterState,
@@ -3530,6 +3489,122 @@ private fun HomeRecentDealsTray(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun HomeCategoryBottomSheet(
+    categories: List<StandardCategory>,
+    selectedCategories: Set<String>,
+    onToggleCategory: (String) -> Unit,
+    onResetAll: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "카테고리 선택",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = if (selectedCategories.isEmpty()) {
+                            "원하는 카테고리를 여러 개 골라볼 수 있어요"
+                        } else {
+                            "${selectedCategories.size}개 카테고리 선택됨"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                if (selectedCategories.isNotEmpty()) {
+                    TextButton(
+                        onClick = onResetAll,
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text(
+                            text = "전체 초기화",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HomeSelectablePillChip(
+                        label = "전체",
+                        selected = selectedCategories.isEmpty(),
+                        role = Role.Checkbox,
+                        chipHeight = 36.dp,
+                        onClick = onResetAll
+                    )
+                    categories.forEach { cat ->
+                        HomeSelectablePillChip(
+                            label = cat.label,
+                            selected = cat.key in selectedCategories,
+                            role = Role.Checkbox,
+                            chipHeight = 36.dp,
+                            onClick = { onToggleCategory(cat.key) }
+                        )
+                    }
+                }
+            }
+
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                )
+            ) {
+                Text(
+                    text = if (selectedCategories.isEmpty()) {
+                        "전체 핫딜 보기"
+                    } else {
+                        "선택 완료 (${selectedCategories.size}개)"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
     }
