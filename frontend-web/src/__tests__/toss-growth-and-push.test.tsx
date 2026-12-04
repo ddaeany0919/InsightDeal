@@ -684,4 +684,40 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       vi.unstubAllGlobals();
     }
   });
+
+  it("/settings/notifications?keyword=에어팟 진입 시 키워드 입력창에 NFC 정규화된 키워드가 자동 프리필된다", async () => {
+    clearTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "false");
+    const nfdKeyword = "에어팟".normalize("NFD");
+    vi.stubGlobal("location", {
+      ...window.location,
+      hostname: "eolmande.pages.dev",
+      pathname: "/settings/notifications",
+      search: `?keyword=${encodeURIComponent(`  ${nfdKeyword}  `)}`,
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async (input: RequestInfo | URL) => {
+        const url = typeof input === "string" ? input : input.toString();
+        if (url.includes("/api/push/keywords")) {
+          return new Response(JSON.stringify({ keywords: [], detailed_keywords: [] }), {
+            status: 200,
+          });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      })
+    );
+
+    try {
+      const view = render(<NotificationSettingsPage />);
+      const input = (await screen.findByLabelText("알림 키워드 입력")) as HTMLInputElement;
+      await waitFor(() => {
+        expect(input.value).toBe("에어팟");
+      });
+      view.unmount();
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
 });

@@ -315,6 +315,17 @@ export default function NotificationSettingsPage() {
       typeof window !== 'undefined'
         ? new URLSearchParams(window.location.search)
         : null;
+    const rawKeyword = urlParams?.get('keyword');
+    if (rawKeyword) {
+      const normalizedKeyword = rawKeyword
+        .normalize('NFC')
+        .replace(/[\u0000-\u001F\u007F]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (normalizedKeyword.length >= 1 && normalizedKeyword.length <= 40) {
+        setKeywordInput((prev) => (prev.trim() ? prev : normalizedKeyword));
+      }
+    }
     const inTossMode =
       isTossMiniAppEnv() || urlParams?.get('toss') === '1';
     if (inTossMode) {

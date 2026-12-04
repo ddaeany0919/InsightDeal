@@ -144,6 +144,10 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(html).toContain('rel="nofollow sponsored noopener noreferrer"');
       expect(html).toContain(".ribbon-inner{justify-content:flex-start}");
       expect(html).toContain("onerror=\"this.onerror=null;this.src='/brand-logo.png'\"");
+      expect(html).toContain("--btn-blue:#1b64da;--btn-accent:#006b47");
+      expect(html).toContain("--btn-blue:#1d4ed8;--btn-accent:#047857");
+      expect(html).toContain("background:var(--btn-blue)");
+      expect(html).toContain("background:var(--btn-accent)");
 
       const scripts = extractJsonLdScripts(html);
       expect(scripts.length).toBe(1);
