@@ -154,16 +154,45 @@ def is_fmkorea_cooldown_active(now_ts: float | None = None) -> tuple[bool, int]:
     return (False, 0)
 
 
-def record_fmkorea_430_cooldown(cooldown_sec: int = 3600, now_ts: float | None = None) -> None:
-    """에펨코리아 430 감지 시 우회 없이 지정 시간(기본 60분) 쿨다운을 디스크에 저장."""
+FMKOREA_430_BACKOFF_STEPS = (5400, 10800, 21600)
+
+
+def record_fmkorea_430_cooldown(
+    cooldown_sec: int | None = None,
+    now_ts: float | None = None,
+) -> int:
+    """에펨코리아 430 감지 시 우회 없이 연속 횟수 기반 지수 백오프(90분→3시간→6시간) 쿨다운 저장."""
     import json
     now = time.time() if now_ts is None else float(now_ts)
+    prev_consecutive = 0
+    if os.path.exists(_FMKOREA_COOLDOWN_FILE):
+        try:
+            with open(_FMKOREA_COOLDOWN_FILE, "r", encoding="utf-8") as f:
+                prev_data = json.load(f) or {}
+            prev_consecutive = max(0, int(prev_data.get("consecutive_430") or 0))
+        except Exception:
+            prev_consecutive = 0
+    consecutive_430 = prev_consecutive + 1
+    if cooldown_sec is None:
+        idx = min(consecutive_430 - 1, len(FMKOREA_430_BACKOFF_STEPS) - 1)
+        applied_sec = FMKOREA_430_BACKOFF_STEPS[idx]
+    else:
+        applied_sec = max(60, int(cooldown_sec))
     try:
         os.makedirs(os.path.dirname(_FMKOREA_COOLDOWN_FILE), exist_ok=True)
         with open(_FMKOREA_COOLDOWN_FILE, "w", encoding="utf-8") as f:
-            json.dump({"until_ts": now + float(cooldown_sec), "recorded_at": now}, f)
+            json.dump(
+                {
+                    "until_ts": now + float(applied_sec),
+                    "recorded_at": now,
+                    "cooldown_sec": applied_sec,
+                    "consecutive_430": consecutive_430,
+                },
+                f,
+            )
     except Exception as exc:
         logger.debug(f"[펨코] 430 쿨다운 저장 실패: {exc}")
+    return applied_sec
 
 
 def clear_fmkorea_430_cooldown() -> None:
@@ -175,12 +204,13 @@ def clear_fmkorea_430_cooldown() -> None:
 
 
 _FMKOREA_POLL_STATE_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "logs", "fmkorea_poll_state.json")
-FMKOREA_POLL_MIN_SEC = max(120, int(os.environ.get("FMKOREA_POLL_MIN_SEC", "1200") or "1200"))
-FMKOREA_POLL_MAX_SEC = max(FMKOREA_POLL_MIN_SEC, int(os.environ.get("FMKOREA_POLL_MAX_SEC", "1800") or "1800"))
+FMKOREA_POLL_MIN_SEC = max(120, int(os.environ.get("FMKOREA_POLL_MIN_SEC", "1800") or "1800"))
+FMKOREA_POLL_MAX_SEC = max(FMKOREA_POLL_MIN_SEC, int(os.environ.get("FMKOREA_POLL_MAX_SEC", "2400") or "2400"))
+FMKOREA_DETAIL_MAX_PER_CYCLE = max(1, int(os.environ.get("FMKOREA_DETAIL_MAX_PER_CYCLE", "3") or "3"))
 
 
 def is_fmkorea_poll_due(now_ts: float | None = None) -> tuple[bool, int]:
-    """에펨코리아 20~30분(1200~1800초) 랜덤 폴링 주기 도래 여부 및 남은 대기 초 반환."""
+    """에펨코리아 30~40분(1800~2400초) 랜덤 폴링 주기 도래 여부 및 남은 대기 초 반환."""
     now = time.time() if now_ts is None else float(now_ts)
     if not os.path.exists(_FMKOREA_POLL_STATE_FILE):
         return (True, 0)
@@ -653,7 +683,9 @@ async def scrape_and_push_once():
                         logger.info(f"⏳ [{display_name}] 랜덤 폴링 주기 대기 중 ({fm_wait}초 남음, 20~30분 분산) - 이번 사이클 건너뜀")
                         return
                     next_delay = schedule_next_fmkorea_poll()
-                    logger.info(f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (20~30분 분산, 신규+이월 최대 6건 상세)")
+                    logger.info(
+                        f"🎲 [{display_name}] 다음 수집 예약: {next_delay}초 후 (30~40분 분산, 신규+이월 최대 {FMKOREA_DETAIL_MAX_PER_CYCLE}건 상세)"
+                    )
                     if not os.environ.get("PYTEST_CURRENT_TEST"):
                         jitter_sec = random.uniform(5.0, 45.0)
                         logger.info(f"⏳ [{display_name}] 요청 시각 분산 지터 {jitter_sec:.1f}초 대기 후 목록 조회")
@@ -763,9 +795,9 @@ async def scrape_and_push_once():
                                         logger.debug(f"[{display_name}] 0건 직접 재시도 실패: {_cl_err}")
                                 if not page_items:
                                     if name == "fmkorea" and getattr(sc, "_last_http_status", None) in (429, 430):
-                                        record_fmkorea_430_cooldown(3600)
+                                        applied_cd = record_fmkorea_430_cooldown()
                                         logger.warning(
-                                            f"⏳ [{display_name}] HTTP {sc._last_http_status} 감지 -> 60분 쿨다운 등록 후 중단"
+                                            f"⏳ [{display_name}] HTTP {sc._last_http_status} 감지 -> {applied_cd // 60}분 지수 백오프 쿨다운 등록 후 중단"
                                         )
                                     break
                                 if name == "fmkorea":
@@ -998,7 +1030,15 @@ async def scrape_and_push_once():
                                 is_fmkorea_lowres_cache = False  # 에펨코리아는 목록 전용 수집으로 상세 재요청 비활성화
                                 is_short_ruli_cool_cache = (
                                     ("ruliweb.com" in item_url or "coolenjoy.net" in item_url)
-                                    and (len(cached_html_str) < 100 or "출처: 쿨엔조이" in cached_html_str)
+                                    and (
+                                        len(cached_html_str) < 100
+                                        or "출처: 쿨엔조이" in cached_html_str
+                                        or (
+                                            "coolenjoy.net" in item_url
+                                            and not cached_img_str
+                                            and is_old_ecom_empty_or_search
+                                        )
+                                    )
                                 )
                                 is_truncated_on_local = (
                                     (not IS_CLOUD_ENV)
@@ -1165,8 +1205,13 @@ async def scrape_and_push_once():
                                 need_detail = True
 
                             if name == "fmkorea" or "fmkorea.com" in item_url:
-                                # 클라우드(해외 IP)에서는 상세 0회, KR 워커에서는 직링크 미확보 신규 글만 소량(상한 5건) 상세 조회
-                                need_detail = (not IS_CLOUD_ENV) and (not is_bridge_item) and (not has_direct_ecom)
+                                # 클라우드(해외 IP)에서는 상세 0회, KR 워커에서는 미마감 & 직링크 미확보 신규 글만 소량 상세 조회
+                                need_detail = (
+                                    (not IS_CLOUD_ENV)
+                                    and (not is_bridge_item)
+                                    and (not bool(item.get("is_closed")))
+                                    and (not has_direct_ecom)
+                                )
 
                             if need_detail:
                                 items_needing_detail.append(item)
@@ -1182,7 +1227,7 @@ async def scrape_and_push_once():
                                 )
                             )
                             target_details = (
-                                ([] if IS_CLOUD_ENV else items_needing_detail[:6])
+                                ([] if IS_CLOUD_ENV else items_needing_detail[:FMKOREA_DETAIL_MAX_PER_CYCLE])
                                 if name == "fmkorea"
                                 else (items_needing_detail[:15] if IS_CLOUD_ENV else items_needing_detail)
                             )
@@ -1198,13 +1243,22 @@ async def scrape_and_push_once():
                                     if fm_rate_limited and name == "fmkorea":
                                         return None if is_carryover else it
                                     if name == "fmkorea" and not os.environ.get("PYTEST_CURRENT_TEST"):
-                                        await asyncio.sleep(random.uniform(8.0, 14.0))
+                                        await asyncio.sleep(random.uniform(10.0, 18.0))
                                     try:
                                         det = await sc.get_detail(it["url"], it.get("title", ""))
+                                        if isinstance(det, dict) and (det.get("_skip_secret") or det.get("_skip_ad")):
+                                            skip_reason = "비밀글" if det.get("_skip_secret") else "광고글"
+                                            logger.info(
+                                                f"⏭️ [{display_name}] 상세 {skip_reason} 감지 -> 업로드/캐시 제외: {it.get('title', '')} ({it['url']})"
+                                            )
+                                            return None
                                         fm_status = getattr(sc, "_last_http_status", None)
                                         if name == "fmkorea" and fm_status in (429, 430):
                                             fm_rate_limited = True
-                                            record_fmkorea_430_cooldown(3600)
+                                            applied_cd = record_fmkorea_430_cooldown()
+                                            logger.warning(
+                                                f"⏳ [{display_name}] 상세 조회 중 HTTP {fm_status} 감지 -> {applied_cd // 60}분 지수 백오프 쿨다운 등록 후 중단"
+                                            )
                                             return None if is_carryover else it
                                         if name == "fmkorea":
                                             prev_c = _SEEN_DETAIL_CACHE.get((cache_pf, it["url"]), {})

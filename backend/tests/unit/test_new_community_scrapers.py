@@ -569,14 +569,25 @@ def test_fmkorea_chrome_ua_and_cloud_feeder_cooldown_helpers(tmp_path, monkeypat
 
     assert is_fmkorea_cooldown_active(now_ts=1000.0) == (False, 0)
 
-    record_fmkorea_430_cooldown(cooldown_sec=3600, now_ts=1000.0)
+    # 기본 연속 지수 백오프: 90분(5400s) -> 3시간(10800s) -> 6시간(21600s) 상한
+    assert record_fmkorea_430_cooldown(now_ts=1000.0) == 5400
     assert cooldown_file.exists()
-    assert is_fmkorea_cooldown_active(now_ts=1050.0) == (True, 3550)
-    assert is_fmkorea_cooldown_active(now_ts=4700.0) == (False, 0)
+    assert is_fmkorea_cooldown_active(now_ts=1050.0) == (True, 5350)
+    assert is_fmkorea_cooldown_active(now_ts=6500.0) == (False, 0)
+
+    assert record_fmkorea_430_cooldown(now_ts=7000.0) == 10800
+    assert is_fmkorea_cooldown_active(now_ts=7100.0) == (True, 10700)
+
+    assert record_fmkorea_430_cooldown(now_ts=18000.0) == 21600
+    assert record_fmkorea_430_cooldown(now_ts=40000.0) == 21600
 
     clear_fmkorea_430_cooldown()
     assert not cooldown_file.exists()
     assert is_fmkorea_cooldown_active(now_ts=1050.0) == (False, 0)
+
+    # 초기화 후 명시적 쿨다운 지정 및 백오프 카운트 리셋 확인
+    assert record_fmkorea_430_cooldown(cooldown_sec=3600, now_ts=50000.0) == 3600
+    assert is_fmkorea_cooldown_active(now_ts=50050.0) == (True, 3550)
 
 
 def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
@@ -586,7 +597,7 @@ def test_fmkorea_randomized_poll_spacing_helpers(tmp_path, monkeypatch):
 
     assert is_fmkorea_poll_due(now_ts=2000.0) == (True, 0)
     delay = schedule_next_fmkorea_poll(now_ts=2000.0)
-    assert 1200 <= delay <= 1800
+    assert 1800 <= delay <= 2400
     assert poll_file.exists()
 
     due, wait_sec = is_fmkorea_poll_due(now_ts=2050.0)
@@ -630,10 +641,11 @@ async def test_fmkorea_parse_list_preserves_70x50_inset_thumb_and_cloud_skips_fm
 
     src = inspect.getsource(scheduler_cloud_feeder.scrape_and_push_once)
     assert 'if IS_CLOUD_ENV:' in src and 'KR 워커 전담' in src
-    assert 'items_needing_detail[:6]' in src
-    assert 'random.uniform(8.0, 14.0)' in src
+    assert 'items_needing_detail[:FMKOREA_DETAIL_MAX_PER_CYCLE]' in src
+    assert scheduler_cloud_feeder.FMKOREA_DETAIL_MAX_PER_CYCLE == 3
+    assert 'random.uniform(10.0, 18.0)' in src
     assert 'asyncio.Semaphore(1 if name == "fmkorea"' in src
-    assert 'record_fmkorea_430_cooldown(3600)' in src
+    assert 'record_fmkorea_430_cooldown()' in src
 
 
 @pytest.mark.asyncio
@@ -791,32 +803,34 @@ async def test_fmkorea_kr_detail_cap_6_and_carryover_once_with_cloud_skip(tmp_pa
             "is_closed": False,
         }
 
-    # Cycle 1: 신규 8건 -> 상한 6건만 상세 호출, 나머지 2건(07, 08)은 detail_retry_count=0 이월 대기
-    list_items_holder["items"] = [_mk_fm(i) for i in range(1, 9)]
+    # Cycle 1: 신규 5건 -> 상한 3건(FMKOREA_DETAIL_MAX_PER_CYCLE)만 상세 호출, 나머지 2건(04, 05)은 detail_retry_count=0 이월 대기
+    monkeypatch.setattr(cf, "FMKOREA_DETAIL_MAX_PER_CYCLE", 3)
+    list_items_holder["items"] = [_mk_fm(i) for i in range(1, 6)]
     await cf.scrape_and_push_once()
-    assert len(detail_calls) == 6
-    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(1, 7)]
-    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 0
-    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900008")]["detail_retry_count"] == 0
+    assert len(detail_calls) == 3
+    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(1, 4)]
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900004")]["detail_retry_count"] == 0
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900005")]["detail_retry_count"] == 0
 
-    # Cycle 2: 신규 6건(09~14) + 이월 후보(07, 08) 동시 존재 -> 신규 6건 최우선 소진, 07·08 밀려서 기회 보존(retry=0)
+    # Cycle 2: 신규 3건(06~08) + 이월 후보(04, 05) 동시 존재 -> 신규 3건 최우선 소진, 04·05 밀려서 기회 보존(retry=0)
     detail_calls.clear()
-    list_items_holder["items"] = [_mk_fm(i) for i in range(9, 15)] + [_mk_fm(7), _mk_fm(8)]
+    list_items_holder["items"] = [_mk_fm(i) for i in range(6, 9)] + [_mk_fm(4), _mk_fm(5)]
     await cf.scrape_and_push_once()
-    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(9, 15)]
-    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 0
-    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900008")]["detail_retry_count"] == 0
+    assert detail_calls == [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(6, 9)]
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900004")]["detail_retry_count"] == 0
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900005")]["detail_retry_count"] == 0
 
-    # Cycle 3: 신규 3건(15~17) + 이월 후보(07, 08) -> 신규 3건 먼저 + 남는 슬롯에 07·08 1회 이월 보강(총 5건)
+    # Cycle 3: 신규 1건(09) + 이월 후보(04, 05) -> 신규 1건 먼저 + 남는 슬롯에 04·05 1회 이월 보강(총 3건)
     detail_calls.clear()
-    list_items_holder["items"] = [_mk_fm(i) for i in range(15, 18)] + [_mk_fm(7), _mk_fm(8)]
+    list_items_holder["items"] = [_mk_fm(9)] + [_mk_fm(4), _mk_fm(5)]
     await cf.scrape_and_push_once()
-    assert detail_calls == (
-        [f"https://www.fmkorea.com/10629000{i:02d}" for i in range(15, 18)]
-        + ["https://www.fmkorea.com/1062900007", "https://www.fmkorea.com/1062900008"]
-    )
-    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["detail_retry_count"] == 1
-    assert "LO1062900007" in cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900007")]["ecommerce_link"]
+    assert detail_calls == [
+        "https://www.fmkorea.com/1062900009",
+        "https://www.fmkorea.com/1062900004",
+        "https://www.fmkorea.com/1062900005",
+    ]
+    assert cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900004")]["detail_retry_count"] == 1
+    assert "LO1062900004" in cf._SEEN_DETAIL_CACHE[("펨코", "https://www.fmkorea.com/1062900004")]["ecommerce_link"]
 
     # Cycle 4: IS_CLOUD_ENV=True면 펨코 0회 완전 스킵
     detail_calls.clear()
@@ -1111,3 +1125,217 @@ async def test_aggregator_monotonic_is_closed_latch_same_community_reupload_and_
         assert d1_reupload.indexed_at == datetime(2026, 12, 2, 7, 15, 0)
     finally:
         db.close()
+
+
+@pytest.mark.asyncio
+async def test_coolenjoy_filters_secret_and_telecom_ad_posts_but_keeps_legit_mvno():
+    list_html = """
+    <div id="bo_list"><ul>
+      <li class="d-md-table-row">
+        <div id="abcd">게임</div>
+        <div class="na-item">
+          <a class="na-subject" href="https://coolenjoy.net/bbs/jirum/3597080">[기타] 비밀 테스트 게임 <i class="fa fa-lock"></i></a>
+        </div>
+        <div><span class="sr-only">등록자</span><span class="sv_member">테스터</span></div>
+      </li>
+      <li class="d-md-table-row">
+        <div id="abcd">모바일</div>
+        <div class="na-item">
+          <a class="na-subject" href="https://coolenjoy.net/bbs/jirum/3597043">[기타] 인터넷+TV 바꿀 때 됐으면 필독! 현금 52만원+@@ / 아이폰18프로 80.1만</a>
+        </div>
+        <div><span class="sr-only">등록자</span><span class="sv_member">빵삼텔레콤</span></div>
+      </li>
+      <li class="d-md-table-row">
+        <div id="abcd">모바일</div>
+        <div class="na-item">
+          <a class="na-subject" href="https://coolenjoy.net/bbs/jirum/3596796">[기타] 휴대폰성지 / 수도권방문 / 성지의기준 휴대폰성지 순진</a>
+        </div>
+        <div><span class="sr-only">등록자</span><span class="sv_member">일반유저</span></div>
+      </li>
+      <li class="d-md-table-row">
+        <div id="abcd">모바일</div>
+        <div class="na-item">
+          <a class="na-subject" href="https://coolenjoy.net/bbs/jirum/3596958">[기타] LG유플러스망 알뜰폰 요금제 0원</a>
+        </div>
+        <div><span class="sr-only">가격</span>0원</div>
+        <div><span class="sr-only">등록자</span><span class="sv_member">정상유저</span></div>
+        <div><span class="sr-only">등록일</span>17:22</div>
+      </li>
+    </ul></div>
+    """
+    sc = CoolenjoyScraper()
+    deals = await sc.parse_list(list_html)
+    assert len(deals) == 1
+    assert deals[0]["url"] == "https://coolenjoy.net/bbs/jirum/3596958"
+
+    async def fake_secret(_url):
+        return "<title>비밀번호 입력 | 쿨엔조이</title><form name='fboardpassword'><input name='wr_password' /></form>"
+
+    sc.fetch_html = fake_secret
+    sec_res = await sc.get_detail("https://coolenjoy.net/bbs/jirum/3597078", "[기타] 게임 할인")
+    assert sec_res == {"_skip_secret": True}
+
+    async def fake_ad(_url):
+        return (
+            "<h1 id='bo_v_title'>특가 안내</h1>"
+            "<section id='bo_v_info'><span class='sv_member'>성지맘스폰</span></section>"
+            "<div id='bo_v_con'>내방 특가</div>"
+        )
+
+    sc.fetch_html = fake_ad
+    ad_res = await sc.get_detail("https://coolenjoy.net/bbs/jirum/3596796", "[기타] 스마트폰")
+    assert ad_res == {"_skip_ad": True}
+
+
+@pytest.mark.asyncio
+async def test_cloud_feeder_drops_coolenjoy_secret_and_ad_without_push_or_cache(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+    import backend.scheduler.cloud_feeder as cf
+    import backend.scrapers.ppomppu_scraper as pp_mod
+    import backend.scrapers.quasarzone_scraper as qz_mod
+    import backend.scrapers.alippomppu_scraper as ali_mod
+    import backend.scrapers.ppomppu_overseas_scraper as po_mod
+    import backend.scrapers.ruliweb_scraper as ru_mod
+    import backend.scrapers.clien_scraper as cl_mod
+    import backend.scrapers.bbasak_domestic_scraper as bd_mod
+    import backend.scrapers.bbasak_overseas_scraper as bo_mod
+    import backend.scrapers.bbasak_parenting_scraper as bp_mod
+    import backend.scrapers.dealbada_scraper as db_mod
+    import backend.scrapers.eomisae_scraper as eo_mod
+    import backend.scrapers.coolenjoy_scraper as co_mod
+    import backend.scrapers.fmkorea_scraper as fm_mod
+    import backend.scrapers.arcalive_scraper as ar_mod
+
+    cf._SEEN_DETAIL_CACHE.clear()
+    monkeypatch.setattr(cf, "IS_CLOUD_ENV", False)
+    monkeypatch.setattr(cf, "_CACHE_FILE", str(tmp_path / "seen_cache.json"))
+    monkeypatch.setattr(cf, "is_fmkorea_cooldown_active", lambda now_ts=None: (True, 999))
+
+    pushed_deals = []
+
+    class _FakeCoolenjoy:
+        list_url = "https://coolenjoy.net/bbs/jirum"
+
+        def __init__(self, cid=13):
+            self._last_http_status = 200
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def run(self, url):
+            if "page=" in url:
+                return []
+            return [
+                {
+                    "url": "https://coolenjoy.net/bbs/jirum/3597078",
+                    "title": "[기타] 비밀글 게임",
+                    "price": 43890,
+                    "currency": "KRW",
+                    "image_url": "",
+                    "ecommerce_link": "",
+                    "is_closed": False,
+                },
+                {
+                    "url": "https://coolenjoy.net/bbs/jirum/3597021",
+                    "title": "[네이버] 채담카레 5+1팩",
+                    "price": 8900,
+                    "currency": "KRW",
+                    "image_url": "",
+                    "ecommerce_link": "",
+                    "is_closed": False,
+                },
+            ]
+
+        async def get_detail(self, url, full_title=""):
+            if url.endswith("3597078"):
+                return {"_skip_secret": True}
+            return {
+                "title": full_title,
+                "ecommerce_link": "https://smartstore.naver.com/test/products/1",
+                "image_url": "https://photo.coolenjoy.co.kr/data/editor/2612/curry.jpg",
+                "content_html": "<p>채담카레 정상 본문</p>",
+                "is_closed": False,
+            }
+
+        async def fetch_og_image(self, *a, **kw):
+            return ""
+
+    class _EmptyOther:
+        list_url = "https://example.invalid"
+
+        def __init__(self, cid=1):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def run(self, url):
+            return []
+
+    class _DummyResp:
+        def __init__(self, status_code=200, payload=None):
+            self.status_code = status_code
+            self._payload = payload or {}
+
+        def json(self):
+            return self._payload
+
+    class _FakeHttpxClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return None
+
+        async def get(self, url, **kw):
+            return _DummyResp(200, {"deals": []})
+
+        async def post(self, url, **kw):
+            body = kw.get("json") or {}
+            if "deals" in body:
+                pushed_deals.extend(body["deals"])
+                return _DummyResp(200, {"processed": len(body["deals"])})
+            return _DummyResp(200, {"status": "ok"})
+
+    monkeypatch.setattr(co_mod, "CoolenjoyScraper", _FakeCoolenjoy)
+    for mod, cls_name in (
+        (pp_mod, "PpomppuScraper"),
+        (qz_mod, "QuasarzoneScraper"),
+        (ali_mod, "AlippomppuScraper"),
+        (po_mod, "PpomppuOverseasScraper"),
+        (ru_mod, "RuliwebScraper"),
+        (cl_mod, "ClienScraper"),
+        (bd_mod, "BbasakDomesticScraper"),
+        (bo_mod, "BbasakOverseasScraper"),
+        (bp_mod, "BbasakParentingScraper"),
+        (db_mod, "DealbadaScraper"),
+        (eo_mod, "EomisaeScraper"),
+        (fm_mod, "FmkoreaScraper"),
+        (ar_mod, "ArcaliveScraper"),
+    ):
+        monkeypatch.setattr(mod, cls_name, _EmptyOther)
+
+    import httpx as real_httpx
+    monkeypatch.setattr(real_httpx, "AsyncClient", _FakeHttpxClient)
+    monkeypatch.setattr(cf, "_preload_existing_urls", AsyncMock(return_value=None))
+    monkeypatch.setattr(cf, "_fetch_jsmon_and_hotgusa_enrichment", AsyncMock(return_value={}))
+    monkeypatch.setattr(cf, "_save_local_seen_cache", lambda: None)
+    monkeypatch.setattr(cf.asyncio, "sleep", AsyncMock(return_value=None))
+
+    await cf.scrape_and_push_once()
+
+    pushed_urls = [d["url"] for d in pushed_deals]
+    assert "https://coolenjoy.net/bbs/jirum/3597078" not in pushed_urls
+    assert "https://coolenjoy.net/bbs/jirum/3597021" in pushed_urls
+    assert ("쿨엔조이", "https://coolenjoy.net/bbs/jirum/3597078") not in cf._SEEN_DETAIL_CACHE
+    assert ("쿨엔조이", "https://coolenjoy.net/bbs/jirum/3597021") in cf._SEEN_DETAIL_CACHE
+    cf._SEEN_DETAIL_CACHE.clear()

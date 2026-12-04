@@ -16,6 +16,39 @@ _SKIP_IMAGE_RE = re.compile(
     re.IGNORECASE,
 )
 _IMAGE_EXT_RE = re.compile(r"\.(?:jpg|jpeg|png|gif|webp|avif|svg)(?:$|\?)", re.IGNORECASE)
+_COOLENJOY_AD_AUTHOR_RE = re.compile(
+    r"(?:텔레콤|성지|맘스폰|폰성지|통신대리점)",
+    re.IGNORECASE,
+)
+_COOLENJOY_AD_TITLE_RES = (
+    re.compile(r"휴대폰\s*성지|핸드폰\s*성지|성지의\s*기준|성지\s*좌표", re.IGNORECASE),
+    re.compile(
+        r"(?:인터넷\s*\+\s*TV|인터넷\s*(?:가입|변경|바꿀\s*때)).*(?:현금|사은품|지원금|만원|@@)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:현금\s*\d+\s*만|사은품|지원금).*(?:인터넷\s*\+\s*TV|인터넷\s*(?:가입|변경))",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:수도권\s*방문|매장\s*방문|내방).*(?:성지|아이폰|갤럭시|번호이동|기변|부가\s*X)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:부가\s*X|부가서비스\s*없).*(?:아이폰|갤럭시|S2[456]|번호이동|기변)",
+        re.IGNORECASE,
+    ),
+)
+
+
+def _is_coolenjoy_ad_post(title: str, author: str = "") -> bool:
+    """쿨엔조이 휴대폰 성지/인터넷+TV 현금지원 광고성 홍보글 여부를 판별합니다."""
+    if author and _COOLENJOY_AD_AUTHOR_RE.search(author):
+        return True
+    clean_title = (title or "").strip()
+    if not clean_title:
+        return False
+    return any(pat.search(clean_title) for pat in _COOLENJOY_AD_TITLE_RES)
 
 
 def _unwrap_coolenjoy_link(href: Optional[str]) -> str:
@@ -119,6 +152,25 @@ class CoolenjoyScraper(AsyncBaseScraper):
             if not full_title:
                 return None
 
+            item_box = row.select_one(".na-item") or link_el
+            if (
+                row.select_one("i.fa-lock, .icon_secret, img[alt*='비밀']")
+                or "비밀글" in str(item_box)
+            ):
+                logger.info(f"🔒 [쿨엔조이] 목록 비밀글 필터링 제외: {full_title}")
+                return None
+
+            author_el = row.select_one(".sv_member, .member")
+            author = author_el.get_text(" ", strip=True) if author_el else ""
+            if not author:
+                reg_txt = self._sr_field_value(row, "등록자")
+                author = reg_txt.split("쪽지보내기")[0].strip() if reg_txt else ""
+            if _is_coolenjoy_ad_post(full_title, author):
+                logger.info(
+                    f"🚫 [쿨엔조이] 통신/성지/인터넷 광고글 필터링 제외: {full_title} (작성자={author or '-'})"
+                )
+                return None
+
             cat_el = row.select_one("#abcd")
             category = _map_coolenjoy_category(cat_el.get_text(" ", strip=True) if cat_el else "")
 
@@ -205,6 +257,14 @@ class CoolenjoyScraper(AsyncBaseScraper):
             return {"is_closed": True}
 
         soup = self._parse_soup(html)
+        if (
+            "비밀번호 입력" in html
+            or "password_check.php" in html
+            or bool(soup.select_one('input[name="wr_password"], form[name="fboardpassword"]'))
+        ):
+            logger.info(f"🔒 [쿨엔조이] 비밀번호 잠금(비밀글) 감지 -> 수집 스킵: {url}")
+            return {"_skip_secret": True}
+
         is_closed = False
 
         parsed_title = full_title
@@ -224,6 +284,14 @@ class CoolenjoyScraper(AsyncBaseScraper):
                 or any(kw in parsed_title for kw in ("종료", "품절", "마감"))
             ):
                 is_closed = True
+
+        author_el = soup.select_one("#bo_v_info .sv_member, .sv_member, .member")
+        detail_author = author_el.get_text(" ", strip=True) if author_el else ""
+        if _is_coolenjoy_ad_post(parsed_title or full_title, detail_author):
+            logger.info(
+                f"🚫 [쿨엔조이] 상세 페이지 광고글 감지 -> 수집 스킵: {parsed_title or full_title} (작성자={detail_author or '-'})"
+            )
+            return {"_skip_ad": True}
 
         # 작성일
         posted_at = None
