@@ -1,8 +1,9 @@
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 from backend.scrapers.base_scraper import AsyncBaseScraper
+from backend.core.ad_filter import is_blocked_partner_url
 from backend.core.deal_normalizer import parse_title_price_and_shipping
 
 logger = logging.getLogger(__name__)
@@ -39,6 +40,10 @@ class QuasarzoneScraper(AsyncBaseScraper):
             if not href or href.startswith('javascript'): return None
             
             url = urljoin("https://quasarzone.com", href)
+            parsed_url = urlparse(url)
+            if is_blocked_partner_url(url) or not parsed_url.path.startswith("/bbs/qb_saleinfo/"):
+                logger.info(f"🚫 [퀘이사존] 비허용/파트너 게시판 글 스킵: {url}")
+                return None
             
             title_span = title_element.select_one('span.ellipsis-with-reply-cnt')
             full_title = title_span.get_text(strip=True) if title_span else title_element.get_text(strip=True)
@@ -214,6 +219,9 @@ class QuasarzoneScraper(AsyncBaseScraper):
 
     async def get_detail(self, url: str, full_title: str = "") -> dict:
         """상세 페이지 데이터 파싱 로직"""
+        if is_blocked_partner_url(url):
+            logger.info(f"🚫 [퀘이사존] 파트너/타게시판 URL 상세 수집 차단: {url}")
+            return {}
         html = await self.fetch_html(url)
         if not html: return {}
         if any(k in html for k in ("존재하지 않는 게시물", "삭제된 게시물", "해당 게시물이 존재하지 않습니다")):

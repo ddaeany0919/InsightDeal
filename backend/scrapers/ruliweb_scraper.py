@@ -34,6 +34,8 @@ class RuliwebScraper(AsyncBaseScraper):
             from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
             raw_url = urljoin("https://bbs.ruliweb.com", link_element.get('href'))
             parsed_href = urlparse(raw_url)
+            if "/board/" in parsed_href.path and "/market/board/1020" not in parsed_href.path:
+                return None
             qs = parse_qs(parsed_href.query)
             qs.pop('page', None)
             clean_query = urlencode(qs, doseq=True)

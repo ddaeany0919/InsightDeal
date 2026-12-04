@@ -1685,12 +1685,17 @@ class AggregatorService:
         return await run_in_threadpool(cls._monetize_options_urls, options)
 
     async def process_scraped_deal(self, community_id: int, scraped_data: dict) -> Deal:
+        from backend.core.ad_filter import is_ad_deal, is_blocked_partner_url
         from backend.core.url_utils import normalize_url
         raw_input_title = (scraped_data.get("title", "") or "").replace("\xa0", " ").replace("릿模셈", "넾다세일").replace("\ufffd", "").strip()
         raw_title = _sanitize_deal_title_brackets(raw_input_title)
         provided_price = scraped_data.get("price", 0)
         url = normalize_url(scraped_data.get("url", "") or "")
         scraped_data["url"] = url
+        ad_author = str(scraped_data.get("author", "") or "")
+        if is_blocked_partner_url(url) or is_ad_deal(raw_title, ad_author):
+            logger.info(f"🚫 [광고/파트너 필터 차단] 수집 파이프라인 스킵: {raw_title} ({url})")
+            return None
         if scraped_data.get("ecommerce_link"):
             unwrapped_ecom = await self._unwrap_outbound_url_async(scraped_data["ecommerce_link"])
             if any(ch in (unwrapped_ecom or "") for ch in ("[", "]", "<", ">")):

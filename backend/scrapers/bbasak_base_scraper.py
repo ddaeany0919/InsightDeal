@@ -38,6 +38,10 @@ class BbasakBaseScraper(AsyncBaseScraper):
             from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
             parsed_u = urlparse(url)
             qs = parse_qs(parsed_u.query)
+            expected_bo_table = (parse_qs(urlparse(self.list_url).query).get("bo_table") or [""])[0]
+            actual_bo_table = (qs.get("bo_table") or [""])[0]
+            if expected_bo_table and actual_bo_table and actual_bo_table != expected_bo_table:
+                return None
             qs.pop("page", None)
             qs["device"] = ["pc"]
             url = urlunparse(parsed_u._replace(netloc="bbasak.com", query=urlencode(qs, doseq=True)))

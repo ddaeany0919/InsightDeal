@@ -69,7 +69,6 @@ import InAppBrowserBanner from "./components/InAppBrowserBanner";
 import DealCard from "./components/DealCard";
 import FeedbackModal from "./components/FeedbackModal";
 import TossAdBanner from "./components/TossAdBanner";
-import HomeKeywordOnboardingBanner from "./components/HomeKeywordOnboardingBanner";
 import TossKeywordMissionCard from "./components/toss/TossKeywordMissionCard";
 import TossShoppingPaybackTab from "./components/toss/TossShoppingPaybackTab";
 import TossLoginIntroModal from "./components/toss/TossLoginIntroModal";
@@ -79,7 +78,7 @@ import HeaderMoreMenu from "./components/HeaderMoreMenu";
 import FilterDrawerModal, {
   type AppliedFilterDraft,
 } from "./components/FilterDrawerModal";
-import CategoryTabSlider from "./components/CategoryTabSlider";
+import CategoryPickerBar from "./components/CategoryPickerBar";
 import SeoInternalLinksSection from "./components/SeoInternalLinksSection";
 
 interface BeforeInstallPromptEvent extends Event {
@@ -235,8 +234,6 @@ export default function Home() {
   const hydrateEpochRef = useRef<number>(0);
   const idMutationQueueRef = useRef<Map<number, Promise<void>>>(new Map());
   const [serverAlertCount, setServerAlertCount] = useState<number>(0);
-  const [registeredKeywords, setRegisteredKeywords] = useState<string[]>([]);
-  const [hasLoadedKeywords, setHasLoadedKeywords] = useState<boolean>(false);
   const [selectedDeal, setSelectedDeal] = useState<Deal | null>(null);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
@@ -757,11 +754,6 @@ export default function Home() {
           );
         } catch {}
       }
-      setRegisteredKeywords(
-        updated
-          .map((k) => String(k.keyword || "").trim())
-          .filter((k) => k.length > 0)
-      );
     }
   }, []);
 
@@ -844,11 +836,6 @@ export default function Home() {
             JSON.stringify(updated)
           );
         }
-        setRegisteredKeywords(
-          updated
-            .map((k) => String(k.keyword || "").trim())
-            .filter((k) => k.length > 0)
-        );
       }
       const inTossEnv = isTossMiniApp || isTossMiniAppEnv();
       if (inTossEnv) {
@@ -874,65 +861,6 @@ export default function Home() {
       return true;
     } catch {
       showToast("알림을 등록하지 못했어요. 잠시 후 다시 시도해 주세요");
-      return false;
-    }
-  };
-
-  const handleToggleHomePresetKeyword = async (
-    presetKeyword: string,
-    nextEnabled: boolean
-  ): Promise<boolean> => {
-    if (nextEnabled) {
-      return handleQuickSubscribeKeyword(presetKeyword);
-    }
-    const existing = registeredKeywords.find(
-      (k) => k.trim().toLowerCase() === presetKeyword.trim().toLowerCase()
-    );
-    const targetKw = existing || presetKeyword.trim();
-    if (!targetKw) return true;
-    try {
-      await ensureWebDeviceAuth();
-      const res = await authFetch((latestAuth) => ({
-        pathOrUrl: "/api/push/keywords",
-        init: {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            device_uuid: latestAuth.deviceUuid,
-            keyword: targetKw,
-          }),
-        },
-      }));
-      if (!res.ok) {
-        showToast("키워드 알림을 끄지 못했어요. 잠시 후 다시 시도해 주세요");
-        return false;
-      }
-      const nextList = registeredKeywords.filter(
-        (k) => k.trim().toLowerCase() !== targetKw.toLowerCase()
-      );
-      setRegisteredKeywords(nextList);
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem(
-            "insightdeal_web_keywords",
-            JSON.stringify(
-              nextList.map((kw, idx) => ({
-                id: String(idx + 1),
-                keyword: kw,
-                is_active: true,
-              }))
-            )
-          );
-        } catch {}
-      }
-      logTossClick("preset_keyword_toggle", {
-        keyword: presetKeyword,
-        enabled: false,
-      });
-      showToast(`'${targetKw}' 키워드 알림을 껐어요`);
-      return true;
-    } catch {
-      showToast("네트워크 오류로 키워드 알림을 변경하지 못했어요");
       return false;
     }
   };
@@ -2871,31 +2799,6 @@ export default function Home() {
           }
         } catch {}
       }
-      try {
-        const savedKeywordsRaw = localStorage.getItem("insightdeal_web_keywords");
-        if (savedKeywordsRaw) {
-          const parsed = JSON.parse(savedKeywordsRaw);
-          if (Array.isArray(parsed)) {
-            const validKeywords = Array.from(
-              new Set(
-                parsed
-                  .map((item) =>
-                    typeof item === "string"
-                      ? item.trim()
-                      : item && typeof item === "object" && typeof item.keyword === "string"
-                        ? item.keyword.trim()
-                        : ""
-                  )
-                  .filter((kw) => kw.length > 0)
-              )
-            );
-            setRegisteredKeywords(validKeywords);
-          }
-        }
-      } catch {
-      } finally {
-        setHasLoadedKeywords(true);
-      }
       const savedRecent = localStorage.getItem("insightdeal_recent_searches");
       if (savedRecent) {
         try {
@@ -3606,7 +3509,7 @@ export default function Home() {
           ) : (
             <>
               <div className="category-action-bar">
-            <CategoryTabSlider
+            <CategoryPickerBar
               categories={categories}
               selectedCategories={selectedCategories}
               onToggleCategory={handleCategoryToggle}
@@ -3981,18 +3884,6 @@ export default function Home() {
               </div>
             ) : (
               (() => {
-                const bannerInsertIdx =
-                  filteredDeals.length >= 2
-                    ? Math.min(1, filteredDeals.length - 1)
-                    : -1;
-                const leadingDeals =
-                  bannerInsertIdx >= 0
-                    ? filteredDeals.slice(0, bannerInsertIdx + 1)
-                    : filteredDeals;
-                const trailingDeals =
-                  bannerInsertIdx >= 0
-                    ? filteredDeals.slice(bannerInsertIdx + 1)
-                    : [];
                 const renderDealCard = (deal: Deal, idx: number) => (
                   <DealCard
                     key={deal.id}
@@ -4011,37 +3902,29 @@ export default function Home() {
                     onShowToast={showToast}
                   />
                 );
-                const showHomeKeywordOnboarding =
-                  !appliedSearch.trim() &&
-                  selectedCategories.length === 0 &&
-                  isMounted &&
-                  hasLoadedKeywords &&
-                  trailingDeals.length >= 4;
-                const beforeOnboardingDeals = showHomeKeywordOnboarding
-                  ? trailingDeals.slice(0, 4)
-                  : trailingDeals;
-                const afterOnboardingDeals = showHomeKeywordOnboarding
-                  ? trailingDeals.slice(4)
-                  : [];
+                if (!isTossMiniApp) {
+                  return filteredDeals.map((deal, idx) => renderDealCard(deal, idx));
+                }
+                const bannerInsertIdx =
+                  filteredDeals.length >= 2
+                    ? Math.min(1, filteredDeals.length - 1)
+                    : -1;
+                const leadingDeals =
+                  bannerInsertIdx >= 0
+                    ? filteredDeals.slice(0, bannerInsertIdx + 1)
+                    : filteredDeals;
+                const trailingDeals =
+                  bannerInsertIdx >= 0
+                    ? filteredDeals.slice(bannerInsertIdx + 1)
+                    : [];
                 return (
                   <>
                     {leadingDeals.map((deal, idx) => renderDealCard(deal, idx))}
                     {bannerInsertIdx >= 0 && (
                       <TossAdBanner key="toss-home-banner-slot" />
                     )}
-                    {beforeOnboardingDeals.map((deal, idx) =>
+                    {trailingDeals.map((deal, idx) =>
                       renderDealCard(deal, bannerInsertIdx + 1 + idx)
-                    )}
-                    {showHomeKeywordOnboarding && (
-                      <HomeKeywordOnboardingBanner
-                        key="home-keyword-onboarding-strip"
-                        activeKeywords={registeredKeywords}
-                        onToggleKeyword={handleToggleHomePresetKeyword}
-                        isTossMiniApp={isTossMiniApp}
-                      />
-                    )}
-                    {afterOnboardingDeals.map((deal, idx) =>
-                      renderDealCard(deal, bannerInsertIdx + 1 + 4 + idx)
                     )}
                   </>
                 );

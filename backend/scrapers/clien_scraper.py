@@ -1,6 +1,6 @@
 import logging
 import re
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 from bs4 import BeautifulSoup
 from backend.scrapers.base_scraper import AsyncBaseScraper
 
@@ -37,6 +37,9 @@ class ClienScraper(AsyncBaseScraper):
 
                 raw_url = title_element.get('href', '')
                 url = urljoin("https://www.clien.net", raw_url.split('?')[0])
+                parsed_path = urlparse(url).path
+                if "/service/board/" in parsed_path and "/service/board/jirum" not in parsed_path:
+                    continue
                 full_title = title_element.get_text(strip=True)
                 
                 if '종료' in full_title or '마감' in full_title or '품절' in full_title:

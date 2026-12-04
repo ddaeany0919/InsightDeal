@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import Home from "@/app/page";
 import DealCard from "@/app/components/DealCard";
@@ -1518,8 +1518,10 @@ describe("M2 Iteration 4 회귀 테스트 (Challenger 1·2 Iter3 지적 전량)"
 
     // 연속 클릭 시 첫 번째(hang) 요청은 AbortController로 즉시 취소되고 에러 문구가 뜨지 않음
     hangMode = true;
-    const tvCatBtn = screen.getByRole("button", { name: "가전/TV" });
-    const livingCatBtn = screen.getByRole("button", { name: "생활용품" });
+    fireEvent.click(screen.getByTestId("category-picker-trigger"));
+    const categoryDialog = screen.getByRole("dialog", { name: "카테고리 선택" });
+    const tvCatBtn = within(categoryDialog).getByRole("button", { name: "가전/TV" });
+    const livingCatBtn = within(categoryDialog).getByRole("button", { name: "생활용품" });
 
     fireEvent.click(tvCatBtn);
     const firstFilterReq = signals[signals.length - 1];
@@ -1545,7 +1547,7 @@ describe("M2 Iteration 4 회귀 테스트 (Challenger 1·2 Iter3 지적 전량)"
     try {
       hangMode = true;
       await act(async () => {
-        fireEvent.click(screen.getByRole("button", { name: "식품/건강" }));
+        fireEvent.click(within(categoryDialog).getByRole("button", { name: "식품/건강" }));
       });
       await act(async () => {
         await vi.advanceTimersByTimeAsync(8500);

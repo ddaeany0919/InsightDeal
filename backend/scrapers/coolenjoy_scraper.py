@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 from bs4 import BeautifulSoup
 
+from backend.core.ad_filter import AD_AUTHOR_RE as _COOLENJOY_AD_AUTHOR_RE
+from backend.core.ad_filter import is_ad_deal
 from backend.core.deal_normalizer import parse_title_price_and_shipping
 from backend.scrapers.base_scraper import AsyncBaseScraper
 
@@ -16,39 +18,11 @@ _SKIP_IMAGE_RE = re.compile(
     re.IGNORECASE,
 )
 _IMAGE_EXT_RE = re.compile(r"\.(?:jpg|jpeg|png|gif|webp|avif|svg)(?:$|\?)", re.IGNORECASE)
-_COOLENJOY_AD_AUTHOR_RE = re.compile(
-    r"(?:텔레콤|성지|맘스폰|폰성지|통신대리점)",
-    re.IGNORECASE,
-)
-_COOLENJOY_AD_TITLE_RES = (
-    re.compile(r"휴대폰\s*성지|핸드폰\s*성지|성지의\s*기준|성지\s*좌표", re.IGNORECASE),
-    re.compile(
-        r"(?:인터넷\s*\+\s*TV|인터넷\s*(?:가입|변경|바꿀\s*때)).*(?:현금|사은품|지원금|만원|@@)",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"(?:현금\s*\d+\s*만|사은품|지원금).*(?:인터넷\s*\+\s*TV|인터넷\s*(?:가입|변경))",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"(?:수도권\s*방문|매장\s*방문|내방).*(?:성지|아이폰|갤럭시|번호이동|기변|부가\s*X)",
-        re.IGNORECASE,
-    ),
-    re.compile(
-        r"(?:부가\s*X|부가서비스\s*없).*(?:아이폰|갤럭시|S2[456]|번호이동|기변)",
-        re.IGNORECASE,
-    ),
-)
 
 
 def _is_coolenjoy_ad_post(title: str, author: str = "") -> bool:
     """쿨엔조이 휴대폰 성지/인터넷+TV 현금지원 광고성 홍보글 여부를 판별합니다."""
-    if author and _COOLENJOY_AD_AUTHOR_RE.search(author):
-        return True
-    clean_title = (title or "").strip()
-    if not clean_title:
-        return False
-    return any(pat.search(clean_title) for pat in _COOLENJOY_AD_TITLE_RES)
+    return is_ad_deal(title, author)
 
 
 def _unwrap_coolenjoy_link(href: Optional[str]) -> str:

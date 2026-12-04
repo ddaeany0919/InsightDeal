@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import ThemeToggle from "@/app/components/ThemeToggle";
 import DealCard from "@/app/components/DealCard";
@@ -379,16 +379,21 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     }
     fireEvent.click(screen.getByRole("button", { name: "적용하기" }));
 
-    // 4. 카테고리 밑줄 탭 다중 선택 (가전/TV + PC/하드웨어) 및 재클릭 해제 검증
-    const tvCatBtn = screen.getByRole("button", { name: "가전/TV" });
-    const pcCatBtn = screen.getByRole("button", { name: "PC/하드웨어" });
-    const allCatBtn = screen.getByRole("button", { name: "전체" });
+    // 4. [카테고리 ▾] 피커 다중 선택 (가전/TV + PC/하드웨어) 및 재클릭 해제 검증
+    const categoryTrigger = screen.getByTestId("category-picker-trigger");
+    expect(categoryTrigger).toHaveTextContent("카테고리");
+    fireEvent.click(categoryTrigger);
+    const categoryDialog = screen.getByRole("dialog", { name: "카테고리 선택" });
+    const tvCatBtn = within(categoryDialog).getByRole("button", { name: "가전/TV" });
+    const pcCatBtn = within(categoryDialog).getByRole("button", { name: "PC/하드웨어" });
+    const allCatBtn = within(categoryDialog).getByRole("button", { name: "전체" });
 
     fireEvent.click(tvCatBtn);
     fireEvent.click(pcCatBtn);
     expect(tvCatBtn).toHaveAttribute("aria-pressed", "true");
     expect(pcCatBtn).toHaveAttribute("aria-pressed", "true");
     expect(allCatBtn).toHaveAttribute("aria-pressed", "false");
+    expect(categoryTrigger).toHaveTextContent("카테고리 · 2");
     await waitFor(() => {
       expect(
         hotDealCalls.some((u) =>
@@ -400,11 +405,13 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     fireEvent.click(tvCatBtn);
     expect(tvCatBtn).toHaveAttribute("aria-pressed", "false");
     expect(pcCatBtn).toHaveAttribute("aria-pressed", "true");
+    expect(categoryTrigger).toHaveTextContent("PC/하드웨어");
 
     fireEvent.click(pcCatBtn);
     expect(pcCatBtn).toHaveAttribute("aria-pressed", "false");
     expect(allCatBtn).toHaveAttribute("aria-pressed", "true");
-    expect(container.querySelector(".category-underline-tabs")).not.toBeNull();
+    expect(categoryTrigger).toHaveTextContent("카테고리");
+    fireEvent.click(within(categoryDialog).getByRole("button", { name: "카테고리 선택 닫기" }));
 
     // 5. 뽐뿌 필터 적용 후 중앙 검색창 팝오버 인기 검색어 클릭 시 기존 커뮤니티 필터 보존 + 결과 0건 조건 완화 버튼 검증
     fireEvent.click(screen.getByRole("button", { name: /상세 필터/ }));
@@ -643,12 +650,18 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     fireEvent.focus(searchInput);
     expect(screen.getByText("실시간 인기 검색어 TOP 10")).toBeInTheDocument();
 
-    // Tier 2-B: 카테고리 밑줄 탭 + 우측 2버튼(인기 딜만 · 상세 필터)
+    // Tier 2-B: [카테고리 ▾] + 우측 2버튼(인기 딜만 · 상세 필터) & 홈 중간 배너 미노출 검증
     const categoryBar = container.querySelector(".category-action-bar");
     expect(categoryBar).not.toBeNull();
-    expect(categoryBar?.querySelectorAll(".category-underline-tab").length).toBe(16);
+    const pickerTrigger = screen.getByTestId("category-picker-trigger");
+    expect(categoryBar?.contains(pickerTrigger)).toBe(true);
+    fireEvent.click(pickerTrigger);
+    const pickerDialog = screen.getByRole("dialog", { name: "카테고리 선택" });
+    expect(pickerDialog.querySelectorAll(".category-picker-option").length).toBe(16);
+    fireEvent.click(within(pickerDialog).getByRole("button", { name: "카테고리 선택 닫기" }));
     expect(screen.getByRole("button", { name: "인기 딜만" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /상세 필터/ })).toBeInTheDocument();
+    expect(screen.queryByLabelText("인기 키워드 빠른 알림 설정")).not.toBeInTheDocument();
 
     // Tier 3: .feed-header-bar가 .category-action-bar 뒤, .deal-list 직상단에 위치
     const feedHeader = container.querySelector(".feed-header-bar");
