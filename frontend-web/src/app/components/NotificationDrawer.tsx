@@ -827,7 +827,7 @@ export default function NotificationDrawer({
           />
         </div>
 
-        {!isTossMiniApp && (
+        {process.env.NEXT_PUBLIC_TOSS_MINIAPP !== "true" && !isTossMiniApp && (
           <a
             href="https://t.me/eolmande_hotdeal"
             target="_blank"

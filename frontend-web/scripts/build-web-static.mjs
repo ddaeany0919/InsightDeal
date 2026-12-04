@@ -61,6 +61,13 @@ if (!fs.existsSync(indexHtmlPath)) {
   throw new Error(`정적 빌드 실패: ${indexHtmlPath}가 생성되지 않았습니다.`);
 }
 
+const staticSitemapPath = path.join(outDir, "sitemap.xml");
+if (fs.existsSync(staticSitemapPath)) {
+  throw new Error(
+    "정적 웹 빌드 충돌 감지: out/sitemap.xml이 존재하면 Cloudflare Pages Functions(/sitemap.xml)가 우회됩니다. src/app/sitemap.ts가 제거되었는지 확인하세요."
+  );
+}
+
 const indexHtml = fs.readFileSync(indexHtmlPath, "utf8");
 if (!indexHtml.includes("brand-logo.png")) {
   throw new Error(

@@ -16,7 +16,7 @@ const WEBSITE_JSON_LD = {
   inLanguage: "ko-KR",
   potentialAction: {
     "@type": "SearchAction",
-    target: "https://eolmande.pages.dev/?keyword={search_term_string}",
+    target: "https://eolmande.pages.dev/hot/{search_term_string}",
     "query-input": "required name=search_term_string",
   },
 };
@@ -100,6 +100,12 @@ export default function RootLayout({
   return (
     <html lang="ko" suppressHydrationWarning>
       <head>
+        <link
+          rel="alternate"
+          type="application/rss+xml"
+          title="얼만데 실시간 핫딜 RSS"
+          href="https://eolmande.pages.dev/rss.xml"
+        />
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
         <script
           type="application/ld+json"

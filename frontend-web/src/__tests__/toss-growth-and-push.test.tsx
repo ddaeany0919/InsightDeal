@@ -659,10 +659,16 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       expect(screen.getByRole("button", { name: /인기 딜만 받기/ })).toHaveTextContent(
         "🔥 인기 딜만 받기"
       );
-      expect(screen.getByTestId("telegram-channel-cta")).toBeInTheDocument();
+      expect(screen.queryByTestId("telegram-channel-cta")).toBeNull();
       expect(screen.queryByText("토스 앱 알림")).toBeNull();
       expect(screen.queryByTestId("toss-app-notification-card")).toBeNull();
       settingsView.unmount();
+
+      vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "false");
+      const webSettingsView = render(<NotificationSettingsPage />);
+      expect(await screen.findByTestId("telegram-channel-cta")).toBeInTheDocument();
+      webSettingsView.unmount();
+      vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
 
       const homeView = render(<Home />);
       await waitFor(() => {

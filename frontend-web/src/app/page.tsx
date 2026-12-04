@@ -80,6 +80,7 @@ import FilterDrawerModal, {
   type AppliedFilterDraft,
 } from "./components/FilterDrawerModal";
 import CategoryTabSlider from "./components/CategoryTabSlider";
+import SeoInternalLinksSection from "./components/SeoInternalLinksSection";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -4132,6 +4133,10 @@ export default function Home() {
           >
             <ArrowUp size={18} aria-hidden="true" />
           </button>
+        )}
+
+        {process.env.NEXT_PUBLIC_TOSS_MINIAPP !== "true" && !isTossMiniApp && (
+          <SeoInternalLinksSection />
         )}
 
         <footer className="footer">

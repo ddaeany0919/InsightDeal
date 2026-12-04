@@ -2378,7 +2378,7 @@ export default function NotificationSettingsPage() {
             )}
           </section>
 
-          {!isTossMiniApp && (
+          {process.env.NEXT_PUBLIC_TOSS_MINIAPP !== "true" && !isTossMiniApp && (
             <section
               className="glass-panel"
               data-testid="telegram-channel-cta"
