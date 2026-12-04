@@ -727,16 +727,6 @@ fun HomeScreen(
             }
         }
     }
-    var hideKeywordBanner by remember {
-        mutableStateOf(
-            runCatching {
-                com.ddaeany0919.insightdeal.core.security.EncryptedPrefsManager
-                    .getEncryptedPrefs(context)
-                    .getBoolean("hide_home_kw_banner", false)
-            }.getOrDefault(false)
-        )
-    }
-
     val pullRefreshState = androidx.compose.material3.pulltorefresh.rememberPullToRefreshState()
 
     LaunchedEffect(pullRefreshState.isRefreshing) {
@@ -1972,7 +1962,7 @@ fun HomeScreen(
                         }
                     }
 
-                    if (!hasActiveFilter && (topPicks.isNotEmpty() || !hideKeywordBanner)) {
+                    if (!hasActiveFilter && topPicks.isNotEmpty()) {
                         item(
                             key = "today_picks_section",
                             span = { GridItemSpan(maxLineSpan) },
@@ -1991,9 +1981,7 @@ fun HomeScreen(
                             ) {
                                 if (topPicks.isNotEmpty()) {
                                     Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = if (!hideKeywordBanner) 8.dp else 0.dp)
+                                        modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
                                             text = "오늘의 핫딜",
@@ -2250,89 +2238,6 @@ fun HomeScreen(
                                                         }
                                                     }
                                                 }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                if (!hideKeywordBanner) {
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .bounceClick { navController.navigate("keyword_alarm") }
-                                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                                        shape = RoundedCornerShape(12.dp),
-                                        border = BorderStroke(
-                                            1.dp,
-                                            if (isDark) Color(0xFF2B333E) else Color(0xFFE5E8EB)
-                                        ),
-                                        colors = CardDefaults.cardColors(
-                                            containerColor = MaterialTheme.colorScheme.surface
-                                        )
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(26.dp)
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.NotificationsActive,
-                                                    contentDescription = "알림",
-                                                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                                    modifier = Modifier.size(15.dp)
-                                                )
-                                            }
-                                            Spacer(modifier = Modifier.width(10.dp))
-                                            Text(
-                                                text = "원하는 상품 키워드를 등록하면\n바로 알려드려요",
-                                                fontWeight = FontWeight.SemiBold,
-                                                fontSize = 13.sp,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Text(
-                                                text = "등록하기",
-                                                fontSize = 12.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowRight,
-                                                contentDescription = "이동",
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                            Box(
-                                                modifier = Modifier
-                                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                                    .clickable {
-                                                        hideKeywordBanner = true
-                                                        runCatching {
-                                                            com.ddaeany0919.insightdeal.core.security.EncryptedPrefsManager
-                                                                .getEncryptedPrefs(context)
-                                                                .edit()
-                                                                .putBoolean("hide_home_kw_banner", true)
-                                                                .apply()
-                                                        }
-                                                    },
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Close,
-                                                    contentDescription = "배너 닫기",
-                                                    tint = LocalInsightDealColors.current.textMuted,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
                                             }
                                         }
                                     }

@@ -62,6 +62,10 @@ class InsightDealResponsiveA11yUnitTest {
             "기존 가로 스크롤 카테고리 하단 슬라이더(showCategorySlider)가 남아 있으면 안 됩니다.",
             homeSrc.contains("showCategorySlider")
         )
+        assertFalse(
+            "웹·토스·앱 UX 통일을 위해 홈 피드 내 키워드 알림 유도 배너가 제거되어야 합니다.",
+            homeSrc.contains("원하는 상품 키워드를 등록하면") || homeSrc.contains("hide_home_kw_banner")
+        )
 
         // 2) DealCardComposable: 썸네일 하트 & 우상단 MoreVert 48.dp 터치타겟 + 고배율 가격 2줄 허용
         val dealCardSection = homeSrc.substringAfter("fun DealCardComposable(")
