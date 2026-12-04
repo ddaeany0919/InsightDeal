@@ -24,84 +24,88 @@ const INLINE_SHARE_SCRIPT = `(function(){document.addEventListener("click",funct
 
 const BASE_CSS = `
 :root{--bg:#f2f4f6;--card:#ffffff;--subtle:#f9fafb;--text:#191f28;--sub:#4e5968;--muted:#6b7684;--border:#e5e8eb;--accent:#006b47;--accent-bg:rgba(0,184,122,.12);--blue:#1b64da;--blue-bg:#edf4ff;--btn-blue:#1b64da;--btn-accent:#006b47;--orange:#c2410c;--orange-bg:#fff7ed;--danger:#c81e1e;--danger-bg:#fef2f2}
-@media(prefers-color-scheme:dark){:root{--bg:#101318;--card:#181c23;--subtle:#1f242d;--text:#f2f4f6;--sub:#b0b8c1;--muted:#8b95a1;--border:#2c333f;--accent:#34d399;--accent-bg:rgba(52,211,153,.14);--blue:#60a5fa;--blue-bg:rgba(96,165,250,.14);--btn-blue:#1d4ed8;--btn-accent:#047857;--orange:#fb923c;--orange-bg:rgba(251,146,60,.14);--danger:#f87171;--danger-bg:rgba(248,113,113,.14)}}
+@media(prefers-contrast:more){:root{--sub:#111827;--muted:#374151;--border:#9ca3af}}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0e14;--card:#141821;--subtle:#1b202b;--text:#f2f4f6;--sub:#b8c0cc;--muted:#949ea9;--border:#2c333f;--accent:#34d399;--accent-bg:rgba(52,211,153,.14);--blue:#60a5fa;--blue-bg:rgba(96,165,250,.14);--btn-blue:#1d4ed8;--btn-accent:#047857;--orange:#fb923c;--orange-bg:rgba(251,146,60,.14);--danger:#f87171;--danger-bg:rgba(248,113,113,.14)}}
+@media(prefers-color-scheme:dark) and (prefers-contrast:more){:root{--bg:#000000;--card:#0c0f14;--subtle:#161b24;--sub:#e5e7eb;--muted:#cbd5e1;--border:#4b5563}}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;line-height:1.5;-webkit-font-smoothing:antialiased}
 a{color:inherit;text-decoration:none}
-.ribbon-wrap{height:44px;max-height:44px;background:var(--card);border-bottom:1px solid var(--border);overflow:hidden}
-.ribbon-inner{max-width:1040px;margin:0 auto;height:44px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:6px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
+.ribbon-wrap{min-height:44px;background:var(--card);border-bottom:1px solid var(--border);overflow:hidden}
+.ribbon-inner{max-width:1040px;margin:0 auto;min-height:44px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:6px;overflow-x:auto;scrollbar-width:none;white-space:nowrap}
 .ribbon-inner::-webkit-scrollbar{display:none}
-.ribbon-link{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:12px;font-weight:600;color:var(--sub);flex-shrink:0}
+.ribbon-link{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:.75rem;font-weight:600;color:var(--sub);flex-shrink:0}
 .ribbon-link strong{color:var(--blue)}
 .topbar{background:var(--card);border-bottom:1px solid var(--border)}
 .topbar-inner{max-width:1040px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap}
-.brand{font-size:18px;font-weight:800;letter-spacing:-.02em;color:var(--accent);min-height:44px;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
+.brand{font-size:1.125rem;font-weight:800;letter-spacing:-.02em;color:var(--accent);min-height:44px;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
 .nav-links{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;min-width:0;max-width:100%}
 .nav-links::-webkit-scrollbar{display:none}
-.nav-pill{min-height:44px;padding:0 12px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:13px;font-weight:600;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
+.nav-pill{min-height:44px;padding:0 12px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:.8125rem;font-weight:600;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
 .container{max-width:1040px;margin:0 auto;padding:16px}
-.breadcrumb{font-size:13px;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.breadcrumb{font-size:.8125rem;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .breadcrumb a:hover{text-decoration:underline}
 .hero{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:14px}
 .hero-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
-h1{margin:0 0 6px;font-size:22px;line-height:1.3;letter-spacing:-.02em}
-.hero-sub{margin:0;font-size:14px;color:var(--sub)}
-.meta-row{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+h1{margin:0 0 6px;font-size:1.375rem;line-height:1.3;letter-spacing:-.02em;overflow-wrap:anywhere}
+.hero-sub{margin:0;font-size:.875rem;color:var(--sub)}
+.meta-row{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:.75rem;color:var(--muted)}
 .share-box{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
-.share-btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);color:var(--text);font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
-.share-status{font-size:12px;color:var(--accent);font-weight:600}
+.share-btn{min-height:44px;padding:0 14px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);color:var(--text);font-size:.8125rem;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.share-status{font-size:.75rem;color:var(--accent);font-weight:600}
 .summary-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
-.summary-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px}
-.summary-label{font-size:12px;color:var(--muted);margin-bottom:4px}
-.summary-val{font-size:16px;font-weight:700;word-break:keep-all}
-.notice-banner{background:var(--danger-bg);border:1px solid var(--border);color:var(--danger);border-radius:14px;padding:14px 16px;margin-bottom:14px;font-size:14px;font-weight:600}
+.summary-card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px 14px;min-width:0}
+.summary-label{font-size:.75rem;color:var(--muted);margin-bottom:4px}
+.summary-val{font-size:1rem;font-weight:700;overflow-wrap:anywhere;word-break:break-word}
+.notice-banner{background:var(--danger-bg);border:1px solid var(--border);color:var(--danger);border-radius:14px;padding:14px 16px;margin-bottom:14px;font-size:.875rem;font-weight:600}
 .cta-card{background:var(--blue-bg);border:1px solid var(--border);border-radius:16px;padding:16px;margin:14px 0;display:flex;flex-direction:column;gap:10px}
-.cta-title{margin:0;font-size:16px;font-weight:700;color:var(--text)}
-.cta-desc{margin:0;font-size:13px;color:var(--sub)}
+.cta-title{margin:0;font-size:1rem;font-weight:700;color:var(--text)}
+.cta-desc{margin:0;font-size:.8125rem;color:var(--sub)}
 .cta-actions{display:flex;flex-direction:column;gap:8px}
 .cta-actions .btn-primary{width:100%}
-.cta-note{margin:0;font-size:12px;color:var(--sub);line-height:1.45}
-.btn-primary{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-blue);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
-.btn-secondary{min-height:44px;padding:0 14px;border-radius:10px;background:var(--card);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
-.btn-accent{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.cta-note{margin:0;font-size:.75rem;color:var(--sub);line-height:1.45}
+.btn-primary{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-blue);color:#fff;font-size:.875rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.btn-secondary{min-height:44px;padding:0 14px;border-radius:10px;background:var(--card);border:1px solid var(--border);color:var(--text);font-size:.8125rem;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.btn-accent{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:.875rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .deal-list{display:flex;flex-direction:column;gap:12px}
 .deal-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}
 .deal-top{display:flex;gap:12px;align-items:flex-start;min-width:0}
 .deal-thumb{width:84px;height:84px;border-radius:12px;object-fit:cover;background:var(--subtle);border:1px solid var(--border);flex-shrink:0;aspect-ratio:1/1}
 .deal-body{flex:1;min-width:0}
+.detail-hero .deal-body{width:100%;min-width:0}
 .deal-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--subtle);color:var(--sub);border:1px solid var(--border)}
+.badge{font-size:.75rem;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--subtle);color:var(--sub);border:1px solid var(--border)}
 .badge-closed{background:var(--danger-bg);color:var(--danger)}
 .badge-free{background:var(--accent-bg);color:var(--accent)}
-.deal-title{margin:0 0 6px;font-size:16px;font-weight:700;line-height:1.35;word-break:break-word}
+.deal-title{margin:0 0 6px;font-size:1rem;font-weight:700;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;word-break:break-word}
 .deal-title a:hover{text-decoration:underline}
 .deal-price-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
-.deal-price{font-size:18px;font-weight:800;color:var(--orange)}
-.deal-ship{font-size:12px;color:var(--sub);font-weight:600}
-.deal-meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+.deal-price{font-size:1.125rem;font-weight:800;color:var(--orange)}
+.deal-ship{font-size:.75rem;color:var(--sub);font-weight:600}
+.deal-meta{font-size:.75rem;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
 .detail-hero .deal-meta{margin-bottom:12px}
 .deal-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
 .deal-actions--single{grid-template-columns:minmax(0,1fr)}
-.deal-link{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
-.deal-link-buy{min-height:44px;padding:0 14px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.deal-actions > :last-child:nth-child(odd){grid-column:1 / -1}
+.deal-link{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);font-size:.8125rem;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.deal-link-buy{min-height:44px;padding:0 14px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:.8125rem;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .deal-actions .deal-link,.deal-actions .deal-link-buy{width:100%;text-align:center;white-space:nowrap;padding:0 10px}
 .deal-actions .share-box{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}
 .deal-actions .share-btn{width:100%;justify-content:center;padding:0 10px;white-space:nowrap}
 .share-status:empty{display:none}
 .section-box{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-top:16px}
-.section-title{margin:0 0 12px;font-size:17px;font-weight:700}
+.section-title{margin:0 0 12px;font-size:1.0625rem;font-weight:700}
 .chip-grid{display:flex;flex-wrap:wrap;gap:8px}
-.chip{min-height:44px;padding:0 14px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:13px;font-weight:600;display:inline-flex;align-items:center}
+.chip{min-height:44px;padding:0 14px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:.8125rem;font-weight:600;display:inline-flex;align-items:center}
 .chip:hover{border-color:var(--accent);color:var(--accent)}
 .faq-item{border-top:1px solid var(--border);padding:12px 0}
 .faq-item:first-of-type{border-top:none;padding-top:0}
-.faq-q{margin:0 0 4px;font-size:15px;font-weight:700}
-.faq-a{margin:0;font-size:14px;color:var(--sub)}
+.faq-q{margin:0 0 4px;font-size:.9375rem;font-weight:700}
+.faq-a{margin:0;font-size:.875rem;color:var(--sub)}
 .detail-hero{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-bottom:14px;display:flex;gap:18px;align-items:flex-start}
 .detail-img{width:144px;height:144px;border-radius:14px;object-fit:cover;background:var(--subtle);border:1px solid var(--border);flex-shrink:0;aspect-ratio:1/1}
-.ai-list{margin:10px 0 0;padding-left:18px;font-size:14px;color:var(--sub)}
-.content-pre{white-space:pre-line;font-size:14px;color:var(--sub);margin:0;word-break:break-word}
-.footer{max-width:1040px;margin:20px auto 32px;padding:0 16px;font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
+.ai-list{margin:10px 0 0;padding-left:18px;font-size:.875rem;color:var(--sub)}
+.content-pre{white-space:pre-line;font-size:.875rem;color:var(--sub);margin:0;word-break:break-word}
+.footer{max-width:1040px;margin:20px auto 32px;padding:0 16px;font-size:.75rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center}
 .footer a{min-height:44px;display:inline-flex;align-items:center;padding:0 4px}
 @media(max-width:768px){
   .summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -111,16 +115,17 @@ h1{margin:0 0 6px;font-size:22px;line-height:1.3;letter-spacing:-.02em}
 @media(max-width:480px){
   .ribbon-inner{justify-content:flex-start}
   .topbar-inner{padding:8px 12px;gap:8px}
-  .brand{font-size:17px}
-  .nav-pill{padding:0 10px;font-size:12px}
+  .brand{font-size:1.0625rem}
+  .nav-links{padding-right:16px;-webkit-mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent);mask-image:linear-gradient(to right,#000 calc(100% - 16px),transparent)}
+  .nav-pill{padding:0 10px;font-size:.75rem}
 }
 @media(max-width:420px){
   .container{padding:12px}
-  h1{font-size:19px}
+  h1{font-size:1.1875rem}
   .deal-card{gap:10px;padding:12px}
   .deal-top{gap:10px}
   .deal-thumb{width:76px;height:76px}
-  .deal-actions .deal-link,.deal-actions .deal-link-buy,.deal-actions .share-btn{font-size:12px;padding:0 8px}
+  .deal-actions .deal-link,.deal-actions .deal-link-buy,.deal-actions .share-btn{font-size:.75rem;padding:0 8px}
 }
 `;
 
@@ -179,7 +184,7 @@ function renderInlineConversionCard({
   <p class="cta-desc">14개 커뮤니티 실시간 핫딜 중 원하는 조건의 상품만 골라 웹으로 바로 받아보세요.</p>
   <div class="cta-actions">
     <a class="btn-primary" href="${escapeHtml(notifHref)}">웹 무료 키워드 알림 설정</a>
-    <p class="cta-note">토스 앱에서도 '얼만데'를 검색해 바로 이용할 수 있어요.</p>
+    <p class="cta-note">브라우저 알림 허용만 켜두면 새 핫딜 등록 시 바로 받아볼 수 있어요.</p>
   </div>
 </aside>`;
 }
@@ -386,8 +391,8 @@ function buildCollectionFaqs(topicName, isCategory = false) {
     {
       question: `${topicName} 특가 알림을 무료로 받을 수 있나요?`,
       answer: isCategory
-        ? `웹 키워드 알림 설정 페이지나 토스 앱 내 얼만데 미니앱에서 원하는 상품 키워드를 등록하면 새 핫딜 등록 시 바로 알림을 받을 수 있습니다.`
-        : `상단 또는 인라인 알림 설정 링크에서 '${topicName}' 키워드를 등록하면 웹 푸시 또는 토스 앱 알림으로 새 특가를 무료로 받아볼 수 있습니다.`,
+        ? `웹 무료 키워드 알림 설정 페이지에서 원하는 상품 키워드를 등록하면 새 핫딜 등록 시 바로 알림을 받을 수 있습니다.`
+        : `상단 또는 인라인 알림 설정 링크에서 '${topicName}' 키워드를 등록하면 무료 웹 푸시 알림으로 새 특가를 바로 받아볼 수 있습니다.`,
     },
     {
       question: `품절되거나 종료된 핫딜은 어떻게 구분하나요?`,
@@ -951,7 +956,7 @@ export function renderDealDetailPage({
   <h1>요청하신 핫딜 정보를 일시적으로 불러오지 못했어요</h1>
   <p class="hero-sub">잠시 후 다시 시도하시거나 아래 실시간 키워드·카테고리 허브에서 최신 핫딜을 확인해 주세요.</p>
   <div class="cta-actions" style="margin-top:12px">
-    <a class="btn-accent" href="/?dealId=${escapeHtml(dealId)}">앱에서 딜 열기</a>
+    <a class="btn-accent" href="/?dealId=${escapeHtml(dealId)}">실시간 피드에서 보기</a>
     <a class="btn-secondary" href="/hot">인기 키워드 보기</a>
     <a class="btn-secondary" href="/category">카테고리 보기</a>
   </div>
@@ -1010,7 +1015,7 @@ ${renderRelatedCluster({})}`;
     },
     {
       question: "가격 추이와 커뮤니티 댓글은 어디서 볼 수 있나요?",
-      answer: `'앱에서 가격 추이 보기' 버튼을 누르면 얼만데 피드에서 동일 상품의 역대 가격 변화와 상세 정보를 확인할 수 있습니다.`,
+      answer: `'가격 추이 보기' 버튼을 누르면 얼만데 실시간 피드에서 동일 상품의 역대 가격 변화와 상세 정보를 확인할 수 있습니다.`,
     },
     {
       question: "품절 또는 종료된 딜인지 어떻게 확인하나요?",

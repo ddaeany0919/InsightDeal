@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import SeoInternalLinksSection from "@/app/components/SeoInternalLinksSection";
 import { isTossMiniAppEnv } from "@/app/lib/tossBridge";
 import { CATEGORIES, EVERGREEN_KEYWORDS } from "../../edge-seo/catalog.js";
+import { computeDbPriceSummary } from "../../edge-seo/utils.js";
 import { onRequestGet as onHotGet } from "../../functions/hot/[[path]].js";
 import { onRequestGet as onCategoryGet } from "../../functions/category/[[path]].js";
 import { onRequestGet as onDealGet } from "../../functions/deal/[[path]].js";
@@ -152,12 +153,17 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(html).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
       expect(html).toContain("flex-wrap:nowrap");
       expect(html).toContain("웹 무료 키워드 알림 설정");
-      expect(html).toContain("토스 앱에서도 '얼만데'를 검색해");
+      expect(html).toContain("브라우저 알림 허용만 켜두면 새 핫딜 등록 시 바로 받아볼 수 있어요.");
+      expect(html).toContain(".deal-actions > :last-child:nth-child(odd){grid-column:1 / -1}");
+      expect(html).toContain(".detail-hero .deal-body{width:100%;min-width:0}");
+      expect(html).toContain("overflow-wrap:anywhere");
       expect(html).toContain("가격 추이 보기");
       expect(html).toContain("구매처 이동");
       expect(html).not.toContain(">상세 요약</a>");
       expect(html).not.toContain("play.google.com");
       expect(html).not.toContain("intoss://");
+      expect(html).not.toContain("토스 앱");
+      expect(html).not.toContain("앱에서");
 
       const scripts = extractJsonLdScripts(html);
       expect(scripts.length).toBe(1);
@@ -387,6 +393,9 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(activeHtml).toContain('rel="nofollow sponsored noopener noreferrer"');
       expect(activeHtml).not.toContain("play.google.com");
       expect(activeHtml).not.toContain("intoss://");
+      expect(activeHtml).not.toContain("토스 앱");
+      expect(activeHtml).not.toContain("앱에서");
+      expect(activeHtml).toContain("'가격 추이 보기' 버튼을 누르면");
 
       vi.stubGlobal(
         "fetch",
@@ -405,6 +414,18 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(closedHtml).toContain('<meta name="robots" content="noindex, follow" />');
       expect(closedHtml).toContain("https://schema.org/OutOfStock");
       expect(closedHtml).not.toMatch(/http-equiv=["']refresh["']/i);
+      expect(closedHtml).not.toContain("토스 앱");
+      expect(closedHtml).not.toContain("앱에서");
+    });
+
+    it("computeDbPriceSummary는 KRW가 없을 때 대표 외화(USD 등) 최저가/평균가를 집계한다", () => {
+      const usdSummary = computeDbPriceSummary([
+        makeDeal({ id: 1, price: 14900, currency: "USD" }),
+        makeDeal({ id: 2, price: 19900, currency: "USD" }),
+      ]);
+      expect(usdSummary.minPriceKrw).toBeNull();
+      expect(usdSummary.minPriceText).toBe("$149");
+      expect(usdSummary.avgPriceText).toBe("$174");
     });
   });
 

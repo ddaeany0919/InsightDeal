@@ -453,6 +453,31 @@ export function filterNonFallbackDeals(deals) {
   );
 }
 
+const FOREIGN_CURRENCY_SYMBOLS = {
+  USD: "$",
+  EUR: "€",
+  GBP: "£",
+  CNY: "¥",
+  JPY: "¥",
+};
+const FOREIGN_CURRENCY_PRIORITY = ["USD", "JPY", "EUR", "GBP", "CNY"];
+
+function normalizeForeignUnitAmount(rawPrice, currency) {
+  const num = Number(rawPrice);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  if (currency === "JPY") return Math.round(num);
+  const rawStr = String(rawPrice).trim();
+  return rawStr.includes(".") ? num : num / 100;
+}
+
+function formatForeignSummaryAmount(amount, currency) {
+  const sym = FOREIGN_CURRENCY_SYMBOLS[currency] || `${currency} `;
+  if (currency === "JPY") {
+    return `${sym}${Math.round(amount).toLocaleString("en-US")}`;
+  }
+  return `${sym}${amount.toFixed(2).replace(/\.00$/, "")}`;
+}
+
 /**
  * 자체 DB 수집 딜 기반 가격·쇼핑몰 요약 산출 (외부 가격비교 API 배제)
  * @param {any[]} deals
@@ -462,24 +487,57 @@ export function computeDbPriceSummary(deals) {
   const activeDeals = list.filter((d) => !d.is_closed);
   const priceSource = activeDeals.length > 0 ? activeDeals : list;
 
-  const krwPrices = priceSource
-    .map((d) => {
-      const curr = String(d.currency || "KRW")
-        .trim()
-        .toUpperCase();
-      const p = Number(d.price);
-      if (curr === "KRW" && Number.isFinite(p) && p > 0) {
-        return Math.round(p);
+  const krwPrices = [];
+  /** @type {Map<string, number[]>} */
+  const foreignByCurrency = new Map();
+
+  for (const d of priceSource) {
+    const curr = String(d.currency || "KRW")
+      .trim()
+      .toUpperCase();
+    const p = Number(d.price);
+    if (!Number.isFinite(p) || p <= 0) continue;
+    if (curr === "KRW") {
+      krwPrices.push(Math.round(p));
+    } else if (FOREIGN_CURRENCY_SYMBOLS[curr]) {
+      const unitAmt = normalizeForeignUnitAmount(d.price, curr);
+      if (unitAmt !== null && unitAmt > 0) {
+        const arr = foreignByCurrency.get(curr) || [];
+        arr.push(unitAmt);
+        foreignByCurrency.set(curr, arr);
       }
-      return null;
-    })
-    .filter((p) => p !== null);
+    }
+  }
 
   const minPriceKrw = krwPrices.length > 0 ? Math.min(...krwPrices) : null;
   const avgPriceKrw =
     krwPrices.length > 0
       ? Math.round(krwPrices.reduce((a, b) => a + b, 0) / krwPrices.length)
       : null;
+
+  let minPriceText =
+    minPriceKrw !== null
+      ? `${minPriceKrw.toLocaleString("en-US")}원`
+      : list.some((d) => d.is_free)
+        ? "0원 (무료)"
+        : "집계 중";
+  let avgPriceText =
+    avgPriceKrw !== null
+      ? `${avgPriceKrw.toLocaleString("en-US")}원`
+      : "집계 중";
+
+  if (minPriceKrw === null && foreignByCurrency.size > 0) {
+    const [domCurr, domPrices] = [...foreignByCurrency.entries()].sort((a, b) => {
+      if (b[1].length !== a[1].length) return b[1].length - a[1].length;
+      const ai = FOREIGN_CURRENCY_PRIORITY.indexOf(a[0]);
+      const bi = FOREIGN_CURRENCY_PRIORITY.indexOf(b[0]);
+      return (ai === -1 ? 99 : ai) - (bi === -1 ? 99 : bi);
+    })[0];
+    const minForeign = Math.min(...domPrices);
+    const avgForeign = domPrices.reduce((a, b) => a + b, 0) / domPrices.length;
+    minPriceText = formatForeignSummaryAmount(minForeign, domCurr);
+    avgPriceText = formatForeignSummaryAmount(avgForeign, domCurr);
+  }
 
   const freeShippingCount = list.filter((d) =>
     isFreeShippingFee(d.shipping_fee)
@@ -527,16 +585,8 @@ export function computeDbPriceSummary(deals) {
     activeCount: activeDeals.length,
     minPriceKrw,
     avgPriceKrw,
-    minPriceText:
-      minPriceKrw !== null
-        ? `${minPriceKrw.toLocaleString("en-US")}원`
-        : list.some((d) => d.is_free)
-          ? "0원 (무료)"
-          : "집계 중",
-    avgPriceText:
-      avgPriceKrw !== null
-        ? `${avgPriceKrw.toLocaleString("en-US")}원`
-        : "집계 중",
+    minPriceText,
+    avgPriceText,
     freeShippingRatio,
     topShops,
     topSites,

@@ -1730,7 +1730,7 @@ export default function DealDetailModal({
                       background: "var(--danger-bg)",
                       color: "var(--danger-text)",
                       border: "1px solid var(--danger-border)",
-                      fontSize: "0.62rem",
+                      fontSize: "0.75rem",
                       fontWeight: 800,
                       padding: "1px 5px",
                       borderRadius: "4px",
@@ -1750,7 +1750,7 @@ export default function DealDetailModal({
                         right: "3px",
                         background: "rgba(15, 23, 42, 0.75)",
                         color: "#fff",
-                        fontSize: "0.62rem",
+                        fontSize: "0.75rem",
                         fontWeight: 800,
                         padding: "1px 5px",
                         borderRadius: "4px",
@@ -2897,7 +2897,7 @@ export default function DealDetailModal({
                             {isSelected && (
                               <span
                                 style={{
-                                  fontSize: "0.68rem",
+                                  fontSize: "0.75rem",
                                   fontWeight: 800,
                                   color: "var(--accent)",
                                   background: "rgba(var(--accent-rgb), 0.12)",

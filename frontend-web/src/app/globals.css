@@ -2699,14 +2699,14 @@ mark.search-highlight {
 .deal-meta {
   display: flex;
   align-items: center;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   overflow: visible;
-  white-space: nowrap;
+  white-space: normal;
   min-width: 0;
   gap: 4px;
-  height: 18px;
-  min-height: 18px;
-  line-height: 18px;
+  height: auto;
+  min-height: 1.125rem;
+  line-height: 1.35;
   font-size: 0.75rem;
   color: var(--text-sub);
   font-weight: 600;
@@ -2895,6 +2895,7 @@ mark.search-highlight {
   min-height: calc(1.38em * 2);
   max-height: calc(1.38em * 2);
   word-break: keep-all;
+  overflow-wrap: anywhere;
   transition: color 0.16s ease;
 }
 
@@ -2903,13 +2904,13 @@ mark.search-highlight {
   align-items: center;
   justify-content: flex-start;
   width: 100%;
-  height: 26px;
-  min-height: 26px;
+  height: auto;
+  min-height: 1.625rem;
   margin-top: 0;
   padding-top: 0;
   border-top: none;
-  flex-wrap: nowrap;
-  overflow: hidden;
+  flex-wrap: wrap;
+  overflow: visible;
   gap: 6px;
 }
 
@@ -2929,7 +2930,7 @@ mark.search-highlight {
   color: var(--text-main);
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
-  line-height: 26px;
+  line-height: 1.3;
   white-space: nowrap;
   flex-shrink: 0;
   max-width: 100%;
@@ -2949,14 +2950,14 @@ mark.search-highlight {
 }
 
 .deal-card-bottom-row {
-  height: 22px;
-  min-height: 22px;
+  height: auto;
+  min-height: 1.375rem;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   overflow: visible;
-  white-space: nowrap;
+  white-space: normal;
   min-width: 0;
   gap: 6px;
 }
@@ -3274,9 +3275,9 @@ mark.search-highlight {
   }
 
   .deal-card:not(.deal-card--compact) .deal-meta {
-    height: 16px;
-    min-height: 16px;
-    line-height: 16px;
+    height: auto;
+    min-height: 1rem;
+    line-height: 1.35;
     font-size: 0.72rem;
   }
 
@@ -3288,11 +3289,12 @@ mark.search-highlight {
     line-height: 1.35;
     -webkit-line-clamp: 2;
     word-break: keep-all;
+    overflow-wrap: anywhere;
   }
 
   .deal-card:not(.deal-card--compact) .price-section {
-    height: 22px;
-    min-height: 22px;
+    height: auto;
+    min-height: 1.375rem;
     padding-top: 0;
     border-top: none;
     margin-top: 0;
@@ -3300,12 +3302,12 @@ mark.search-highlight {
 
   .deal-card:not(.deal-card--compact) .deal-price {
     font-size: 1.04rem;
-    line-height: 22px;
+    line-height: 1.3;
   }
 
   .deal-card:not(.deal-card--compact) .deal-card-bottom-row {
-    height: 20px;
-    min-height: 20px;
+    height: auto;
+    min-height: 1.25rem;
   }
 
   .deal-skeleton-card .skeleton-price-row {
@@ -4574,6 +4576,23 @@ mark.search-highlight {
     bottom: calc(18px + env(safe-area-inset-bottom, 0px));
     width: 44px;
     height: 44px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .deal-modal-panel {
+    max-height: 96dvh;
+    gap: 10px;
+  }
+
+  .deal-modal-header-sticky {
+    position: static;
+    padding: 8px 0 10px 0;
+  }
+
+  .deal-modal-footer {
+    position: static;
+    padding: 10px 0 calc(10px + env(safe-area-inset-bottom, 0px)) 0;
   }
 }
 
