@@ -3559,6 +3559,7 @@ private fun HomeCategoryBottomSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(max = 360.dp)
                     .verticalScroll(rememberScrollState())
             ) {
