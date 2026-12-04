@@ -11,6 +11,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -1039,9 +1041,11 @@ fun DealDetailScreen(
                                     text = ctaLabel,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = if (isLargeDetailFont) 13.sp else 15.sp,
+                                    lineHeight = if (isLargeDetailFont) 16.sp else 18.sp,
                                     color = MaterialTheme.colorScheme.onPrimary,
-                                    maxLines = 1,
-                                    softWrap = false,
+                                    maxLines = if (isLargeDetailFont) 2 else 1,
+                                    softWrap = isLargeDetailFont,
+                                    textAlign = TextAlign.Center,
                                     overflow = TextOverflow.Ellipsis,
                                     letterSpacing = (-0.2).sp
                                 )
@@ -1975,7 +1979,7 @@ private fun DealCommentsAccordionContent(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PriceAlertRegistrationButton(
     currentPrice: Int,
@@ -2090,7 +2094,11 @@ private fun PriceAlertRegistrationButton(
                 }
             },
             text = {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                ) {
                     Text(
                         text = "설정한 가격 이하로 내려가면 바로 알려드려요.\n현재가 $formattedCurrentPrice",
                         style = MaterialTheme.typography.bodyMedium,
@@ -2108,8 +2116,9 @@ private fun PriceAlertRegistrationButton(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Spacer(Modifier.height(6.dp))
-                        Row(
+                        FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             if (historyMinPrice != null) {
@@ -2167,8 +2176,9 @@ private fun PriceAlertRegistrationButton(
                         Spacer(Modifier.height(8.dp))
                     }
 
-                    Row(
+                    FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         PRESET_DISCOUNT_PERCENTS.forEach { percent ->

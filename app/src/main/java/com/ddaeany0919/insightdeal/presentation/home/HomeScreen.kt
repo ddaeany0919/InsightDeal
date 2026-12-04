@@ -1630,7 +1630,7 @@ fun HomeScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Surface(
-                                    modifier = Modifier.height(32.dp),
+                                    modifier = Modifier.heightIn(min = 32.dp),
                                     shape = RoundedCornerShape(999.dp),
                                     color = if (activeSheetFilterCount > 0) {
                                         MaterialTheme.colorScheme.primaryContainer
@@ -1647,7 +1647,10 @@ fun HomeScreen(
                                     )
                                 ) {
                                     Row(
-                                        modifier = Modifier.padding(horizontal = if (isLargeFontScale) 7.dp else 9.dp),
+                                        modifier = Modifier.padding(
+                                            horizontal = if (isLargeFontScale) 7.dp else 9.dp,
+                                            vertical = 4.dp
+                                        ),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
@@ -4031,13 +4034,16 @@ private fun HomeSelectablePillChip(
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            modifier = Modifier.height(chipHeight),
+            modifier = Modifier.heightIn(min = chipHeight),
             shape = shape,
             color = containerColor,
             border = BorderStroke(1.dp, borderColor)
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = if (chipHeight <= 34.dp) 10.dp else 12.dp),
+                modifier = Modifier.padding(
+                    horizontal = if (chipHeight <= 34.dp) 10.dp else 12.dp,
+                    vertical = 4.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
@@ -4322,6 +4328,7 @@ fun DealCardComposable(
     var isExpanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val isDark = LocalIsDarkTheme.current
+    val isLargeFontScale = LocalDensity.current.fontScale >= 1.35f
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     var heartPopTrigger by remember { mutableStateOf(false) }
     LaunchedEffect(heartPopTrigger) {
@@ -4649,15 +4656,11 @@ fun DealCardComposable(
                                 )
                             }
 
-                            // 좌측 88.dp 썸네일 우상단 반투명 다크 원형 미니 하트 (찜 시 레드 팝)
+                            // 좌측 88.dp 썸네일 우상단 반투명 다크 원형 미니 하트 (물리적 터치 타겟 48.dp 확보 + 28.dp 시각 원형 유지)
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(5.dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0x99191F28))
-                                    .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                                     .semantics {
                                         role = Role.Button
                                         contentDescription = if (isWishlisted) "찜 해제" else "찜하기"
@@ -4666,20 +4669,30 @@ fun DealCardComposable(
                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                         heartPopTrigger = true
                                         onToggleWishlist()
-                                    },
-                                contentAlignment = Alignment.Center
+                                    }
+                                    .padding(top = 5.dp, end = 5.dp),
+                                contentAlignment = Alignment.TopEnd
                             ) {
-                                Icon(
-                                    imageVector = if (isWishlisted) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
-                                    contentDescription = null,
-                                    tint = if (isWishlisted) Color(0xFFE11D48) else Color.White,
+                                Box(
                                     modifier = Modifier
-                                        .size(16.dp)
-                                        .graphicsLayer {
-                                            scaleX = heartScale
-                                            scaleY = heartScale
-                                        }
-                                )
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0x99191F28))
+                                        .border(0.5.dp, Color.White.copy(alpha = 0.22f), CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isWishlisted) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = null,
+                                        tint = if (isWishlisted) Color(0xFFE11D48) else Color.White,
+                                        modifier = Modifier
+                                            .size(16.dp)
+                                            .graphicsLayer {
+                                                scaleX = heartScale
+                                                scaleY = heartScale
+                                            }
+                                    )
+                                }
                             }
                         }
                     }
@@ -4811,8 +4824,8 @@ fun DealCardComposable(
                                     deal.price > 0L || priceText == "무료" -> strongPriceColor
                                     else -> semantic.textMuted
                                 },
-                                maxLines = 1,
-                                softWrap = false,
+                                maxLines = if (isLargeFontScale) 2 else 1,
+                                softWrap = isLargeFontScale,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -5139,12 +5152,11 @@ fun DealCardComposable(
                 }
             }
 
-            // 우상단 컴팩트 더보기 슬롯 (1줄 메타 행 높이 팽창 방지)
+            // 우상단 컴팩트 더보기 슬롯 (물리적 터치 타겟 48.dp 확보 + 1줄 메타 행 높이 팽창 방지)
             Box(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = if (isExpandedGrid) 6.dp else 10.dp)
-                    .size(32.dp)
+                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(CircleShape)
                     .semantics {
                         role = Role.Button

@@ -20,6 +20,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ddaeany0919.insightdeal.presentation.A11yIconButton
@@ -36,6 +37,7 @@ enum class WishlistCardStyle {
 
 private val WISHLIST_TIME_FORMATTER = DateTimeFormatter.ofPattern("MM/dd HH:mm")
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StandardWishlistCard(
     item: WishlistItem,
@@ -75,7 +77,8 @@ fun StandardWishlistCard(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(8.dp))
                     val platformName = checkResult?.platform ?: item.currentLowestPlatform
@@ -90,7 +93,9 @@ fun StandardWishlistCard(
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -163,24 +168,41 @@ fun StandardWishlistCard(
                         color = MaterialTheme.colorScheme.onPrimary
                     )
                 }
+                Spacer(Modifier.height(10.dp))
             }
 
-            Row(
-                Modifier.fillMaxWidth(),
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (item.lastChecked != null) {
-                    Text(
-                        text = "${item.lastChecked.format(WISHLIST_TIME_FORMATTER)} 업데이트",
-                        fontSize = 11.sp,
-                        color = LocalInsightDealColors.current.textMuted
-                    )
-                } else {
-                    Text("가격 확인 전", fontSize = 11.sp, color = LocalInsightDealColors.current.textMuted)
+                Box(
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (item.lastChecked != null) {
+                        Text(
+                            text = "${item.lastChecked.format(WISHLIST_TIME_FORMATTER)} 업데이트",
+                            fontSize = 11.sp,
+                            color = LocalInsightDealColors.current.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    } else {
+                        Text(
+                            text = "가격 확인 전",
+                            fontSize = 11.sp,
+                            color = LocalInsightDealColors.current.textMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     if (style == WishlistCardStyle.SIMPLE) {
                         OutlinedButton(
                             onClick = { onCheckPrice?.invoke() },
