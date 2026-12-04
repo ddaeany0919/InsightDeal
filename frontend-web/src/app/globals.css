@@ -1581,7 +1581,7 @@ mark.search-highlight {
 .category-action-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 8px;
   flex-wrap: wrap;
   border-bottom: 1px solid var(--card-border);
@@ -1619,7 +1619,8 @@ mark.search-highlight {
 .category-picker-panel {
   position: absolute;
   top: calc(100% + 8px);
-  left: 0;
+  right: 0;
+  left: auto;
   width: min(460px, calc(100vw - 32px));
   z-index: 1200;
   background: var(--card-bg);

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -88,5 +90,19 @@ describe("CategoryPickerBar", () => {
     expect(screen.getByRole("dialog", { name: "카테고리 선택" })).toBeInTheDocument();
     fireEvent.mouseDown(screen.getByRole("button", { name: "외부 영역" }));
     expect(screen.queryByRole("dialog", { name: "카테고리 선택" })).not.toBeInTheDocument();
+  });
+
+  it("globals.css의 .category-action-bar는 우측 정렬(flex-end)이고 데스크톱 .category-picker-panel은 right: 0; left: auto로 우측 이탈을 방지한다", () => {
+    const cssPath = path.resolve(process.cwd(), "src/app/globals.css");
+    const css = fs.readFileSync(cssPath, "utf8");
+
+    const actionBarMatch = css.match(/\.category-action-bar\s*\{[^}]*\}/);
+    expect(actionBarMatch).not.toBeNull();
+    expect(actionBarMatch![0]).toMatch(/justify-content:\s*flex-end;/);
+
+    const desktopPanelMatch = css.match(/\.category-picker-panel\s*\{[^}]*\}/);
+    expect(desktopPanelMatch).not.toBeNull();
+    expect(desktopPanelMatch![0]).toMatch(/right:\s*0;/);
+    expect(desktopPanelMatch![0]).toMatch(/left:\s*auto;/);
   });
 });
