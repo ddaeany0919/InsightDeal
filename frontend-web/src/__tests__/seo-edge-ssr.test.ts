@@ -148,6 +148,16 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(html).toContain("--btn-blue:#1d4ed8;--btn-accent:#047857");
       expect(html).toContain("background:var(--btn-blue)");
       expect(html).toContain("background:var(--btn-accent)");
+      expect(html).toContain(".deal-top");
+      expect(html).toContain("grid-template-columns:repeat(2,minmax(0,1fr))");
+      expect(html).toContain("flex-wrap:nowrap");
+      expect(html).toContain("웹 무료 키워드 알림 설정");
+      expect(html).toContain("토스 앱에서도 '얼만데'를 검색해");
+      expect(html).toContain("가격 추이 보기");
+      expect(html).toContain("구매처 이동");
+      expect(html).not.toContain(">상세 요약</a>");
+      expect(html).not.toContain("play.google.com");
+      expect(html).not.toContain("intoss://");
 
       const scripts = extractJsonLdScripts(html);
       expect(scripts.length).toBe(1);
@@ -375,6 +385,8 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       expect(activeHtml).toContain("https://schema.org/InStock");
       expect(activeHtml).not.toMatch(/http-equiv=["']refresh["']/i);
       expect(activeHtml).toContain('rel="nofollow sponsored noopener noreferrer"');
+      expect(activeHtml).not.toContain("play.google.com");
+      expect(activeHtml).not.toContain("intoss://");
 
       vi.stubGlobal(
         "fetch",
@@ -520,7 +532,7 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
   });
 
   describe("SeoInternalLinksSection 웹/토스 이중 격리 검증", () => {
-    it("일반 웹 환경에서는 /hot/, /category/, play.google.com, /rss.xml 링크를 렌더링한다", () => {
+    it("일반 웹 환경에서는 /hot/, /category/, /rss.xml, /settings/notifications 링크만 렌더링하고 play.google.com 링크는 제외한다", () => {
       vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "false");
       expect(isTossMiniAppEnv()).toBe(false);
 
@@ -530,9 +542,7 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
       const hrefs = links.map((el) => el.getAttribute("href") || "");
       expect(hrefs.some((h) => h.startsWith("/hot/"))).toBe(true);
       expect(hrefs.some((h) => h.startsWith("/category/"))).toBe(true);
-      expect(
-        hrefs.includes("https://play.google.com/apps/testing/com.ddaeany0919.insightdeal")
-      ).toBe(true);
+      expect(hrefs.some((h) => h.includes("play.google.com"))).toBe(false);
       expect(hrefs.includes("/rss.xml")).toBe(true);
       expect(hrefs.includes("/settings/notifications")).toBe(true);
     });

@@ -2,9 +2,6 @@ export const CANONICAL_ORIGIN = "https://eolmande.pages.dev";
 export const DEFAULT_BACKEND_ORIGIN = "https://34.59.208.14.sslip.io";
 export const SITE_NAME = "얼만데";
 export const SITE_ALT_NAME = "InsightDeal";
-export const TOSS_MINIAPP_BASE_URL = "intoss://insightdeal/";
-export const PLAY_TESTING_URL =
-  "https://play.google.com/apps/testing/com.ddaeany0919.insightdeal";
 
 /**
  * 15개 표준 카테고리 매핑 (영문 slug <-> DB category key)

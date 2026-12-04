@@ -2,9 +2,7 @@ import {
   CANONICAL_ORIGIN,
   CATEGORIES,
   EVERGREEN_KEYWORDS,
-  PLAY_TESTING_URL,
   SITE_NAME,
-  TOSS_MINIAPP_BASE_URL,
   findCategoryByDbKey,
   getRelatedKeywords,
 } from "./catalog.js";
@@ -35,12 +33,12 @@ a{color:inherit;text-decoration:none}
 .ribbon-inner::-webkit-scrollbar{display:none}
 .ribbon-link{min-height:44px;display:inline-flex;align-items:center;padding:0 8px;font-size:12px;font-weight:600;color:var(--sub);flex-shrink:0}
 .ribbon-link strong{color:var(--blue)}
-.ribbon-sep{color:var(--border);font-size:11px;flex-shrink:0}
 .topbar{background:var(--card);border-bottom:1px solid var(--border)}
-.topbar-inner{max-width:1040px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-.brand{font-size:18px;font-weight:800;letter-spacing:-.02em;color:var(--accent);min-height:44px;display:inline-flex;align-items:center}
-.nav-links{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.nav-pill{min-height:44px;padding:0 12px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:13px;font-weight:600;display:inline-flex;align-items:center}
+.topbar-inner{max-width:1040px;margin:0 auto;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:nowrap}
+.brand{font-size:18px;font-weight:800;letter-spacing:-.02em;color:var(--accent);min-height:44px;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
+.nav-links{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;min-width:0;max-width:100%}
+.nav-links::-webkit-scrollbar{display:none}
+.nav-pill{min-height:44px;padding:0 12px;border-radius:999px;background:var(--subtle);border:1px solid var(--border);font-size:13px;font-weight:600;display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap}
 .container{max-width:1040px;margin:0 auto;padding:16px}
 .breadcrumb{font-size:13px;color:var(--muted);margin:0 0 10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .breadcrumb a:hover{text-decoration:underline}
@@ -60,13 +58,16 @@ h1{margin:0 0 6px;font-size:22px;line-height:1.3;letter-spacing:-.02em}
 .cta-card{background:var(--blue-bg);border:1px solid var(--border);border-radius:16px;padding:16px;margin:14px 0;display:flex;flex-direction:column;gap:10px}
 .cta-title{margin:0;font-size:16px;font-weight:700;color:var(--text)}
 .cta-desc{margin:0;font-size:13px;color:var(--sub)}
-.cta-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.cta-actions{display:flex;flex-direction:column;gap:8px}
+.cta-actions .btn-primary{width:100%}
+.cta-note{margin:0;font-size:12px;color:var(--sub);line-height:1.45}
 .btn-primary{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-blue);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .btn-secondary{min-height:44px;padding:0 14px;border-radius:10px;background:var(--card);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
 .btn-accent{min-height:44px;padding:0 16px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
 .deal-list{display:flex;flex-direction:column;gap:12px}
-.deal-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;display:flex;gap:14px;align-items:flex-start}
-.deal-thumb{width:96px;height:96px;border-radius:12px;object-fit:cover;background:var(--subtle);border:1px solid var(--border);flex-shrink:0;aspect-ratio:1/1}
+.deal-card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:12px}
+.deal-top{display:flex;gap:12px;align-items:flex-start;min-width:0}
+.deal-thumb{width:84px;height:84px;border-radius:12px;object-fit:cover;background:var(--subtle);border:1px solid var(--border);flex-shrink:0;aspect-ratio:1/1}
 .deal-body{flex:1;min-width:0}
 .deal-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
 .badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--subtle);color:var(--sub);border:1px solid var(--border)}
@@ -77,10 +78,16 @@ h1{margin:0 0 6px;font-size:22px;line-height:1.3;letter-spacing:-.02em}
 .deal-price-row{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;margin-bottom:6px}
 .deal-price{font-size:18px;font-weight:800;color:var(--orange)}
 .deal-ship{font-size:12px;color:var(--sub);font-weight:600}
-.deal-meta{font-size:12px;color:var(--muted);margin-bottom:10px;display:flex;gap:8px;flex-wrap:wrap}
-.deal-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.deal-link{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);font-size:13px;font-weight:600;display:inline-flex;align-items:center}
-.deal-link-buy{min-height:44px;padding:0 14px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center}
+.deal-meta{font-size:12px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+.detail-hero .deal-meta{margin-bottom:12px}
+.deal-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%}
+.deal-actions--single{grid-template-columns:minmax(0,1fr)}
+.deal-link{min-height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--subtle);font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center}
+.deal-link-buy{min-height:44px;padding:0 14px;border-radius:10px;background:var(--btn-accent);color:#fff;font-size:13px;font-weight:700;display:inline-flex;align-items:center;justify-content:center}
+.deal-actions .deal-link,.deal-actions .deal-link-buy{width:100%;text-align:center;white-space:nowrap;padding:0 10px}
+.deal-actions .share-box{display:flex;flex-direction:column;align-items:stretch;gap:4px;width:100%}
+.deal-actions .share-btn{width:100%;justify-content:center;padding:0 10px;white-space:nowrap}
+.share-status:empty{display:none}
 .section-box{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:18px;margin-top:16px}
 .section-title{margin:0 0 12px;font-size:17px;font-weight:700}
 .chip-grid{display:flex;flex-wrap:wrap;gap:8px}
@@ -103,12 +110,17 @@ h1{margin:0 0 6px;font-size:22px;line-height:1.3;letter-spacing:-.02em}
 }
 @media(max-width:480px){
   .ribbon-inner{justify-content:flex-start}
+  .topbar-inner{padding:8px 12px;gap:8px}
+  .brand{font-size:17px}
+  .nav-pill{padding:0 10px;font-size:12px}
 }
 @media(max-width:420px){
   .container{padding:12px}
   h1{font-size:19px}
   .deal-card{gap:10px;padding:12px}
-  .deal-thumb{width:80px;height:80px}
+  .deal-top{gap:10px}
+  .deal-thumb{width:76px;height:76px}
+  .deal-actions .deal-link,.deal-actions .deal-link-buy,.deal-actions .share-btn{font-size:12px;padding:0 8px}
 }
 `;
 
@@ -116,15 +128,13 @@ function renderTopSlimRibbon({ pageType, keyword = "" }) {
   const notifHref = keyword
     ? `/settings/notifications?keyword=${encodeURIComponent(keyword)}`
     : "/settings/notifications";
-  const tossHref = `${TOSS_MINIAPP_BASE_URL}?utm_source=seo_${encodeURIComponent(pageType)}&utm_medium=top_ribbon&utm_campaign=toss_5krw`;
+  const labelHtml = keyword
+    ? `🔔 <strong>'${escapeHtml(keyword)}' 웹 무료 알림 받기 →</strong>`
+    : `🔔 <strong>실시간 핫딜 웹 무료 알림 설정 →</strong>`;
 
-  return `<div class="ribbon-wrap" role="region" aria-label="빠른 혜택 안내">
+  return `<div class="ribbon-wrap" role="region" aria-label="무료 키워드 알림 안내" data-page-type="${escapeHtml(pageType)}">
   <div class="ribbon-inner">
-    <a class="ribbon-link" href="${escapeHtml(notifHref)}">🔔 <strong>웹 무료 알림</strong></a>
-    <span class="ribbon-sep" aria-hidden="true">·</span>
-    <a class="ribbon-link" href="${escapeHtml(tossHref)}">💙 <strong>토스 5원</strong></a>
-    <span class="ribbon-sep" aria-hidden="true">·</span>
-    <a class="ribbon-link" href="${escapeHtml(PLAY_TESTING_URL)}" target="_blank" rel="noopener noreferrer">📱 <strong>Android 베타</strong></a>
+    <a class="ribbon-link" href="${escapeHtml(notifHref)}">${labelHtml}</a>
   </div>
 </div>`;
 }
@@ -156,31 +166,20 @@ function renderInlineConversionCard({
   pageType,
   label,
   keyword = "",
-  dealId = null,
 }) {
   const notifHref = keyword
     ? `/settings/notifications?keyword=${encodeURIComponent(keyword)}`
     : "/settings/notifications";
-  const tossParams = new URLSearchParams({
-    utm_source: `seo_${pageType}`,
-    utm_medium: "inline_cta",
-    utm_campaign: "toss_5krw",
-  });
-  if (dealId) {
-    tossParams.set("dealId", String(dealId));
-  }
-  const tossHref = `${TOSS_MINIAPP_BASE_URL}?${tossParams.toString()}`;
   const headline = keyword
-    ? `토스 앱에서 '${keyword}' 알림 켜고 5원 받기`
-    : `토스 앱에서 '${label}' 알림 켜고 5원 받기`;
+    ? `'${keyword}' 새 특가 뜰 때 무료 알림 받기`
+    : `'${label}' 새 특가 무료 알림 받기`;
 
-  return `<aside class="cta-card" aria-label="알림 및 앱 전환 안내">
+  return `<aside class="cta-card" aria-label="키워드 알림 안내" data-page-type="${escapeHtml(pageType)}">
   <p class="cta-title">${escapeHtml(headline)}</p>
-  <p class="cta-desc">14개 커뮤니티 실시간 특가를 놓치지 마세요. 토스 앱에서 바로 실행하거나 웹·Android 베타 알림을 설정할 수 있어요.</p>
+  <p class="cta-desc">14개 커뮤니티 실시간 핫딜 중 원하는 조건의 상품만 골라 웹으로 바로 받아보세요.</p>
   <div class="cta-actions">
-    <a class="btn-primary" href="${escapeHtml(tossHref)}">토스 앱에서 5원 받기</a>
-    <a class="btn-secondary" href="${escapeHtml(notifHref)}">웹 무료 알림 설정</a>
-    <a class="btn-secondary" href="${escapeHtml(PLAY_TESTING_URL)}" target="_blank" rel="noopener noreferrer">Android 비공개 테스트</a>
+    <a class="btn-primary" href="${escapeHtml(notifHref)}">웹 무료 키워드 알림 설정</a>
+    <p class="cta-note">토스 앱에서도 '얼만데'를 검색해 바로 이용할 수 있어요.</p>
   </div>
 </aside>`;
 }
@@ -206,29 +205,30 @@ function renderDealCard(deal, index, backendOrigin) {
   const isClosed = Boolean(deal.is_closed);
 
   return `<article class="deal-card">
-  <a href="/deal/${escapeHtml(id)}" aria-label="${escapeHtml(title)} 상세 보기">
-    <img class="deal-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" width="96" height="96" loading="${index < 2 ? "eager" : "lazy"}" decoding="async" onerror="this.onerror=null;this.src='/brand-logo.png'" />
-  </a>
-  <div class="deal-body">
-    <div class="deal-badges">
-      ${isClosed ? '<span class="badge badge-closed">종료</span>' : '<span class="badge badge-free">진행중</span>'}
-      ${catMeta ? `<a class="badge" href="/category/${escapeHtml(catMeta.slug)}">${escapeHtml(catMeta.label)}</a>` : ""}
-      ${shopName ? `<span class="badge">${escapeHtml(shopName)}</span>` : ""}
+  <div class="deal-top">
+    <a href="/deal/${escapeHtml(id)}" aria-label="${escapeHtml(title)} 상세 보기">
+      <img class="deal-thumb" src="${escapeHtml(imgSrc)}" alt="${escapeHtml(title)}" width="84" height="84" loading="${index < 2 ? "eager" : "lazy"}" decoding="async" onerror="this.onerror=null;this.src='/brand-logo.png'" />
+    </a>
+    <div class="deal-body">
+      <div class="deal-badges">
+        ${isClosed ? '<span class="badge badge-closed">종료</span>' : '<span class="badge badge-free">진행중</span>'}
+        ${catMeta ? `<a class="badge" href="/category/${escapeHtml(catMeta.slug)}">${escapeHtml(catMeta.label)}</a>` : ""}
+        ${shopName ? `<span class="badge">${escapeHtml(shopName)}</span>` : ""}
+      </div>
+      <h2 class="deal-title"><a href="/deal/${escapeHtml(id)}">${escapeHtml(title)}</a></h2>
+      <div class="deal-price-row">
+        <span class="deal-price">${escapeHtml(priceText)}</span>
+        ${shipText ? `<span class="deal-ship">${escapeHtml(shipText)}</span>` : ""}
+      </div>
+      <div class="deal-meta">
+        ${siteName ? `<span>출처: ${escapeHtml(siteName)}</span>` : ""}
+        ${createdIso ? `<time datetime="${escapeHtml(createdIso)}">${escapeHtml(createdKst)}</time>` : ""}
+      </div>
     </div>
-    <h2 class="deal-title"><a href="/deal/${escapeHtml(id)}">${escapeHtml(title)}</a></h2>
-    <div class="deal-price-row">
-      <span class="deal-price">${escapeHtml(priceText)}</span>
-      ${shipText ? `<span class="deal-ship">${escapeHtml(shipText)}</span>` : ""}
-    </div>
-    <div class="deal-meta">
-      ${siteName ? `<span>출처: ${escapeHtml(siteName)}</span>` : ""}
-      ${createdIso ? `<time datetime="${escapeHtml(createdIso)}">${escapeHtml(createdKst)}</time>` : ""}
-    </div>
-    <div class="deal-actions">
-      <a class="deal-link" href="/deal/${escapeHtml(id)}">상세 요약</a>
-      <a class="deal-link" href="/?dealId=${escapeHtml(id)}">가격 추이 보기</a>
-      ${buyUrl ? `<a class="deal-link-buy" href="${escapeHtml(buyUrl)}" target="_blank" rel="nofollow sponsored noopener noreferrer">구매처 이동</a>` : ""}
-    </div>
+  </div>
+  <div class="deal-actions${buyUrl ? "" : " deal-actions--single"}">
+    <a class="deal-link" href="/?dealId=${escapeHtml(id)}">가격 추이 보기</a>
+    ${buyUrl ? `<a class="deal-link-buy" href="${escapeHtml(buyUrl)}" target="_blank" rel="nofollow sponsored noopener noreferrer">구매처 이동</a>` : ""}
   </div>
 </article>`;
 }
@@ -1121,7 +1121,7 @@ ${
     <div class="deal-actions">
       ${buyUrl ? `<a class="deal-link-buy" href="${escapeHtml(buyUrl)}" target="_blank" rel="nofollow sponsored noopener noreferrer">구매처 바로가기</a>` : ""}
       ${postUrl ? `<a class="deal-link" href="${escapeHtml(postUrl)}" target="_blank" rel="nofollow noopener noreferrer">원본 커뮤니티 글</a>` : ""}
-      <a class="deal-link" href="/?dealId=${escapeHtml(dealId)}">앱에서 가격 추이 보기</a>
+      <a class="deal-link" href="/?dealId=${escapeHtml(dealId)}">가격 추이 보기</a>
       ${renderShareButton({
         title: cleanTitle,
         text: `${cleanTitle} (${priceText})`,

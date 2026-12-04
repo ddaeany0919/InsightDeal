@@ -199,14 +199,6 @@ function SeoInternalLinksContent() {
         <a href="/settings/notifications" style={utilityLinkStyle}>
           웹 무료 키워드 알림 설정
         </a>
-        <a
-          href="https://play.google.com/apps/testing/com.ddaeany0919.insightdeal"
-          target="_blank"
-          rel="noopener noreferrer"
-          style={utilityLinkStyle}
-        >
-          Android 앱 베타 테스트 참여
-        </a>
         <a href="/rss.xml" style={utilityLinkStyle}>
           실시간 핫딜 RSS
         </a>
