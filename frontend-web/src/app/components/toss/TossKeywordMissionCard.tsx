@@ -27,6 +27,10 @@ export interface TossKeywordMissionCardProps {
   isTossMiniApp: boolean;
   missionClaimed: boolean;
   onLoginSuccess?: (loginRes: TossAppLoginResult) => void;
+  onRequireLoginIntro?: (
+    keyword: string,
+    proceedLoginAndClaim: () => Promise<void>
+  ) => void;
   onMissionClaimed?: (
     keyword: string,
     res: TossKeywordMissionResponse
@@ -63,6 +67,7 @@ export default function TossKeywordMissionCard({
   isTossMiniApp,
   missionClaimed,
   onLoginSuccess,
+  onRequireLoginIntro,
   onMissionClaimed,
   onKeywordRegistered,
   onShowToast,
@@ -79,12 +84,7 @@ export default function TossKeywordMissionCard({
     return null;
   }
 
-  const handleClaimKeyword = async (rawKeyword: string) => {
-    const cleanKeyword = rawKeyword.trim();
-    if (!cleanKeyword) {
-      setInlineError("관심 상품 키워드를 입력해 주세요.");
-      return;
-    }
+  const executeClaimKeyword = async (cleanKeyword: string) => {
     if (submittingKeyword !== null) return;
 
     setInlineError(null);
@@ -161,6 +161,24 @@ export default function TossKeywordMissionCard({
     } finally {
       setSubmittingKeyword(null);
     }
+  };
+
+  const handleClaimKeyword = async (rawKeyword: string) => {
+    const cleanKeyword = rawKeyword.trim();
+    if (!cleanKeyword) {
+      setInlineError("관심 상품 키워드를 입력해 주세요.");
+      return;
+    }
+    if (submittingKeyword !== null) return;
+
+    // 미로그인 상태에서는 바로 로그인 창을 띄우지 않고 서비스 소개 인트로 화면을 먼저 노출한다.
+    if (!getStoredTossSessionToken() && onRequireLoginIntro) {
+      setInlineError(null);
+      onRequireLoginIntro(cleanKeyword, () => executeClaimKeyword(cleanKeyword));
+      return;
+    }
+
+    await executeClaimKeyword(cleanKeyword);
   };
 
   const handleCustomSubmit = (e: React.FormEvent<HTMLFormElement>) => {

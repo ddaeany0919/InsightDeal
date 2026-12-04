@@ -72,6 +72,7 @@ import TossAdBanner from "./components/TossAdBanner";
 import HomeKeywordOnboardingBanner from "./components/HomeKeywordOnboardingBanner";
 import TossKeywordMissionCard from "./components/toss/TossKeywordMissionCard";
 import TossShoppingPaybackTab from "./components/toss/TossShoppingPaybackTab";
+import TossLoginIntroModal from "./components/toss/TossLoginIntroModal";
 import RecentDealsTray from "./components/RecentDealsTray";
 import HeaderSearchPopover from "./components/HeaderSearchPopover";
 import HeaderMoreMenu from "./components/HeaderMoreMenu";
@@ -284,6 +285,11 @@ export default function Home() {
   const [hasTossSession, setHasTossSession] = useState(false);
   const [isTossLoginBusy, setIsTossLoginBusy] = useState(false);
   const [tossMissionClaimed, setTossMissionClaimed] = useState(false);
+  const [tossLoginIntro, setTossLoginIntro] = useState<{
+    pendingKeyword: string | null;
+    onContinue: () => Promise<void>;
+  } | null>(null);
+  const [isTossIntroSubmitting, setIsTossIntroSubmitting] = useState(false);
 
   const [hasMore, setHasMore] = useState(true);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
@@ -644,7 +650,7 @@ export default function Home() {
     [refreshTossMe]
   );
 
-  const handleTossLoginFromMenu = useCallback(async () => {
+  const executeTossLoginFromMenu = useCallback(async () => {
     if (isTossLoginBusy) return;
     setIsTossLoginBusy(true);
     try {
@@ -659,6 +665,42 @@ export default function Home() {
       setIsTossLoginBusy(false);
     }
   }, [handleTossLoginSuccess, isTossLoginBusy, showToast]);
+
+  const handleTossLoginFromMenu = useCallback(() => {
+    if (isTossLoginBusy || isTossIntroSubmitting) return;
+    logTossScreen("toss_login_intro_view", { source: "header_menu" });
+    setTossLoginIntro({
+      pendingKeyword: null,
+      onContinue: executeTossLoginFromMenu,
+    });
+  }, [executeTossLoginFromMenu, isTossIntroSubmitting, isTossLoginBusy]);
+
+  const handleRequireLoginIntroForMission = useCallback(
+    (keyword: string, proceedLoginAndClaim: () => Promise<void>) => {
+      if (isTossIntroSubmitting) return;
+      logTossScreen("toss_login_intro_view", {
+        source: "keyword_mission",
+        keyword,
+      });
+      setTossLoginIntro({
+        pendingKeyword: keyword,
+        onContinue: proceedLoginAndClaim,
+      });
+    },
+    [isTossIntroSubmitting]
+  );
+
+  const handleConfirmTossLoginIntro = useCallback(async () => {
+    if (!tossLoginIntro || isTossIntroSubmitting) return;
+    const action = tossLoginIntro.onContinue;
+    setIsTossIntroSubmitting(true);
+    try {
+      setTossLoginIntro(null);
+      await action();
+    } finally {
+      setIsTossIntroSubmitting(false);
+    }
+  }, [isTossIntroSubmitting, tossLoginIntro]);
 
   const handleTossLogoutFromMenu = useCallback(async () => {
     if (isTossLoginBusy) return;
@@ -3688,6 +3730,7 @@ export default function Home() {
               isTossMiniApp={isTossMiniApp}
               missionClaimed={tossMissionClaimed}
               onLoginSuccess={handleTossLoginSuccess}
+              onRequireLoginIntro={handleRequireLoginIntroForMission}
               onMissionClaimed={handleTossMissionClaimed}
               onKeywordRegistered={handleTossMissionKeywordRegistered}
               onShowToast={showToast}
@@ -4261,6 +4304,16 @@ export default function Home() {
         onClose={() => setShowFeedbackModal(false)}
         onShowToast={showToast}
       />
+
+      {isTossMiniApp && tossLoginIntro !== null && (
+        <TossLoginIntroModal
+          open
+          pendingKeyword={tossLoginIntro.pendingKeyword}
+          busy={isTossIntroSubmitting}
+          onConfirmLogin={() => void handleConfirmTossLoginIntro()}
+          onDismiss={() => setTossLoginIntro(null)}
+        />
+      )}
     </>
   );
 }

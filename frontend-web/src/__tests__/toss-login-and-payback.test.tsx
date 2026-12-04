@@ -537,9 +537,24 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
     expect(sdkMocks.appLogin).not.toHaveBeenCalled();
 
-    // '생수' 칩 원탭
+    // '생수' 칩 원탭 (미로그인 상태) -> 즉시 로그인 호출하지 않고 서비스 소개 인트로 모달을 먼저 노출
+    fireEvent.click(screen.getByTestId("toss-mission-chip-생수"));
+    const introModal = await screen.findByTestId("toss-login-intro-modal");
+    expect(introModal).toHaveTextContent("얼만데 — 실시간 핫딜·최저가 알림");
+    expect(introModal).toHaveTextContent("생수");
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+    expect(sdkMocks.appLogin).not.toHaveBeenCalled();
+
+    // '로그인 없이 둘러보기' 선택 시 로그인 없이 닫히며 탐색 유지
+    fireEvent.click(screen.getByTestId("toss-intro-dismiss"));
+    expect(screen.queryByTestId("toss-login-intro-modal")).toBeNull();
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+
+    // 다시 '생수' 선택 후 인트로 모달에서 '토스로 로그인하고 계속하기' 확인 시 실제 로그인·푸시동의·5원 미션 실행
+    fireEvent.click(screen.getByTestId("toss-mission-chip-생수"));
+    await screen.findByTestId("toss-login-intro-modal");
     await act(async () => {
-      fireEvent.click(screen.getByTestId("toss-mission-chip-생수"));
+      fireEvent.click(screen.getByTestId("toss-intro-login-confirm"));
     });
 
     await waitFor(() => {
@@ -795,5 +810,65 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
     );
     expect(dealsList).not.toHaveTextContent("정보 없음");
     expect(dealsList).toHaveTextContent("무료배송");
+  });
+
+  it("미로그인 상태에서 토스쇼핑 특가 구매하기 클릭 시 토스 로그인을 유도하지 않고 즉시 상품 링크를 연다", async () => {
+    installTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    clearTossSessionToken();
+
+    const fetchSpy = installHomeAndTossFetchMock({ keywordMissionClaimed: false });
+    render(<Home />);
+
+    const shoppingTabBtn = await screen.findByRole("tab", { name: /토스쇼핑 특가/ });
+    fireEvent.click(shoppingTabBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("[토스쇼핑] 삼다수 2L 24병")).toBeInTheDocument();
+    });
+
+    const buyButtons = screen.getAllByRole("button", { name: "구매하기" });
+    await act(async () => {
+      fireEvent.click(buyButtons[0]);
+    });
+
+    await waitFor(() => {
+      expect(sdkMocks.openURL).toHaveBeenCalledWith(
+        "https://toss.shopping/products/8801"
+      );
+    });
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+    expect(sdkMocks.appLogin).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("toss-login-intro-modal")).toBeNull();
+    const shareLinkCalls = fetchSpy.mock.calls.filter(([u]) =>
+      String(u).includes("/api/toss/payback/link")
+    );
+    expect(shareLinkCalls).toHaveLength(0);
+  });
+
+  it("더보기 메뉴의 토스 로그인 연결 클릭 시 인트로 페이지를 먼저 표시하고 확인 후에만 로그인을 호출한다", async () => {
+    installTossHost();
+    vi.stubEnv("NEXT_PUBLIC_TOSS_MINIAPP", "true");
+    clearTossSessionToken();
+    installHomeAndTossFetchMock({ keywordMissionClaimed: false });
+
+    render(<Home />);
+    await screen.findByTestId("toss-keyword-mission-card");
+
+    fireEvent.click(screen.getByRole("button", { name: "더보기 메뉴" }));
+    fireEvent.click(screen.getByRole("button", { name: "토스 로그인 연결" }));
+
+    const introModal = await screen.findByTestId("toss-login-intro-modal");
+    expect(introModal).toHaveTextContent("실시간 핫딜·최저가 알림");
+    expect(sdkMocks.tossAuthLogin).not.toHaveBeenCalled();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("toss-intro-login-confirm"));
+    });
+
+    await waitFor(() => {
+      expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
+    });
+    expect(getStoredTossSessionToken()).toBe("toss_sess_token_abc");
   });
 });

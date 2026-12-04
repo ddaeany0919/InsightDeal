@@ -9,7 +9,6 @@ import {
   isValidTossShoppingUrl,
   logTossClick,
   openExternalUrlInToss,
-  requestTossAppLogin,
   type TossAppLoginResult,
   type TossMeResponse,
   type TossPaybackDealItem,
@@ -75,39 +74,15 @@ export default function TossShoppingPaybackTab({
     }
   };
 
-  const ensureAuthenticatedSession = async (): Promise<string | null> => {
-    const existing = getStoredTossSessionToken();
-    if (existing) return existing;
-
-    const loginRes = await requestTossAppLogin();
-    if (!loginRes.ok || !loginRes.sessionToken) {
-      return null;
-    }
-    onLoginSuccess?.(loginRes);
-    if (!onLoginSuccess) {
-      void onRefreshMe(loginRes.sessionToken);
-    }
-    return loginRes.sessionToken;
-  };
-
   const openShoppingOutboundUrl = async (
     targetUrl: string,
     dealId?: number | null
   ): Promise<boolean> => {
-    const hadStoredToken = Boolean(getStoredTossSessionToken());
-    let token = await ensureAuthenticatedSession();
-    let res = token
+    // 순수 큐레이션 탭: 미로그인 상태에서 토스 로그인을 강제하지 않고, 이미 연결된 세션이 있을 때만 추적 링크를 생성한다.
+    const token = getStoredTossSessionToken();
+    const res = token
       ? await createTossPaybackLink(targetUrl, dealId ?? null, token)
       : null;
-
-    if (token && !res && hadStoredToken && !getStoredTossSessionToken()) {
-      const relogin = await requestTossAppLogin();
-      if (relogin.ok && relogin.sessionToken) {
-        token = relogin.sessionToken;
-        onLoginSuccess?.(relogin);
-        res = await createTossPaybackLink(targetUrl, dealId ?? null, token);
-      }
-    }
 
     if (res && res.ok && res.tracking_url) {
       logTossClick("toss_shopping_payback_outbound", {
@@ -121,7 +96,14 @@ export default function TossShoppingPaybackTab({
       return true;
     }
 
-    if (isValidTossShoppingUrl(targetUrl)) {
+    let isSafeHttps = false;
+    try {
+      isSafeHttps = new URL(targetUrl).protocol === "https:";
+    } catch {
+      isSafeHttps = false;
+    }
+
+    if (isValidTossShoppingUrl(targetUrl) || isSafeHttps) {
       logTossClick("toss_shopping_payback_outbound", {
         deal_id: dealId ?? 0,
         fallback_direct: true,
