@@ -50,9 +50,10 @@ class InsightDealResponsiveA11yUnitTest {
 
         // 1-B) 안 A 카테고리 피커 버튼 + HomeCategoryBottomSheet (가로 스크롤 슬라이더 제거 확인)
         assertTrue(
-            "HomeScreen 상단은 안 A 카테고리 바텀시트 트리거와 HomeCategoryBottomSheet(weight 스크롤 방어 포함)를 포함해야 합니다.",
+            "HomeScreen 상단은 안 A 카테고리 바텀시트 트리거와 우측 정렬(Alignment.End) 및 HomeCategoryBottomSheet(weight 스크롤 방어 포함)를 포함해야 합니다.",
             homeSrc.contains("private fun HomeCategoryBottomSheet(") &&
                 homeSrc.contains("showCategoryBottomSheet = true") &&
+                homeSrc.contains("alignment = Alignment.End") &&
                 homeSrc.contains("카테고리 선택") &&
                 homeSrc.substringAfter("private fun HomeCategoryBottomSheet(")
                     .substringBefore("private fun HomeFilterBottomSheet(")

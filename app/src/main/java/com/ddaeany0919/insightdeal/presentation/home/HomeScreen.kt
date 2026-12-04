@@ -1419,7 +1419,10 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (isLargeFontScale) 6.dp else 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(
+                            space = if (isLargeFontScale) 6.dp else 8.dp,
+                            alignment = Alignment.End
+                        ),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Box(
