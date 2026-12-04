@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -590,6 +592,22 @@ describe("Cloudflare Edge SSR SEO 엔드포인트 및 정적 링크 허브 검�
         React.createElement(SeoInternalLinksSection, { isTossMiniApp: false })
       );
       expect(buildEnvCase).toBeEmptyDOMElement();
+    });
+  });
+
+  describe("Google 사이트명('얼만데') SEO 시그널 통일 검증", () => {
+    it("Edge SSR 문서와 layout.tsx 메타데이터가 모두 '얼만데' 사이트명을 일관되게 제공한다", async () => {
+      const res = await onHotGet(makeCtx("https://eolmande.pages.dev/hot"));
+      const html = await res.text();
+      expect(html).toContain('<meta property="og:site_name" content="얼만데" />');
+      expect(html).not.toContain('content="얼만데 (InsightDeal)"');
+
+      const layoutPath = path.resolve(process.cwd(), "src/app/layout.tsx");
+      const layoutSource = fs.readFileSync(layoutPath, "utf8");
+      expect(layoutSource).toMatch(/applicationName:\s*"얼만데"/);
+      expect(layoutSource).toMatch(/siteName:\s*"얼만데"/);
+      expect(layoutSource).toMatch(/url:\s*"https:\/\/eolmande\.pages\.dev\/"/);
+      expect(layoutSource).toContain('name: "얼만데"');
     });
   });
 });

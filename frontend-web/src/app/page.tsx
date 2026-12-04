@@ -3460,7 +3460,10 @@ export default function Home() {
       <div className="web-container">
         <InAppBrowserBanner onShowToast={showToast} />
         <section style={{ padding: "4px 0 80px 0" }}>
-          <h1 className="sr-only">실시간 핫딜 모아보기</h1>
+          <h1 className="sr-only">얼만데 - 실시간 핫딜 모아보기</h1>
+          <p className="sr-only">
+            얼만데는 뽐뿌·에펨코리아·루리웹·퀘이사존·클리앙 등 주요 커뮤니티 14곳의 실시간 핫딜과 특가 가격 추이를 한눈에 모아보는 무료 핫딜 모음 서비스입니다.
+          </p>
 
           {isTossMiniApp && (
             <div

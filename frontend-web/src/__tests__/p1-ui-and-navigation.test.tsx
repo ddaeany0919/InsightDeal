@@ -641,7 +641,7 @@ describe("P1 UI 리뉴얼 · 테마 · 11종 플랫폼 · 이미지 폴백 · �
     fireEvent.click(moreMenuBtn);
 
     // Tier 2-A: sr-only h1 + 헤더 중앙 검색창 및 포커스 팝오버
-    const heading = screen.getByRole("heading", { level: 1, name: "실시간 핫딜 모아보기" });
+    const heading = screen.getByRole("heading", { level: 1, name: "얼만데 - 실시간 핫딜 모아보기" });
     expect(heading).toHaveClass("sr-only");
     const searchInput = screen.getByPlaceholderText(
       "주요 커뮤니티 14곳 핫딜 검색 (예: 생수, 맥북)"

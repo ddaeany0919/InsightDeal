@@ -10,7 +10,7 @@ const WEBSITE_JSON_LD = {
   "@context": "https://schema.org",
   "@type": "WebSite",
   name: "얼만데",
-  alternateName: "InsightDeal",
+  alternateName: ["얼만데 핫딜", "InsightDeal", "eolmande"],
   url: "https://eolmande.pages.dev/",
   description: "주요 커뮤니티 14곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
   inLanguage: "ko-KR",
@@ -33,6 +33,7 @@ export const metadata: Metadata = {
     },
   },
   title: "얼만데 - 실시간 핫딜 모아보기",
+  applicationName: "얼만데",
   description: "주요 커뮤니티 14곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
   keywords: [
     "얼만데",
@@ -66,6 +67,8 @@ export const metadata: Metadata = {
     statusBarStyle: "default",
   },
   openGraph: {
+    siteName: "얼만데",
+    url: "https://eolmande.pages.dev/",
     title: "얼만데 - 실시간 핫딜 모아보기",
     description: "주요 커뮤니티 14곳의 실시간 핫딜을 한눈에 모아보세요 — 얼만데",
     type: "website",
