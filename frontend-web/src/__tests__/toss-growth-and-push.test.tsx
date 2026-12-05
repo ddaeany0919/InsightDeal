@@ -464,7 +464,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
       expect(hotToggleBtn).toHaveTextContent("인기 딜만 받기");
       expect(hotToggleBtn).not.toHaveTextContent("🔥");
       expect(screen.getByTestId("toss-app-notification-card")).not.toHaveClass("glass-panel");
-      expect(screen.getByText("조건 검색 팁:")).toBeInTheDocument();
+      expect(screen.queryByText("조건 검색 팁:")).toBeNull();
 
       // 토스 로그인 연결 버튼 클릭 시 인트로 모달 선노출 후 확인 클릭 시 requestTossAppLogin() 호출 및 연결됨 배지 전환
       const loginBtn = screen.getByRole("button", { name: "토스 로그인 연결" });
@@ -656,6 +656,7 @@ describe("토스 수익화 확장 · 소프트 전면형 · 무료 푸시(anonKe
     try {
       const settingsView = render(<NotificationSettingsPage />);
       expect(await screen.findByText("브라우저 푸시 알림")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /상세 조건 \(제외어·가격·쇼핑몰\)/ }));
       expect(screen.getByRole("button", { name: /인기 딜만 받기/ })).toHaveTextContent(
         "🔥 인기 딜만 받기"
       );

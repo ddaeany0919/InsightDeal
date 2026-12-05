@@ -419,7 +419,16 @@ body {
   min-width: 0;
 }
 
-/* 토스 미니앱 전용 상단 헤더 (.nav-logo 미노출 시 검색창 + 우측 컨트롤 자연 정렬) */
+/* 토스 미니앱 전용 상단 헤더 (.nav-logo 미노출 시 검색창 + 우측 컨트롤 자연 정렬 및 이중 safe-area 상단 여백 제거) */
+.navbar.navbar--toss {
+  top: 4px;
+  margin-top: 4px;
+}
+
+.navbar.navbar--toss.navbar--scrolled {
+  top: 0;
+}
+
 .navbar.navbar--toss .header-search-shell {
   max-width: 680px;
 }
@@ -5268,7 +5277,7 @@ mark.search-highlight {
   background: var(--surface-subtle);
   border: 1px solid var(--card-border);
   width: 100%;
-  max-width: 420px;
+  max-width: none;
 }
 
 .toss-mode-tab {
@@ -5421,6 +5430,40 @@ mark.search-highlight {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--danger-text);
+}
+
+.toss-mission-completed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 10px 0;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
+  color: var(--text-main);
+  text-decoration: none;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.toss-mission-completed-bar__left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.toss-mission-completed-bar__check {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.toss-mission-completed-bar__chevron {
+  flex-shrink: 0;
+  color: var(--text-sub);
 }
 
 .toss-payback-view {

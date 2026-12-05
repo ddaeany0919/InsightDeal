@@ -403,10 +403,12 @@ describe("앱인토스 20261124-3 내비게이션 중복 헤더·뒤로가기 �
       });
     }
 
-    // 4. WCAG 2.2 SC 2.5.8 24px 터치 타겟 CSS 가드
+    // 4. WCAG 2.2 SC 2.5.8 24px 터치 타겟 CSS 및 토스 상단 safe-area 중복 제거 가드
     const cssPath = path.resolve(process.cwd(), "src/app/globals.css");
     const css = fs.readFileSync(cssPath, "utf8");
     expect(css).toMatch(/\.recent-deals-remove-btn\s*\{[^}]*width:\s*24px;[^}]*height:\s*24px;/);
     expect(css).toMatch(/\.legal-section-card a\s*\{[^}]*min-height:\s*24px;/);
+    expect(css).toMatch(/\.navbar\.navbar--toss\s*\{[^}]*top:\s*4px;[^}]*margin-top:\s*4px;/);
+    expect(css).toMatch(/\.toss-mode-tabs\s*\{[^}]*max-width:\s*none;/);
   });
 });

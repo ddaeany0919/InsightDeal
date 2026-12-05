@@ -560,6 +560,9 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
 
     await waitFor(() => {
       expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
+      expect(screen.getByTestId("toss-keyword-mission-completed-bar")).toHaveTextContent(
+        "5원 적립 완료 · 관심 키워드 더 추가하기"
+      );
     });
 
     expect(sdkMocks.tossAuthLogin).toHaveBeenCalledTimes(1);
@@ -618,9 +621,12 @@ describe("토스 미니앱 v12 로그인 · 5원 키워드 미션 · 토스쇼�
 
     render(<Home />);
 
-    // 이미 미션 완료(keyword_mission_claimed=true) 상태에서는 미션 카드가 숨겨짐
+    // 이미 미션 완료(keyword_mission_claimed=true) 상태에서는 미션 카드가 숨겨지고 초슬림 1줄 키워드 추가 바만 표시됨
     await waitFor(() => {
       expect(screen.queryByTestId("toss-keyword-mission-card")).toBeNull();
+      const completedBar = screen.getByTestId("toss-keyword-mission-completed-bar");
+      expect(completedBar).toHaveTextContent("5원 적립 완료 · 관심 키워드 더 추가하기");
+      expect(completedBar).toHaveAttribute("href", "/settings/notifications");
     });
 
     const shoppingTabBtn = screen.getByRole("tab", { name: /토스쇼핑 특가/ });

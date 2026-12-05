@@ -206,7 +206,7 @@ export default function NotificationSettingsPage() {
   } | null>(null);
 
   const isSupported = supportStatus === 'supported';
-  const isAdvancedFiltersOpen = advancedFiltersOverride ?? !isTossMiniApp;
+  const isAdvancedFiltersOpen = advancedFiltersOverride ?? false;
 
   const checkSubscription = useCallback(async () => {
     try {
@@ -1015,7 +1015,7 @@ export default function NotificationSettingsPage() {
     <div
       className="web-container"
       style={{
-        paddingTop: 'calc(32px + env(safe-area-inset-top, 0px))',
+        paddingTop: isTossMiniApp ? '12px' : 'calc(32px + env(safe-area-inset-top, 0px))',
         paddingBottom: 'calc(80px + env(safe-area-inset-bottom, 0px))',
       }}
     >
@@ -1582,11 +1582,7 @@ export default function NotificationSettingsPage() {
                   type="text"
                   value={keywordInput}
                   onChange={(e) => setKeywordInput(e.target.value)}
-                  placeholder={
-                    isTossMiniApp
-                      ? '키워드 입력 (예: 제로콜라)'
-                      : '예: 제로콜라 :15000 / -케이스'
-                  }
+                  placeholder="키워드 입력 (예: 제로콜라, 에어팟)"
                   aria-label="알림 키워드 입력"
                   style={{
                     flex: 1,
@@ -1616,7 +1612,7 @@ export default function NotificationSettingsPage() {
                   aria-expanded={isAdvancedFiltersOpen}
                   aria-controls="advanced-keyword-filters"
                   onClick={() =>
-                    setAdvancedFiltersOverride((prev) => !(prev ?? !isTossMiniApp))
+                    setAdvancedFiltersOverride((prev) => !(prev ?? false))
                   }
                   className="bounce-click"
                   style={{
@@ -1743,63 +1739,9 @@ export default function NotificationSettingsPage() {
                       {isTossMiniApp ? '인기 딜만 받기' : '🔥 인기 딜만 받기'}
                     </button>
                   </div>
-                  <div
-                    style={{
-                      fontSize: '0.83rem',
-                      color: 'var(--text-sub)',
-                      background: 'var(--surface-subtle)',
-                      border: '1px solid var(--card-border)',
-                      borderRadius: '12px',
-                      padding: '10px 14px',
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    <strong style={{ color: 'var(--text-main)' }}>조건 검색 팁:</strong> 제외어는{' '}
-                    <code>-</code>, 최소 금액은 <code>&gt;=</code>, 상한 금액은 <code>:</code>, 쇼핑몰은{' '}
-                    <code>@</code>, 인기 딜 필터는 <code>+인기</code>를 지원해요 (예:{' '}
-                    <code>아이폰 -케이스 &gt;=700000</code>, <code>콜라 -콜라겐 :20000 +인기</code>).
-                  </div>
                 </div>
               )}
             </form>
-
-            {!isTossMiniApp && (
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <span
-                  style={{
-                    fontSize: '0.82rem',
-                    color: 'var(--text-sub)',
-                    fontWeight: 700,
-                    marginRight: '2px',
-                  }}
-                >
-                  예시 키워드
-                </span>
-                {['아이폰 -케이스 >=700000', '콜라 -콜라겐 :20000 +인기', '그래픽카드', '닭가슴살', 'PS5 -커버'].map(
-                  (tag) => (
-                    <button
-                      key={tag}
-                      type="button"
-                      onClick={() => setKeywordInput(tag)}
-                      className="bounce-click"
-                      style={{
-                        minHeight: '44px',
-                        background: 'var(--surface-subtle)',
-                        border: '1px solid var(--card-border)',
-                        borderRadius: '99px',
-                        padding: '8px 14px',
-                        fontSize: '0.8rem',
-                        fontWeight: 600,
-                        color: 'var(--text-sub)',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      {tag}
-                    </button>
-                  )
-                )}
-              </div>
-            )}
 
             <div style={{ borderTop: '1px solid var(--card-border)', paddingTop: '16px' }}>
               <div

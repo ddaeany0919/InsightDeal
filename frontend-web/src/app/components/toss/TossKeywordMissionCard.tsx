@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useState } from "react";
-import { Check, Plus, X } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronRight, Plus, X } from "lucide-react";
 import {
   claimTossKeywordMission,
   getStoredTossSessionToken,
@@ -80,8 +81,33 @@ export default function TossKeywordMissionCard({
   );
   const [inlineError, setInlineError] = useState<string | null>(null);
 
-  if (!isTossMiniApp || missionClaimed || locallyClaimed) {
+  if (!isTossMiniApp) {
     return null;
+  }
+
+  if (missionClaimed || locallyClaimed) {
+    return (
+      <Link
+        href="/settings/notifications"
+        prefetch={false}
+        data-testid="toss-keyword-mission-completed-bar"
+        className="toss-mission-completed-bar bounce-click"
+      >
+        <span className="toss-mission-completed-bar__left">
+          <Check
+            size={14}
+            aria-hidden="true"
+            className="toss-mission-completed-bar__check"
+          />
+          <span>5원 적립 완료 · 관심 키워드 더 추가하기</span>
+        </span>
+        <ChevronRight
+          size={16}
+          aria-hidden="true"
+          className="toss-mission-completed-bar__chevron"
+        />
+      </Link>
+    );
   }
 
   const executeClaimKeyword = async (cleanKeyword: string) => {
