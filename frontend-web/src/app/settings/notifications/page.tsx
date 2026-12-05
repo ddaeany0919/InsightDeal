@@ -1582,7 +1582,7 @@ export default function NotificationSettingsPage() {
                   type="text"
                   value={keywordInput}
                   onChange={(e) => setKeywordInput(e.target.value)}
-                  placeholder="키워드 입력 (예: 제로콜라, 에어팟)"
+                  placeholder="예: 제로콜라, 에어팟"
                   aria-label="알림 키워드 입력"
                   style={{
                     flex: 1,
