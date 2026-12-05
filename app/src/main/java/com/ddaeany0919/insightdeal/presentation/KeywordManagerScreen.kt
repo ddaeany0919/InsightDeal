@@ -28,6 +28,8 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -40,6 +42,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material3.*
@@ -63,6 +67,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -110,6 +116,32 @@ fun KeywordManagerScreen(
     }
 
     var keywordInput by remember { mutableStateOf("") }
+    var isAdvancedFiltersOpen by remember { mutableStateOf(false) }
+    var excludeInput by remember { mutableStateOf("") }
+    var minPriceInput by remember { mutableStateOf("") }
+    var maxPriceInput by remember { mutableStateOf("") }
+    var shopFilterInput by remember { mutableStateOf("") }
+    var onlyHotInput by remember { mutableStateOf(false) }
+
+    val submitKeyword = {
+        val composedKeyword = buildSmartKeywordQuery(
+            baseKeyword = keywordInput,
+            excludeWords = excludeInput,
+            minPrice = minPriceInput,
+            maxPrice = maxPriceInput,
+            shopFilter = shopFilterInput,
+            onlyHot = onlyHotInput
+        )
+        if (composedKeyword.isNotBlank()) {
+            viewModel.addKeyword(composedKeyword)
+            keywordInput = ""
+            excludeInput = ""
+            minPriceInput = ""
+            maxPriceInput = ""
+            shopFilterInput = ""
+            onlyHotInput = false
+        }
+    }
 
     // 시간 피커 다이얼로그용 상태
     var showTimePickerDialog by remember { mutableStateOf(false) }
@@ -1018,8 +1050,10 @@ fun KeywordManagerScreen(
                                 value = keywordInput,
                                 onValueChange = { keywordInput = it },
                                 modifier = Modifier.weight(1f),
-                                placeholder = { Text("예: 아이폰 -케이스 >=500000 :1500000 +인기", fontSize = 12.5.sp) },
+                                placeholder = { Text("키워드 입력 (예: 제로콜라, 에어팟)", fontSize = 13.sp) },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                keyboardActions = KeyboardActions(onDone = { submitKeyword() }),
                                 shape = RoundedCornerShape(14.dp),
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -1029,12 +1063,7 @@ fun KeywordManagerScreen(
                             )
                             Spacer(modifier = Modifier.width(10.dp))
                             Button(
-                                onClick = {
-                                    if (keywordInput.isNotBlank()) {
-                                        viewModel.addKeyword(keywordInput.trim())
-                                        keywordInput = ""
-                                    }
-                                },
+                                onClick = { submitKeyword() },
                                 modifier = Modifier.heightIn(min = 56.dp),
                                 shape = RoundedCornerShape(14.dp),
                                 enabled = !isLoading
@@ -1051,123 +1080,221 @@ fun KeywordManagerScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        val hasHotTokenInInput = keywordInput.trim().split(Regex("\\s+")).any {
-                            val low = it.lowercase()
-                            low == "+인기" || low == "+hot" || low == "*hot" || low == "#인기"
-                        }
-                        @OptIn(ExperimentalLayoutApi::class)
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        val activeAdvancedCount = remember(
+                            excludeInput,
+                            minPriceInput,
+                            maxPriceInput,
+                            shopFilterInput,
+                            onlyHotInput
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                    .clickable {
-                                        val base = keywordInput.trimEnd()
-                                        keywordInput = if (base.isEmpty()) "-" else "$base -"
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
+                            listOf(
+                                excludeInput.isNotBlank(),
+                                minPriceInput.any { it.isDigit() },
+                                maxPriceInput.any { it.isDigit() },
+                                shopFilterInput.isNotBlank(),
+                                onlyHotInput
+                            ).count { it }
+                        }
+                        Surface(
+                            onClick = { isAdvancedFiltersOpen = !isAdvancedFiltersOpen },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (activeAdvancedCount > 0 || isAdvancedFiltersOpen) {
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.08f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                            },
+                            border = BorderStroke(
+                                width = 1.dp,
+                                color = if (activeAdvancedCount > 0 || isAdvancedFiltersOpen) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (isAdvancedFiltersOpen) "펼쳐짐" else "접힘"
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = "+ 제외단어 (-단어)",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    text = if (activeAdvancedCount > 0) {
+                                        "상세 조건 (제외어·가격·쇼핑몰) · ${activeAdvancedCount}개"
+                                    } else {
+                                        "상세 조건 (제외어·가격·쇼핑몰)"
+                                    },
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (activeAdvancedCount > 0 || isAdvancedFiltersOpen) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    }
                                 )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                    .clickable {
-                                        val base = keywordInput.trimEnd()
-                                        keywordInput = if (base.isEmpty()) ">=" else "$base >="
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "+ 최소금액 (>=가격)",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                    .clickable {
-                                        val base = keywordInput.trimEnd()
-                                        keywordInput = if (base.isEmpty()) ":" else "$base :"
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "+ 상한금액 (:가격)",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(
-                                        if (hasHotTokenInInput) {
-                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
-                                        }
-                                    )
-                                    .border(
-                                        width = if (hasHotTokenInInput) 1.dp else 0.dp,
-                                        color = if (hasHotTokenInInput) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent,
-                                        shape = RoundedCornerShape(8.dp)
-                                    )
-                                    .clickable {
-                                        val tokens = keywordInput.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-                                        keywordInput = if (hasHotTokenInInput) {
-                                            tokens.filterNot {
-                                                val low = it.lowercase()
-                                                low == "+인기" || low == "+hot" || low == "*hot" || low == "#인기"
-                                            }.joinToString(" ")
-                                        } else {
-                                            val base = keywordInput.trimEnd()
-                                            if (base.isEmpty()) "+인기" else "$base +인기"
-                                        }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "🔥 인기만 (+인기)",
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (hasHotTokenInInput) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                Icon(
+                                    imageVector = if (isAdvancedFiltersOpen) {
+                                        Icons.Default.KeyboardArrowUp
+                                    } else {
+                                        Icons.Default.KeyboardArrowDown
+                                    },
+                                    contentDescription = null,
+                                    tint = if (activeAdvancedCount > 0 || isAdvancedFiltersOpen) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.size(18.dp)
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "-제외어, >=최소금액, :최대금액, +인기(인기 딜만) 조건을 조합해 알림을 정교하게 받을 수 있어요.",
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = LocalInsightDealColors.current.textMuted
-                        )
+
+                        AnimatedVisibility(
+                            visible = isAdvancedFiltersOpen,
+                            enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                            exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = excludeInput,
+                                    onValueChange = { excludeInput = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("제외어 (예: 케이스 필름)", fontSize = 12.5.sp) },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !isLoading
+                                )
+                                if (isLargeFontScale) {
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = minPriceInput,
+                                            onValueChange = { value -> minPriceInput = value.filter { it.isDigit() } },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            placeholder = { Text("최소 금액 (원)", fontSize = 12.5.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Next
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            enabled = !isLoading
+                                        )
+                                        OutlinedTextField(
+                                            value = maxPriceInput,
+                                            onValueChange = { value -> maxPriceInput = value.filter { it.isDigit() } },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            placeholder = { Text("상한 금액 (원)", fontSize = 12.5.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Next
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            enabled = !isLoading
+                                        )
+                                    }
+                                } else {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedTextField(
+                                            value = minPriceInput,
+                                            onValueChange = { value -> minPriceInput = value.filter { it.isDigit() } },
+                                            modifier = Modifier.weight(1f),
+                                            placeholder = { Text("최소 금액 (원)", fontSize = 12.5.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Next
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            enabled = !isLoading
+                                        )
+                                        OutlinedTextField(
+                                            value = maxPriceInput,
+                                            onValueChange = { value -> maxPriceInput = value.filter { it.isDigit() } },
+                                            modifier = Modifier.weight(1f),
+                                            placeholder = { Text("상한 금액 (원)", fontSize = 12.5.sp) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Number,
+                                                imeAction = ImeAction.Next
+                                            ),
+                                            shape = RoundedCornerShape(12.dp),
+                                            enabled = !isLoading
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = shopFilterInput,
+                                    onValueChange = { shopFilterInput = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    placeholder = { Text("쇼핑몰 (예: 쿠팡)", fontSize = 12.5.sp) },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                    keyboardActions = KeyboardActions(onDone = { submitKeyword() }),
+                                    shape = RoundedCornerShape(12.dp),
+                                    enabled = !isLoading
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(
+                                            if (onlyHotInput) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                                            }
+                                        )
+                                        .border(
+                                            width = 1.dp,
+                                            color = if (onlyHotInput) {
+                                                MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                                            } else {
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                                            },
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .semantics {
+                                            role = Role.Checkbox
+                                            selected = onlyHotInput
+                                        }
+                                        .clickable(enabled = !isLoading) {
+                                            onlyHotInput = !onlyHotInput
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "🔥 인기 딜만 받기",
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (onlyHotInput) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -1441,6 +1568,62 @@ internal data class SmartKeywordBadge(
     val kind: String
 )
 
+internal fun buildSmartKeywordQuery(
+    baseKeyword: String,
+    excludeWords: String = "",
+    minPrice: String = "",
+    maxPrice: String = "",
+    shopFilter: String = "",
+    onlyHot: Boolean = false
+): String {
+    val base = baseKeyword.trim()
+    if (base.isEmpty()) return ""
+
+    val baseTokens = base.split(Regex("\\s+")).filter { it.isNotBlank() }
+    val baseLower = baseTokens.map { it.lowercase() }
+    val tokens = mutableListOf(base)
+
+    val excludeTokens = excludeWords.trim()
+        .split(Regex("[\\s,]+"))
+        .map { it.trim().trimStart('-') }
+        .filter { it.isNotBlank() }
+    for (ex in excludeTokens) {
+        val candidate = "-$ex"
+        if (baseLower.none { it == candidate.lowercase() }) {
+            tokens.add(candidate)
+        }
+    }
+
+    val minDigits = minPrice.filter { it.isDigit() }
+    val minNumber = minDigits.toLongOrNull() ?: 0L
+    val hasMinPrice = baseLower.any { it.startsWith(">=") || it.startsWith("min:") }
+    if (minNumber > 0L && !hasMinPrice) {
+        tokens.add(">=$minNumber")
+    }
+
+    val maxDigits = maxPrice.filter { it.isDigit() }
+    val maxNumber = maxDigits.toLongOrNull() ?: 0L
+    val hasMaxPrice = baseTokens.any {
+        it.startsWith(":") && (it.removePrefix(":").replace(",", "").toLongOrNull() ?: 0L) > 0L
+    }
+    if (maxNumber > 0L && !hasMaxPrice) {
+        tokens.add(":$maxNumber")
+    }
+
+    val cleanShop = shopFilter.trim().trimStart('@').replace(Regex("\\s+"), "")
+    val hasShop = baseTokens.any { it.startsWith("@") && it.length > 1 }
+    if (cleanShop.isNotEmpty() && !hasShop) {
+        tokens.add("@$cleanShop")
+    }
+
+    val hasHot = baseLower.any { it == "+인기" || it == "+hot" || it == "*hot" || it == "#인기" }
+    if (onlyHot && !hasHot) {
+        tokens.add("+인기")
+    }
+
+    return tokens.joinToString(" ").trim()
+}
+
 internal fun parseSmartKeywordBadges(rawKeyword: String): List<SmartKeywordBadge> {
     val tokens = rawKeyword.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
     if (tokens.isEmpty()) return emptyList()
@@ -1475,6 +1658,9 @@ internal fun parseSmartKeywordBadges(rawKeyword: String): List<SmartKeywordBadge
                 } else {
                     badges.add(SmartKeywordBadge(label = tok, kind = "base"))
                 }
+            }
+            tok.startsWith("@") && tok.length > 1 -> {
+                badges.add(SmartKeywordBadge(label = "쇼핑몰: ${tok.substring(1)}", kind = "shop"))
             }
             tok.startsWith("-") && tok.length > 1 -> {
                 badges.add(SmartKeywordBadge(label = "제외: ${tok.substring(1)}", kind = "exclude"))

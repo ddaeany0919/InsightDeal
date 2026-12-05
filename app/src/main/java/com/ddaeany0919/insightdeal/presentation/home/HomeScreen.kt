@@ -5374,7 +5374,7 @@ fun KeywordSettingsBottomSheet(
             OutlinedTextField(
                 value = keywordText,
                 onValueChange = { keywordText = it },
-                placeholder = { Text("예: 맥북") },
+                placeholder = { Text("키워드 입력 (예: 제로콜라, 에어팟)") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                     imeAction = androidx.compose.ui.text.input.ImeAction.Done
                 ),

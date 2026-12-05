@@ -153,4 +153,43 @@ class InsightDealResponsiveA11yUnitTest {
             flowRowCount >= 2
         )
     }
+
+    @Test
+    fun keywordManagerScreen_simplifiesInputUxAndHidesDeveloperSyntax() {
+        val javaRoot = resolveAppJavaRoot()
+        val kwSrc = File(
+            javaRoot,
+            "com/ddaeany0919/insightdeal/presentation/KeywordManagerScreen.kt"
+        ).readText()
+        val homeSrc = File(
+            javaRoot,
+            "com/ddaeany0919/insightdeal/presentation/home/HomeScreen.kt"
+        ).readText()
+
+        assertTrue(
+            "KeywordManagerScreen 입력란은 웹·토스와 동일한 일반 사용자용 placeholder를 사용해야 합니다.",
+            kwSrc.contains("키워드 입력 (예: 제로콜라, 에어팟)")
+        )
+        assertTrue(
+            "KeywordManagerScreen 상세 조건 영역은 기본 접힘(false) 토글로 제공되어야 합니다.",
+            kwSrc.contains("var isAdvancedFiltersOpen by remember { mutableStateOf(false) }") &&
+                kwSrc.contains("상세 조건 (제외어·가격·쇼핑몰)") &&
+                kwSrc.contains("buildSmartKeywordQuery(")
+        )
+        assertFalse(
+            "개발자 문법 예시 placeholder 및 원시 문법 도움말/칩이 기본 UI에 노출되면 안 됩니다.",
+            kwSrc.contains("예: 아이폰 -케이스 >=500000 :1500000 +인기") ||
+                kwSrc.contains("+ 제외단어 (-단어)") ||
+                kwSrc.contains("+ 최소금액 (>=가격)") ||
+                kwSrc.contains("+ 상한금액 (:가격)") ||
+                kwSrc.contains("🔥 인기만 (+인기)") ||
+                kwSrc.contains("-제외어, >=최소금액, :최대금액, +인기")
+        )
+        assertTrue(
+            "HomeScreen KeywordSettingsBottomSheet도 동일한 placeholder를 사용해야 합니다.",
+            homeSrc.substringAfter("fun KeywordSettingsBottomSheet(")
+                .substringBefore("fun CoupangSettingsDialog(")
+                .contains("키워드 입력 (예: 제로콜라, 에어팟)")
+        )
+    }
 }

@@ -3,6 +3,7 @@ package com.ddaeany0919.insightdeal
 import com.ddaeany0919.insightdeal.models.AiSummaryItem
 import com.ddaeany0919.insightdeal.models.DealItem
 import com.ddaeany0919.insightdeal.presentation.SmartKeywordBadge
+import com.ddaeany0919.insightdeal.presentation.buildSmartKeywordQuery
 import com.ddaeany0919.insightdeal.presentation.parseSmartKeywordBadges
 import com.ddaeany0919.insightdeal.presentation.resolveEffectiveAiSummaryItems
 import com.ddaeany0919.insightdeal.presentation.shouldShowFallbackSummary
@@ -87,14 +88,53 @@ class InsightDealOptionBAndKeywordFilterUnitTest {
             badges
         )
 
-        val alt = parseSmartKeywordBadges("노트북 min:800000 *hot")
+        val alt = parseSmartKeywordBadges("노트북 min:800000 @쿠팡 *hot")
         assertEquals(
             listOf(
                 SmartKeywordBadge(label = "노트북", kind = "base"),
                 SmartKeywordBadge(label = "800,000원 이상", kind = "min_price"),
+                SmartKeywordBadge(label = "쇼핑몰: 쿠팡", kind = "shop"),
                 SmartKeywordBadge(label = "인기만", kind = "hot_only")
             ),
             alt
+        )
+    }
+
+    @Test
+    fun buildSmartKeywordQuery_composesStructuredFieldsAndDeduplicatesRawSyntax() {
+        assertEquals(
+            "",
+            buildSmartKeywordQuery(
+                baseKeyword = "   ",
+                excludeWords = "케이스",
+                minPrice = "50000",
+                onlyHot = true
+            )
+        )
+
+        assertEquals(
+            "에어팟 -케이스 -필름 >=100000 :250000 @쿠팡 +인기",
+            buildSmartKeywordQuery(
+                baseKeyword = "에어팟",
+                excludeWords = "케이스, -필름",
+                minPrice = "100,000",
+                maxPrice = "250000",
+                shopFilter = "@쿠팡",
+                onlyHot = true
+            )
+        )
+
+        // 파워유저가 원시 문법을 직접 입력해도 중복 토큰이 붙지 않음
+        assertEquals(
+            "아이폰 -케이스 >=500000 :1500000 @11번가 +인기",
+            buildSmartKeywordQuery(
+                baseKeyword = "아이폰 -케이스 >=500000 :1500000 @11번가 +인기",
+                excludeWords = "케이스",
+                minPrice = "700000",
+                maxPrice = "1200000",
+                shopFilter = "쿠팡",
+                onlyHot = true
+            )
         )
     }
 }
