@@ -34,6 +34,19 @@ _EXECUTE_PROMOTION_PATH = "/api-partner/v1/apps-in-toss/promotion/execute-promot
 KEYWORD_MISSION_REWARD_KRW = 5
 PAYBACK_MIN_ORDER_KRW = 10000
 PAYBACK_REWARD_KRW = 300
+
+
+def get_keyword_mission_reward_krw() -> int:
+    """키워드 알림 첫 등록 리워드 금액(기본 5원, TOSS_PROMO_KEYWORD_AMOUNT_KRW 오버라이드 허용)."""
+    raw = os.getenv("TOSS_PROMO_KEYWORD_AMOUNT_KRW", "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+            if parsed > 0:
+                return parsed
+        except ValueError:
+            pass
+    return KEYWORD_MISSION_REWARD_KRW
 DAILY_USER_REWARD_CAP_KRW = 5000
 _DEFAULT_SESSION_TTL_SECONDS = 86400 * 30
 _KST = timezone(timedelta(hours=9))
@@ -443,7 +456,7 @@ def get_user_daily_reward_total_krw(
     q = db.query(func.coalesce(func.sum(models.TossRewardClaim.amount_krw), 0)).filter(
         models.TossRewardClaim.user_key == user_key,
         models.TossRewardClaim.created_at >= day_start_utc_naive,
-        models.TossRewardClaim.status.in_(("paid", "pending")),
+        models.TossRewardClaim.status.in_(("paid", "pending", "processing")),
     )
     if exclude_claim_id is not None:
         q = q.filter(models.TossRewardClaim.id != exclude_claim_id)
@@ -516,15 +529,15 @@ def run_toss_promotion_test_call(
     http_client: Optional[httpx.Client] = None,
 ) -> dict[str, Any]:
     """
-    TEST_ 프리픽스 프로모션 코드 및 TEST_ 유저 키에 대해서만 2단계 mTLS 테스트 지급 호출을 수행합니다.
-    (실제 포인트 차감이나 실제 유저 지급은 원천 차단)
+    TEST_ 프리픽스 프로모션 코드에 대해서만 2단계 mTLS 테스트 지급 호출을 수행합니다.
+    (실제 포인트 차감은 토스 서버가 TEST_ 코드에서 원천 차단하며, 토스 사양상 실제 userKey 전달도 허용)
     """
     clean_promo = (promotion_code or "").strip()
     clean_user = (test_user_key or "").strip()
     if not clean_promo.startswith("TEST_"):
         raise TossValidationError("promotion_code must start with 'TEST_'")
-    if not clean_user.startswith("TEST_"):
-        raise TossValidationError("test_user_key must start with 'TEST_'")
+    if not clean_user or re.search(r"[\x00-\x1f\x7f]", clean_user):
+        raise TossValidationError("test_user_key must be non-empty")
     if int(amount_krw) <= 0:
         raise TossValidationError("amount_krw must be positive")
 
@@ -626,10 +639,21 @@ def execute_promotion_payout(
             claim.reason = "paid"
         else:
             err_code = res_2step.get("error_code") or "failed"
+            err_msg = str(res_2step.get("error_message") or "").strip()
             prefix = "api_error_get_key_" if res_2step.get("step") == "get-key" else "api_error_"
-            logger.warning("[TossPromo] 지급 거부/실패: claim_id=%s step=%s code=%s", claim.id, res_2step.get("step"), err_code)
-            claim.status = "failed"
-            claim.reason = f"{prefix}{err_code}"
+            logger.warning(
+                "[TossPromo] 지급 거부/실패: claim_id=%s step=%s code=%s msg=%s",
+                claim.id,
+                res_2step.get("step"),
+                err_code,
+                err_msg,
+            )
+            if str(err_code) == "4114" or "이미 지급" in err_msg or "중복" in err_msg:
+                claim.status = "rejected"
+                claim.reason = f"duplicate_reward:{err_code}"
+            else:
+                claim.status = "failed"
+                claim.reason = f"{prefix}{err_code}"
     except Exception as exc:
         logger.warning("[TossPromo] 지급 통신 예외: claim_id=%s err=%s", claim.id, type(exc).__name__)
         claim.promotion_code = clean_promo
@@ -733,39 +757,46 @@ def claim_keyword_mission(
         .filter(models.TossRewardClaim.dedup_key == dedup_key)
         .first()
     )
-    if existing_claim is not None:
+    reward_krw = get_keyword_mission_reward_krw()
+    if existing_claim is not None and existing_claim.status != "failed":
         return {
             "ok": True,
             "keyword": clean_kw,
             "rewarded": False,
             "reward_status": "already_claimed",
             "amount_krw": 0,
-            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
+            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! ({reward_krw}원 첫 등록 리워드는 1회만 지급됩니다)",
         }
 
-    daily_used = get_user_daily_reward_total_krw(db, user_key, now_kst=now_kst)
-    if daily_used + KEYWORD_MISSION_REWARD_KRW > DAILY_USER_REWARD_CAP_KRW:
-        rejected_claim = models.TossRewardClaim(
-            user_key=user_key,
-            claim_type="keyword_mission",
-            dedup_key=dedup_key,
-            amount_krw=0,
-            status="rejected",
-            reason="daily_cap_exceeded",
-        )
-        try:
-            db.add(rejected_claim)
-            db.commit()
-        except IntegrityError:
-            db.rollback()
-            return {
-                "ok": True,
-                "keyword": clean_kw,
-                "rewarded": False,
-                "reward_status": "already_claimed",
-                "amount_krw": 0,
-                "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
-            }
+    daily_used = get_user_daily_reward_total_krw(
+        db,
+        user_key,
+        now_kst=now_kst,
+        exclude_claim_id=existing_claim.id if existing_claim is not None else None,
+    )
+    if daily_used + reward_krw > DAILY_USER_REWARD_CAP_KRW:
+        if existing_claim is None:
+            rejected_claim = models.TossRewardClaim(
+                user_key=user_key,
+                claim_type="keyword_mission",
+                dedup_key=dedup_key,
+                amount_krw=0,
+                status="rejected",
+                reason="daily_cap_exceeded",
+            )
+            try:
+                db.add(rejected_claim)
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                return {
+                    "ok": True,
+                    "keyword": clean_kw,
+                    "rewarded": False,
+                    "reward_status": "already_claimed",
+                    "amount_krw": 0,
+                    "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! ({reward_krw}원 첫 등록 리워드는 1회만 지급됩니다)",
+                }
         return {
             "ok": True,
             "keyword": clean_kw,
@@ -777,29 +808,59 @@ def claim_keyword_mission(
 
     cfg = get_toss_rewards_config()
     promo_code = cfg["keyword_promo_code"]
-    claim = models.TossRewardClaim(
-        user_key=user_key,
-        claim_type="keyword_mission",
-        dedup_key=dedup_key,
-        amount_krw=KEYWORD_MISSION_REWARD_KRW,
-        status="pending",
-        promotion_code=promo_code or None,
-        reason="pending",
-    )
-    try:
-        db.add(claim)
+    if existing_claim is not None:
+        updated = (
+            db.query(models.TossRewardClaim)
+            .filter(
+                models.TossRewardClaim.id == existing_claim.id,
+                models.TossRewardClaim.status == "failed",
+            )
+            .update(
+                {
+                    "status": "pending",
+                    "amount_krw": reward_krw,
+                    "promotion_code": promo_code or None,
+                    "reason": "retrying",
+                },
+                synchronize_session=False,
+            )
+        )
         db.commit()
-        db.refresh(claim)
-    except IntegrityError:
-        db.rollback()
-        return {
-            "ok": True,
-            "keyword": clean_kw,
-            "rewarded": False,
-            "reward_status": "already_claimed",
-            "amount_krw": 0,
-            "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! (5원 첫 등록 리워드는 1회만 지급됩니다)",
-        }
+        if updated == 0:
+            return {
+                "ok": True,
+                "keyword": clean_kw,
+                "rewarded": False,
+                "reward_status": "already_claimed",
+                "amount_krw": 0,
+                "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! ({reward_krw}원 첫 등록 리워드는 1회만 지급됩니다)",
+            }
+        db.refresh(existing_claim)
+        claim = existing_claim
+    else:
+        claim = models.TossRewardClaim(
+            user_key=user_key,
+            claim_type="keyword_mission",
+            dedup_key=dedup_key,
+            amount_krw=reward_krw,
+            status="pending",
+            promotion_code=promo_code or None,
+            reason="pending",
+        )
+        try:
+            db.add(claim)
+            db.commit()
+            db.refresh(claim)
+        except IntegrityError:
+            db.rollback()
+            return {
+                "ok": True,
+                "keyword": clean_kw,
+                "rewarded": False,
+                "reward_status": "already_claimed",
+                "amount_krw": 0,
+                "message": f"'{clean_kw}' 키워드 알림이 등록되었어요! ({reward_krw}원 첫 등록 리워드는 1회만 지급됩니다)",
+            }
 
     claim = execute_promotion_payout(
         db,
@@ -809,11 +870,14 @@ def claim_keyword_mission(
         now_kst=now_kst,
     )
     if claim.status == "paid":
-        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 토스포인트 5원이 지급되었어요."
+        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 토스포인트 {reward_krw}원이 지급되었어요."
     elif claim.status == "pending":
-        msg = f"'{clean_kw}' 키워드 알림 등록 완료! 5원 리워드 적립이 접수되었습니다."
+        msg = f"'{clean_kw}' 키워드 알림 등록 완료! {reward_krw}원 리워드 적립이 접수되었습니다."
     elif claim.status == "rejected":
-        msg = f"'{clean_kw}' 키워드 알림 등록 완료! (일일 적립 한도로 리워드가 제한되었습니다)"
+        if str(claim.reason or "").startswith("duplicate_reward"):
+            msg = f"'{clean_kw}' 키워드 알림이 등록되었어요! ({reward_krw}원 첫 등록 리워드는 1회만 지급됩니다)"
+        else:
+            msg = f"'{clean_kw}' 키워드 알림 등록 완료! (일일 적립 한도로 리워드가 제한되었습니다)"
     else:
         msg = f"'{clean_kw}' 키워드 알림이 등록되었어요! (리워드 지급 대기/재시도 필요)"
 
@@ -1379,7 +1443,10 @@ def get_user_rewards_summary(db: Session, user_key: str) -> dict[str, Any]:
     )
     kw_claimed = (
         db.query(models.TossRewardClaim.id)
-        .filter(models.TossRewardClaim.dedup_key == f"kw:{user_key}")
+        .filter(
+            models.TossRewardClaim.dedup_key == f"kw:{user_key}",
+            models.TossRewardClaim.status != "failed",
+        )
         .first()
         is not None
     )
@@ -1421,7 +1488,7 @@ def get_user_rewards_summary(db: Session, user_key: str) -> dict[str, Any]:
         "authenticated": True,
         "user_key_masked": mask_user_key(user_key),
         "keyword_mission_claimed": kw_claimed,
-        "keyword_mission_reward_krw": KEYWORD_MISSION_REWARD_KRW,
+        "keyword_mission_reward_krw": get_keyword_mission_reward_krw(),
         "payback_min_order_krw": PAYBACK_MIN_ORDER_KRW,
         "payback_reward_krw": PAYBACK_REWARD_KRW,
         "pending_count": pending_count,

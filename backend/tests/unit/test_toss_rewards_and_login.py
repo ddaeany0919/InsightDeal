@@ -241,6 +241,15 @@ def test_keyword_mission_1_per_user_key_dedup_and_payout(isolated_toss_rewards_e
     assert promo_calls[1][1] == "user-paid-1"
     assert promo_calls[1][2] == {"promotionCode": "PROMO_KW_5", "key": "promo-tx-1", "amount": 5}
 
+    # 2-1) TOSS_PROMO_KEYWORD_AMOUNT_KRW=10 환경변수 오버라이드 검증
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_AMOUNT_KRW", "10")
+    assert trs.get_keyword_mission_reward_krw() == 10
+    me_override = client.get("/api/toss/me", headers={"X-Toss-Session": trs.create_toss_session_token("user-override-10")})
+    assert me_override.status_code == 200
+    assert me_override.json()["keyword_mission_reward_krw"] == 10
+    monkeypatch.delenv("TOSS_PROMO_KEYWORD_AMOUNT_KRW", raising=False)
+    assert trs.get_keyword_mission_reward_krw() == 5
+
     # 다른 키워드로 2번째 요청해도 키워드 알림은 등록되나 리워드는 1회 제한
     res2 = client.post(
         "/api/toss/missions/keyword-alert",
@@ -1007,7 +1016,7 @@ def test_toss_promotion_test_call_endpoint(isolated_toss_rewards_env, monkeypatc
         == 401
     )
 
-    # 400 if promotion_code or test_user_key lacks TEST_ prefix (or non-positive amount)
+    # 400 if promotion_code lacks TEST_ prefix, test_user_key is empty, or non-positive amount
     admin_hdr = {"X-Admin-Key": "admin-test-call-secret"}
     assert (
         client.post(
@@ -1020,7 +1029,7 @@ def test_toss_promotion_test_call_endpoint(isolated_toss_rewards_env, monkeypatc
     assert (
         client.post(
             "/api/toss/promotions/test-call",
-            json={"promotion_code": "TEST_PROMO_01", "test_user_key": "4455667788"},
+            json={"promotion_code": "TEST_PROMO_01", "test_user_key": "   "},
             headers=admin_hdr,
         ).status_code
         == 400
@@ -1034,6 +1043,17 @@ def test_toss_promotion_test_call_endpoint(isolated_toss_rewards_env, monkeypatc
         == 400
     )
     assert len(promo_calls) == 0
+
+    # 실제 토스 숫자형 userKey + TEST_ 프로모션 코드도 허용되어 200 SUCCESS 반환
+    res_real_user = client.post(
+        "/api/toss/promotions/test-call",
+        json={"promotion_code": "TEST_PROMO_01", "amount_krw": 5, "test_user_key": "4455667788"},
+        headers=admin_hdr,
+    )
+    assert res_real_user.status_code == 200
+    assert res_real_user.json()["ok"] is True
+    assert promo_calls[0][1] == "4455667788"
+    promo_calls.clear()
 
     # 200 {ok: True} when valid mock 2-step API succeeds
     res_ok = client.post(
@@ -1135,3 +1155,94 @@ def test_oauth2_and_unlink_spec_edge_cases(isolated_toss_rewards_env, monkeypatc
         assert row is not None and row.unlinked_at is not None
     finally:
         db.close()
+
+
+def test_failed_keyword_claim_retries_via_cas_and_blocks_duplicate_error(isolated_toss_rewards_env, monkeypatch):
+    client, SessionCls = isolated_toss_rewards_env
+    monkeypatch.setenv("TOSS_PROMO_KEYWORD_CODE", "PROMO_KW_RETRY")
+    mode = {"behavior": "fail_4109"}
+    promo_calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        promo_calls.append(request.url.path)
+        if request.url.path.endswith("/execute-promotion/get-key"):
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "retry-key-1"}})
+        if request.url.path.endswith("/execute-promotion"):
+            if mode["behavior"] == "fail_4109":
+                return httpx.Response(
+                    200,
+                    json={"resultType": "FAIL", "error": {"errorCode": "4109", "reason": "프로모션이 실행중이 아니에요"}},
+                )
+            if mode["behavior"] == "fail_duplicate":
+                return httpx.Response(
+                    200,
+                    json={"resultType": "FAIL", "error": {"errorCode": "4114", "reason": "이미 지급된 프로모션입니다"}},
+                )
+            return httpx.Response(200, json={"resultType": "SUCCESS", "success": {"key": "retry-key-1"}})
+        raise AssertionError(f"Unexpected path: {request.url.path}")
+
+    _install_mock_toss_http(monkeypatch, handler)
+
+    # 1) 4109 일시 실패 시 status=failed 기록 & /api/toss/me keyword_mission_claimed=False 유지
+    tok_retry = trs.create_toss_session_token("user-retry-1")
+    r_fail = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "생수"},
+        headers={"X-Toss-Session": tok_retry},
+    )
+    assert r_fail.status_code == 200
+    assert r_fail.json()["rewarded"] is False
+    assert r_fail.json()["reward_status"] == "failed"
+
+    me_after_fail = client.get("/api/toss/me", headers={"X-Toss-Session": tok_retry})
+    assert me_after_fail.status_code == 200
+    assert me_after_fail.json()["keyword_mission_claimed"] is False
+
+    # 2) 프로모션 활성화 후 재시도 -> CAS 선점으로 1회 지급(paid) 완료 및 이후 already_claimed 차단
+    mode["behavior"] = "success"
+    r_retry = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "햇반"},
+        headers={"X-Toss-Session": tok_retry},
+    )
+    assert r_retry.status_code == 200
+    assert r_retry.json()["rewarded"] is True
+    assert r_retry.json()["reward_status"] == "paid"
+    assert r_retry.json()["amount_krw"] == 5
+
+    me_after_paid = client.get("/api/toss/me", headers={"X-Toss-Session": tok_retry})
+    assert me_after_paid.status_code == 200
+    assert me_after_paid.json()["keyword_mission_claimed"] is True
+
+    calls_before_dup = len(promo_calls)
+    r_dup = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "치킨"},
+        headers={"X-Toss-Session": tok_retry},
+    )
+    assert r_dup.status_code == 200
+    assert r_dup.json()["rewarded"] is False
+    assert r_dup.json()["reward_status"] == "already_claimed"
+    assert len(promo_calls) == calls_before_dup
+
+    # 3) 토스 API가 중복 지급(4114 / 이미 지급) 반환 시 status=rejected 확정으로 무한 재시도 차단
+    mode["behavior"] = "fail_duplicate"
+    tok_dup_api = trs.create_toss_session_token("user-dup-api-1")
+    r_api_dup = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "커피"},
+        headers={"X-Toss-Session": tok_dup_api},
+    )
+    assert r_api_dup.status_code == 200
+    assert r_api_dup.json()["rewarded"] is False
+    assert r_api_dup.json()["reward_status"] == "rejected"
+
+    calls_after_rejected = len(promo_calls)
+    r_api_dup2 = client.post(
+        "/api/toss/missions/keyword-alert",
+        json={"keyword": "라떼"},
+        headers={"X-Toss-Session": tok_dup_api},
+    )
+    assert r_api_dup2.status_code == 200
+    assert r_api_dup2.json()["reward_status"] == "already_claimed"
+    assert len(promo_calls) == calls_after_rejected
