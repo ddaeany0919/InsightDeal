@@ -313,9 +313,9 @@ class AsyncBaseScraper(ABC):
         self._last_http_status: Optional[int] = None
 
     async def __aenter__(self):
-        # chrome124 위장을 통해 Cloudflare 430/403 우회 (펨코 Wasm 쿠키 캐시 자동 주입)
+        # chrome 최신 지문 위장을 통해 Cloudflare 430/403 우회 (펨코 Wasm 쿠키 캐시 자동 주입)
         init_cookies = _FMKOREA_WASM_COOKIES.copy() if _FMKOREA_WASM_COOKIES else None
-        self.client = AsyncSession(impersonate='chrome124', timeout=20.0, cookies=init_cookies)
+        self.client = AsyncSession(impersonate='chrome', timeout=20.0, cookies=init_cookies)
         return self
 
     async def __aexit__(self, exc_type, exc_val, exc_tb):
@@ -344,8 +344,8 @@ class AsyncBaseScraper(ABC):
             if relay_html:
                 return relay_html
 
-        # 2. 클라우드 환경에서는 불필요한 4회 지문 로테이션을 1회('chrome124')로 축소하고 타임아웃을 5.0초로 타이트하게 설정
-        impersonates = ['chrome124'] if IS_CLOUD_ENV else ['chrome124', 'safari17_0', 'edge101', 'chrome120']
+        # 2. 클라우드 환경에서는 지문 로테이션을 1회('chrome')로 축소하고 로컬에서는 최신 Chrome/Safari 위장 순으로 재시도
+        impersonates = ['chrome'] if IS_CLOUD_ENV else ['chrome', 'chrome136', 'safari', 'chrome124']
         req_headers = headers if headers is not None else self._get_headers()
         
         async with self.semaphore:
@@ -548,7 +548,7 @@ class AsyncBaseScraper(ABC):
                     try:
                         await self.client.close()
                         self.client = AsyncSession(
-                            impersonate="chrome124",
+                            impersonate="chrome",
                             timeout=20.0,
                             cookies=_FMKOREA_WASM_COOKIES.copy(),
                         )

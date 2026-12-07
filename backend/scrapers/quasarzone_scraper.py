@@ -373,6 +373,20 @@ class QuasarzoneScraper(AsyncBaseScraper):
                 logger.info(f"✨ [퀘이사존 og:image] 외부 아웃링크/상품명에서 고화질 썸네일 확보: {og_img}")
                 image_url = og_img
 
+        if not image_url:
+            qz_og = soup.select_one('meta[property="og:image"]')
+            qz_og_url = (qz_og.get('content') or '').strip() if qz_og else ''
+            if qz_og_url:
+                if qz_og_url.startswith('//'):
+                    qz_og_url = "https:" + qz_og_url
+                elif not qz_og_url.startswith('http'):
+                    qz_og_url = urljoin("https://quasarzone.com", qz_og_url)
+                low_og = qz_og_url.lower()
+                if qz_og_url.startswith('http') and not any(
+                    bad in low_og for bad in ('logo', 'noimg', 'no_image', 'default', 'banner', 'icon', 'avatar', 'og_qz', 'quasarzone_og')
+                ):
+                    image_url = qz_og_url
+
         result = {
             "price": price,
             "currency": currency,

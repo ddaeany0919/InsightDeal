@@ -6133,6 +6133,19 @@ async def ingest_scraped_deals_batch(
     new_inserted_images: list[str] = []
     new_inserted_ids: list[int] = []
 
+    def _extract_signed_body_image_urls(html_body: str | None) -> list[str]:
+        if not html_body or ("arca.live" not in html_body and "expires=" not in html_body):
+            return []
+        found: list[str] = []
+        for raw_m in re.findall(r'https?://[^\s,\)\]\'\"<>]+', str(html_body)):
+            clean_m = raw_m.replace("&amp;", "&").strip().rstrip(",)")
+            low_m = clean_m.lower()
+            if ("arca.live" in low_m or "expires=" in low_m) and clean_m not in found:
+                found.append(clean_m)
+                if len(found) >= 6:
+                    break
+        return found
+
     async with _get_ingest_batch_semaphore():
         db, close_db = _open_ingest_db_session(request)
         try:
@@ -6176,12 +6189,20 @@ async def ingest_scraped_deals_batch(
                             models.Deal.price,
                             models.Deal.is_closed,
                             models.Deal.is_super_hotdeal,
+                            models.Deal.image_url,
+                            models.Deal.ai_summary_status,
                         )
                         .filter(or_(*clauses))
                         .all()
                     )
-                    for r_id, r_price, r_closed, r_hot in rows:
-                        snap[int(r_id)] = (r_price, bool(r_closed), bool(r_hot))
+                    for r_id, r_price, r_closed, r_hot, r_img, r_ai_status in rows:
+                        snap[int(r_id)] = (
+                            r_price,
+                            bool(r_closed),
+                            bool(r_hot),
+                            r_img or "",
+                            r_ai_status or "",
+                        )
                 return prev_max, snap
 
             prev_max_id, prev_snap_by_id = await run_in_threadpool(_fetch_ingest_snapshot)
@@ -6194,21 +6215,42 @@ async def ingest_scraped_deals_batch(
                     if deal:
                         inserted += 1
                         img_u = getattr(deal, "image_url", None)
+                        body_html = getattr(deal, "content_html", None)
                         d_id = getattr(deal, "id", None)
                         if d_id is not None and d_id > prev_max_id:
                             has_feed_change = True
                             new_inserted_ids.append(int(d_id))
                             if img_u:
                                 new_inserted_images.append(img_u)
+                            for body_img in _extract_signed_body_image_urls(body_html):
+                                if body_img != img_u:
+                                    new_inserted_images.append(body_img)
                         elif d_id is not None:
-                            curr_snap = (
+                            curr_snap_core = (
                                 getattr(deal, "price", None),
                                 bool(getattr(deal, "is_closed", False)),
                                 bool(getattr(deal, "is_super_hotdeal", False)),
                             )
                             prev_snap = prev_snap_by_id.get(d_id)
-                            if prev_snap is None or prev_snap != curr_snap:
+                            prev_img = prev_snap[3] if prev_snap else ""
+                            prev_ai_status = prev_snap[4] if prev_snap else ""
+                            if prev_snap is None or prev_snap[:3] != curr_snap_core or (img_u and not prev_img):
                                 has_feed_change = True
+                            if img_u and (
+                                img_u != prev_img
+                                or "arca.live" in img_u.lower()
+                                or "expires=" in img_u.lower()
+                            ):
+                                new_inserted_images.append(img_u)
+                            for body_img in _extract_signed_body_image_urls(body_html):
+                                if body_img != img_u:
+                                    new_inserted_images.append(body_img)
+                            curr_ai_status = (getattr(deal, "ai_summary_status", None) or "").strip()
+                            if (
+                                prev_ai_status in ("skipped_empty", "skipped_simple", "failed")
+                                and curr_ai_status == "pending"
+                            ):
+                                new_inserted_ids.append(int(d_id))
                             _evict_deal_detail_cache(d_id)
                 except Exception as e:
                     db.rollback()

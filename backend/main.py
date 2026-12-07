@@ -561,10 +561,12 @@ async def _fetch_and_cache_image_leader(
     raw_input_url: str,
     url: str,
     cache_file_path: str,
+    legacy_cache_file_path: Optional[str] = None,
 ) -> tuple[int, bytes, str | None]:
     """Single-flight 리더 코루틴: 모든 예외를 포착해 (404, b'', None)으로 안전 변환"""
     import re
 
+    blocked_hosts: set[str] = set()
     try:
         cached_content = await run_in_threadpool(_read_cached_image_sync, cache_file_path)
         if cached_content is not None:
@@ -572,6 +574,15 @@ async def _fetch_and_cache_image_leader(
             if detected_mime:
                 return 200, cached_content, detected_mime
             await run_in_threadpool(_remove_file_quietly_sync, cache_file_path)
+
+        if legacy_cache_file_path and legacy_cache_file_path != cache_file_path:
+            legacy_content = await run_in_threadpool(_read_cached_image_sync, legacy_cache_file_path)
+            if legacy_content is not None:
+                legacy_mime = _detect_image_mime(legacy_content)
+                if legacy_mime:
+                    await run_in_threadpool(_write_cached_image_sync, cache_file_path, legacy_content)
+                    return 200, legacy_content, legacy_mime
+                await run_in_threadpool(_remove_file_quietly_sync, legacy_cache_file_path)
 
         candidates = [url]
         if "ppomppu.co.kr" in url:
@@ -595,15 +606,23 @@ async def _fetch_and_cache_image_leader(
                     candidates.append(alt)
 
         last_err = None
-        blocked_hosts: set[str] = set()
         for cand in candidates:
             try:
                 resp = await _fetch_external_image_safe(cand)
                 detected_mime = _detect_image_mime(resp.content)
                 if not detected_mime or len(resp.content) < 60:
                     raise ValueError(f"Non-image or tiny payload returned from {cand}")
-                await run_in_threadpool(_write_cached_image_sync, cache_file_path, resp.content)
-                return 200, resp.content, detected_mime
+                content_to_store = resp.content
+                stored_mime = detected_mime
+                if detected_mime != "image/gif" and len(resp.content) > 250 * 1024:
+                    compressed_bytes, compressed_mime, is_webp = await run_in_threadpool(
+                        _transform_image_to_webp_sync, resp.content, detected_mime, 1200
+                    )
+                    if is_webp and compressed_bytes and len(compressed_bytes) < len(resp.content):
+                        content_to_store = compressed_bytes
+                        stored_mime = compressed_mime
+                await run_in_threadpool(_write_cached_image_sync, cache_file_path, content_to_store)
+                return 200, content_to_store, stored_mime
             except Exception as ce:
                 last_err = ce
                 if isinstance(ce, httpx.HTTPStatusError) and ce.response is not None and ce.response.status_code in (403, 429):
@@ -688,6 +707,7 @@ async def _resolve_image_variant_leader(
     variant_cache_path: str,
     target_w: Optional[int],
     inflight_map: dict[str, asyncio.Task],
+    legacy_orig_cache_path: Optional[str] = None,
 ) -> tuple[int, bytes, str | None, str]:
     """파생 WebP 캐시 확인 -> 원본 Single-flight 확보 -> 필요 시 Pillow WebP 변환 및 캐싱"""
     try:
@@ -701,7 +721,12 @@ async def _resolve_image_variant_leader(
         orig_task = inflight_map.get(orig_key)
         if orig_task is None:
             orig_task = asyncio.create_task(
-                _fetch_and_cache_image_leader(raw_input_url, url, orig_cache_path)
+                _fetch_and_cache_image_leader(
+                    raw_input_url,
+                    url,
+                    orig_cache_path,
+                    legacy_cache_file_path=legacy_orig_cache_path,
+                )
             )
             inflight_map[orig_key] = orig_task
 
@@ -731,6 +756,20 @@ async def _resolve_image_variant_leader(
         return 404, b"", None, ""
 
 
+def _canonical_cache_key_url(url: str) -> str:
+    """서명 만료 쿼리(?expires=&key=&type=)나 호스트(ac./ac-o.)만 달라지는 아카라이브 이미지를 단일 영구 캐시 키로 정규화합니다."""
+    if not url:
+        return url
+    try:
+        parsed = urlparse(url)
+        host = (parsed.hostname or "").lower()
+        if host == "arca.live" or host.endswith(".arca.live"):
+            return f"https://arca.live{parsed.path}"
+    except Exception:
+        pass
+    return url
+
+
 @app.api_route("/api/proxy-image", methods=["GET", "HEAD"])
 @app.api_route("/api/image-proxy", methods=["GET", "HEAD"])
 async def proxy_image(
@@ -749,7 +788,14 @@ async def proxy_image(
         url = url.split("?ver=")[0]
     from backend.core.deal_normalizer import upgrade_lowres_image_url
     url = upgrade_lowres_image_url(url)
-    url_hash = hashlib.md5(url.encode('utf-8')).hexdigest()
+    cache_key_url = _canonical_cache_key_url(url)
+    url_hash = hashlib.md5(cache_key_url.encode('utf-8')).hexdigest()
+    legacy_hash = hashlib.md5(url.encode('utf-8')).hexdigest()
+    legacy_orig_cache_path = (
+        os.path.join(IMAGE_CACHE_DIR, f"{legacy_hash}.cache")
+        if legacy_hash != url_hash
+        else None
+    )
     orig_cache_path = os.path.join(IMAGE_CACHE_DIR, f"{url_hash}.cache")
     target_w = _quantize_image_width(w, width)
     variant_tag = f"w{target_w}" if target_w is not None else "auto800"
@@ -804,6 +850,7 @@ async def proxy_image(
                 variant_cache_path,
                 target_w,
                 inflight_map,
+                legacy_orig_cache_path=legacy_orig_cache_path,
             )
         )
         inflight_map[var_key] = task
@@ -855,6 +902,8 @@ def _is_proxy_prewarm_candidate(raw_url: str | None) -> bool:
     if u.startswith("http://"):
         return True
     low = u.lower()
+    if "expires=" in low:
+        return True
     return any(dom in low for dom in _PREWARM_BLOCKED_DOMAINS)
 
 
@@ -917,7 +966,7 @@ async def prewarm_recent_deal_thumbnails(urls: Optional[list[str]] = None, limit
         if not candidate_urls:
             return
 
-        sem = asyncio.Semaphore(2)
+        sem = asyncio.Semaphore(3)
 
         async def _warm_one(target_u: str) -> None:
             async with sem:
@@ -1053,7 +1102,7 @@ def schedule_thumbnail_prewarm(urls: Optional[list[str]] = None) -> None:
         if urls is None:
             loop.create_task(_prewarm_hot_feeds_and_thumbs())
         else:
-            loop.create_task(prewarm_recent_deal_thumbnails(urls=urls, limit=12))
+            loop.create_task(prewarm_recent_deal_thumbnails(urls=urls, limit=max(24, len(urls))))
     except RuntimeError:
         pass
 

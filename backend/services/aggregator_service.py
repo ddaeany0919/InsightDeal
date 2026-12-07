@@ -2700,6 +2700,11 @@ class AggregatorService:
                      or 'alt="thumbnail"' in old_ch_str
                      or "_70x50.crop.webp" in old_ch_str
                      or "filesn/cache/thumb" in old_ch_str
+                     or (
+                         "quasarzone.com" in (existing_deal.post_link or "").lower()
+                         and len(old_ch_str) < 150
+                         and "[상품이미지:" not in old_ch_str
+                     )
                  )
                  is_new_rss_trunc = (
                      len(new_ch_str) == 110

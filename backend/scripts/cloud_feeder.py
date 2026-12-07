@@ -1040,6 +1040,14 @@ async def scrape_and_push_once():
                                         )
                                     )
                                 )
+                                is_short_quasarzone_cache = (
+                                    "quasarzone.com" in item_url
+                                    and (
+                                        len(cached_html_str) < 150
+                                        or not cached_img_str
+                                        or is_old_ecom_empty_or_search
+                                    )
+                                )
                                 is_truncated_on_local = (
                                     (not IS_CLOUD_ENV)
                                     and name != "fmkorea"
@@ -1049,16 +1057,17 @@ async def scrape_and_push_once():
                                         or is_truncated_ppomppu
                                         or is_fmkorea_lowres_cache
                                         or is_short_ruli_cool_cache
+                                        or is_short_quasarzone_cache
                                     )
                                 )
                                 retry_count = int(cached_detail.get("detail_retry_count") or 0)
                                 last_attempt_ts = float(cached_detail.get("detail_last_attempt_ts") or 0.0)
-                                max_retry_cap = 2
+                                max_retry_cap = 3 if "quasarzone.com" in item_url else 2
                                 can_retry_truncated = (
                                     name != "fmkorea"
                                     and retry_count < max_retry_cap
                                     and (time.time() - last_attempt_ts) >= 1800
-                                    and not is_relay_blocked(item_url)[0]
+                                    and ((not IS_CLOUD_ENV) or (not is_relay_blocked(item_url)[0]))
                                 )
                                 if (is_truncated_ppomppu or is_truncated_on_local or is_truncated_title_cache) and can_retry_truncated:
                                     cached_detail["detail_retry_count"] = retry_count + 1
@@ -1159,11 +1168,22 @@ async def scrape_and_push_once():
                                 continue
 
                             # 신규 게시글 상세 필요 여부 판별
-                            # 외부 브릿지(Telegram/jsmon 등)에서 이미 완전한 본문과 링크를 확보한 경우에만 상세 페칭 스킵
+                            # 외부 브릿지(Telegram/jsmon 등)에서 이미 완전한 본문과 이미지를 확보한 경우에만 상세 페칭 스킵
+                            is_qz_complete = (
+                                "quasarzone.com" in item_url
+                                and bool(item.get("content_html"))
+                                and (
+                                    IS_CLOUD_ENV
+                                    or (
+                                        len(str(item.get("content_html") or "")) >= 150
+                                        and bool(item.get("image_url"))
+                                    )
+                                )
+                            )
                             is_bridge_item = (
                                 bool(item.pop("_from_bridge", False))
                                 or "bridge_id=" in item_url
-                                or ("quasarzone.com" in item_url and item.get("content_html"))
+                                or is_qz_complete
                                 or ("fmkorea.com" in item_url and item.get("content_html"))
                             )
                             if is_bridge_item:
